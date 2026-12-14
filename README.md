@@ -109,6 +109,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 | `assets/`、`vendor/` | 项目图标及生成脚本、构建依赖 |
 | `library/`、`research/`、`test-artifacts/` | 本机素材、研究资料、测试产物，均由 Git 忽略 |
 
-`build.ps1` 编译上述 `src/` 分层目录中的 C# 文件，并复制 `src/Render/scene/` 的页面资源。`src/` 顶层还留有重构前的副本，日常开发请修改对应的分层文件。
+`build.ps1` 编译上述 `src/` 分层目录中的 C# 文件，并复制 `src/Render/scene/` 的页面资源。直接放在 `src/` 顶层的 `.cs` 文件不参与编译，代码请写在对应的分层目录中。
 
 应用设置、布局和运行日志位于 `%LOCALAPPDATA%\AWall`。切换时序见 `transitions.log`，命令执行见 `commands.log`（命令管道自身的错误见 `command-pipe.log`），场景及网页诊断分别见 `scene-*.log` 和 `web-*.log`。

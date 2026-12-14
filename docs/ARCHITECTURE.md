@@ -61,7 +61,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 - **命令优先**：新功能先在命令表里注册（`UI/MainWindow/MainWindow.Commands.cs`），按钮和托盘只调用命令。
 - **界面只订阅状态**：`WallpaperService` 与 `IdleOverlay` 不认识主窗口，通过事件通知界面更新。
 - 编译器是 .NET Framework 4.x 自带的 C# 5：不能用字符串插值、`?.`、`nameof`、表达式体成员、`out var`。
-- 只编译 `src/<层>/` 下的文件；`src/` 顶层的旧文件不参与编译。
+- 只编译 `src/<层>/` 下的文件；放在 `src/` 顶层的 `.cs` 不参与编译，`build.ps1` 发现时会提示。
 
 ## 5. 命令层
 

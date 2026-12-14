@@ -9,7 +9,7 @@ $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 New-Item -ItemType Directory -Path "$output" -Force | Out-Null
 
 # Layered sources (see docs\ARCHITECTURE.md): every .cs under these folders is compiled.
-# .cs files directly in src\ are pre-restructure copies and are NOT compiled.
+# .cs files placed directly in src\ are NOT compiled (the pre-restructure copies were moved to the trash folder).
 $layers = 'App', 'Core', 'Platform', 'Render', 'Features', 'UI', 'Diagnostics'
 $sources = @()
 foreach ($layer in $layers) {
