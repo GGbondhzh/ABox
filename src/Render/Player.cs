@@ -256,7 +256,7 @@ public sealed class Player : IDisposable {
     page="web";booted=false;Write("WEB navigate "+next.File);
     core.Navigate("https://"+host+"/"+Uri.EscapeDataString(Path.GetFileName(next.File)));
    }else{
-    PkgArchive archive=null;previewFile=!String.IsNullOrEmpty(next.Preview)&&File.Exists(next.Preview)?next.Preview:null;
+    PkgArchive archive=null;previewFile=HostWindow.Sharp(next.Preview,Host.Width,Host.Height)?next.Preview:null;
     if(IsPkg(next)){var index=MaterialIndex();archive=await Task.Run(delegate{return PkgArchive.Open(next.File);});if(disposed||pending!=tcs)throw new OperationCanceledException();}
     if(archive!=null)lock(archives)archives[id]=archive;
     string project=Path.ChangeExtension(next.File,".json");

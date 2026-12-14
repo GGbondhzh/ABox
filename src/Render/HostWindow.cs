@@ -133,6 +133,15 @@ public sealed class HostWindow : IDisposable {
  // ---- Images
  // `path` scaled to cover w x h. Small previews (Wallpaper Engine thumbnails are 128-1024 px) are
  // turned into a soft colour field instead of a blocky upscale: the live wallpaper then "focuses in".
+ // How much an image must be enlarged to cover w x h; 0 when it cannot be read.
+ public static double CoverScale(string path,int w,int h){
+  if(String.IsNullOrEmpty(path)||!File.Exists(path))return 0;
+  try{using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))using(var src=Image.FromStream(fs,false,false))return src.Width>0&&src.Height>0?Math.Max((double)w/src.Width,(double)h/src.Height):0;}
+  catch{return 0;}
+ }
+ // Previews smaller than this would show up visibly soft, so a switch skips them and keeps the old frame instead.
+ public const double SharpScale=1.35;
+ public static bool Sharp(string path,int w,int h){double s=CoverScale(path,w,h);return s>0&&s<=SharpScale;}
  public static Bitmap LoadCover(string path,int w,int h){
   if(String.IsNullOrEmpty(path)||!File.Exists(path))return null;
   try{
@@ -144,11 +153,7 @@ public sealed class HostWindow : IDisposable {
     var frame=new Bitmap(w,h,PixelFormat.Format32bppRgb);
     using(var g=Graphics.FromImage(frame))using(var wrap=new ImageAttributes()){
      wrap.SetWrapMode(WrapMode.TileFlipXY);g.PixelOffsetMode=PixelOffsetMode.Half;
-     if(scale<=1.6){g.InterpolationMode=InterpolationMode.HighQualityBilinear;g.DrawImage(src,new Rectangle(0,0,w,h),crop.X,crop.Y,crop.Width,crop.Height,GraphicsUnit.Pixel,wrap);}
-     else using(var tiny=new Bitmap(Math.Max(4,w/48),Math.Max(4,h/48),PixelFormat.Format32bppRgb)){
-      using(var t=Graphics.FromImage(tiny)){t.InterpolationMode=InterpolationMode.HighQualityBilinear;t.DrawImage(src,new Rectangle(0,0,tiny.Width,tiny.Height),crop.X,crop.Y,crop.Width,crop.Height,GraphicsUnit.Pixel,wrap);}
-      g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(tiny,new Rectangle(0,0,w,h),0,0,tiny.Width,tiny.Height,GraphicsUnit.Pixel,wrap);
-     }
+     g.InterpolationMode=scale>1?InterpolationMode.HighQualityBicubic:InterpolationMode.HighQualityBilinear;g.DrawImage(src,new Rectangle(0,0,w,h),crop.X,crop.Y,crop.Width,crop.Height,GraphicsUnit.Pixel,wrap);
     }
     return frame;
    }

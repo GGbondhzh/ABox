@@ -227,7 +227,7 @@ public partial class WallpaperService {
  // After PreviewDelayMs of loading, the new item's preview fades in over the frozen frame.
  async Task ShowPreviews(Forms.Screen[] changing,Dictionary<string,Item> plan,Task loads,int version){
   // Decode while waiting, so a slow load shows its preview right at PreviewDelayMs.
-  var decode=Task.WhenAll(changing.Select(s=>Task.Run(delegate{var t=plan[s.DeviceName];return HostWindow.LoadCover(t.Type=="image"?t.File:t.Preview,s.Bounds.Width,s.Bounds.Height);})));
+  var decode=Task.WhenAll(changing.Select(s=>Task.Run(delegate{var t=plan[s.DeviceName];string f=t.Type=="image"?t.File:t.Preview;return HostWindow.Sharp(f,s.Bounds.Width,s.Bounds.Height)?HostWindow.LoadCover(f,s.Bounds.Width,s.Bounds.Height):null;})));
   var images=new Bitmap[0];
   if(await Task.WhenAny(loads,Task.Delay(PreviewDelayMs))!=loads)images=await decode;
   if(version!=transitionVersion||loads.IsCompleted){
