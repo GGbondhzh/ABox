@@ -23,7 +23,7 @@ public static class Program {
   // Upgrade to Per-Monitor V2 DPI awareness so multi-monitor physical pixel coordinates stay accurate.
   Native.EnableDpiAwareness();
   // Keep WPF UI in software rendering mode: dynamic wallpapers are rendered by dedicated GPU engines
-  // (Media Foundation D3D11 / WebView2 / mpv), so WPF itself never needs to load 150-350 MB of D3D9 GPU driver heaps.
+  // (Media Foundation D3D11 / WebView2), so WPF itself never needs to load 150-350 MB of D3D9 GPU driver heaps.
   RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
   bool test=args.Contains("--self-test")||args.Contains("--test-library")||args.Contains("--test-transitions");bool autostart=args.Contains("--autostart");
   // The show event is created before the mutex, so a second launch can always tell

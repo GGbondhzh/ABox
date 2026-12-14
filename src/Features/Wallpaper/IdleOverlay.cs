@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -114,7 +111,7 @@ public sealed class IdleOverlay : IDisposable {
  static void SaveSetting(string key,string value){try{AppSettings.Set(key,value);}catch{}}
 
  public static uint LastInputTick(){
-  var info=new Native.LastInputInfo(){Size=(uint)Marshal.SizeOf(typeof(Native.LastInputInfo))};
+  var info=new Native.LastInputInfo(){Size=8u};
   return Native.GetLastInputInfo(ref info)?info.Time:unchecked((uint)Environment.TickCount);
  }
 
@@ -326,154 +323,36 @@ public sealed class IdleOverlay : IDisposable {
   Dismiss(false);
  }
 
- // Pure-Win32 full-screen topmost overlay window per display (GDI for static images,
- // NativeHostWindow + shared ScenePlayer for dynamic wallpapers).
+ // One topmost full-screen window per display: the static image itself, or a Player showing the wallpaper.
  sealed class OverlayWindow : IDisposable {
-  static readonly IntPtr TopmostAfter=new IntPtr(-1);
-  const int WM_PAINT=0x000F, WM_ERASEBKGND=0x0014, WM_SETCURSOR=0x0020;
-  const int WM_KEYDOWN=0x0100, WM_SYSKEYDOWN=0x0104, WM_LBUTTONDOWN=0x0201, WM_RBUTTONDOWN=0x0204, WM_MBUTTONDOWN=0x0207, WM_MOUSEWHEEL=0x020A;
-  const int WS_POPUP=unchecked((int)0x80000000);
-  const int WS_EX_NOACTIVATE=0x08000000, WS_EX_TOOLWINDOW=0x00000080;
-  const uint SRCCOPY=0x00CC0020;
-
-  [StructLayout(LayoutKind.Sequential)] struct PAINTSTRUCT {
-   public IntPtr hdc; public bool fErase; public Native.Rect rcPaint; public bool fRestore,fIncUpdate;
-   [MarshalAs(UnmanagedType.ByValArray,SizeConst=32)] public byte[] rgbReserved;
-  }
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd,int cmdShow);
-  [DllImport("user32.dll")] static extern IntPtr BeginPaint(IntPtr hwnd,out PAINTSTRUCT lpPaint);
-  [DllImport("user32.dll")] static extern bool EndPaint(IntPtr hwnd,ref PAINTSTRUCT lpPaint);
-  [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr hWnd,IntPtr lpRect,bool bErase);
-  [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr hCursor);
-  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
-  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc,IntPtr hgdiobj);
-  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
-  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr hdcDest,int xDest,int yDest,int wDest,int hDest,IntPtr hdcSrc,int xSrc,int ySrc,uint rop);
-
-  sealed class StaticNative : Forms.NativeWindow {
-   readonly OverlayWindow owner;
-   public StaticNative(OverlayWindow owner){this.owner=owner;}
-   protected override void WndProc(ref Forms.Message m){
-    if(m.Msg==WM_ERASEBKGND){m.Result=new IntPtr(1);return;}
-    if(m.Msg==WM_PAINT){owner.PaintStatic(m.HWnd);return;}
-    if(m.Msg==WM_SETCURSOR&&owner.presented){SetCursor(IntPtr.Zero);m.Result=new IntPtr(1);return;}
-    if(owner.presented&&(m.Msg==WM_KEYDOWN||m.Msg==WM_SYSKEYDOWN||m.Msg==WM_LBUTTONDOWN||m.Msg==WM_RBUTTONDOWN||m.Msg==WM_MBUTTONDOWN||m.Msg==WM_MOUSEWHEEL)){owner.RaiseActivity();}
-    base.WndProc(ref m);
-   }
-  }
-
-  readonly Dispatcher dispatcher=Dispatcher.CurrentDispatcher;
   readonly Forms.Screen monitor;
-  readonly NativeHostWindow dynamicHost;
-  readonly StaticNative staticHost;
-  readonly ScenePlayer scene;
-  IntPtr hBitmap;
-  bool presented,closed,ready,failed;
-  string lastError="";
-
-  public bool Ready {get {return ready;}}
-  public bool Failed {get {return failed;}}
-  public string LastError {get {return lastError;}}
-  public event Action ReadyChanged;
-  public event Action UserActivity;
+  readonly HostWindow image;
+  readonly Player player;
+  readonly Item item;
+  bool closed;
+  public bool Ready {get {return image!=null||(player!=null&&player.Ready);}}
+  public bool Failed;
+  public string LastError="";
+  public event Action ReadyChanged,UserActivity;
 
   public OverlayWindow(Forms.Screen screen,Item item,string staticImage){
-   monitor=screen;
-   var b=screen.Bounds;
-   int w=Math.Max(1,b.Width),h=Math.Max(1,b.Height);
-
-   if(!String.IsNullOrEmpty(staticImage)){
-    hBitmap=LoadCoverHBitmap(staticImage,w,h);
-    staticHost=new StaticNative(this);
-    var cp=new Forms.CreateParams(){Caption="AWallOverlay",Style=WS_POPUP,ExStyle=WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,X=-32000,Y=-32000,Width=w,Height=h};
-    staticHost.CreateHandle(cp);
-    ready=true;
-   }else{
-    dynamicHost=new NativeHostWindow(w,h,true,true);
-    dynamicHost.UserActivity+=RaiseActivity;
-    scene=new ScenePlayer(item,screen.DeviceName);
-    scene.Report+=delegate{
-     if(closed)return;
-     if(scene.Failed&&!failed){failed=true;lastError=scene.LastError;RaiseReady();}
-     else if(scene.Ready&&!ready){ready=true;RaiseReady();}
-    };
-    dynamicHost.Resized+=delegate(int nw,int nh){if(!closed)scene.Resize(nw,nh);};
-   }
+   monitor=screen;this.item=item;var b=screen.Bounds;
+   var frame=String.IsNullOrEmpty(staticImage)?null:HostWindow.LoadCover(staticImage,b.Width,b.Height);
+   if(frame!=null){image=new HostWindow(b.Width,b.Height,HostWindow.Kind.Overlay);image.SetImage(frame);image.UserActivity+=Activity;}
+   else{player=new Player(screen,true);player.Host.UserActivity+=Activity;}
   }
-
-  static IntPtr LoadCoverHBitmap(string path,int targetW,int targetH){
-   // Stream-read so the source image / snapshot file is never locked on disk.
-   using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
-   using(var src=Image.FromStream(fs,false,false))
-   using(var dst=new Bitmap(targetW,targetH,PixelFormat.Format32bppRgb)){
-    using(var g=Graphics.FromImage(dst)){
-     g.Clear(Color.Black);
-     g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-     int sw=src.Width,sh=src.Height;
-     if(sw>0&&sh>0){
-      double scale=Math.Max((double)targetW/sw,(double)targetH/sh);
-      float dw=(float)(sw*scale),dh=(float)(sh*scale);
-      g.DrawImage(src,(targetW-dw)/2f,(targetH-dh)/2f,dw,dh);
-     }
-    }
-    return dst.GetHbitmap(Color.Black);
-   }
-  }
-
-  void PaintStatic(IntPtr hwnd){
-   PAINTSTRUCT ps;
-   IntPtr hdc=BeginPaint(hwnd,out ps);
-   try{
-    if(hBitmap!=IntPtr.Zero){
-     IntPtr mem=CreateCompatibleDC(hdc);
-     if(mem!=IntPtr.Zero){
-      IntPtr old=SelectObject(mem,hBitmap);
-      BitBlt(hdc,0,0,monitor.Bounds.Width,monitor.Bounds.Height,mem,0,0,SRCCOPY);
-      SelectObject(mem,old);DeleteDC(mem);
-     }
-    }
-   }finally{EndPaint(hwnd,ref ps);}
-  }
-
-  IntPtr Handle {get {return dynamicHost!=null?dynamicHost.Handle:(staticHost!=null?staticHost.Handle:IntPtr.Zero);}}
+  void Activity(){var h=UserActivity;if(h!=null)h();}
 
   public async void Show(){
-   if(closed)return;
-   if(staticHost!=null){ShowWindow(staticHost.Handle,4);return;}
-   dynamicHost.ShowOffscreen();
-   try{await scene.Initialize(dynamicHost.Handle,dynamicHost.Width,dynamicHost.Height);}
-   catch(Exception e){if(!closed){failed=true;lastError=e.Message;RaiseReady();}}
+   if(player==null)return;
+   try{await player.Load(item);}catch(Exception e){if(closed)return;Failed=true;LastError=e.Message;}
+   if(!closed){var h=ReadyChanged;if(h!=null)h();}
   }
-
-  void RaiseReady(){
-   if(!dispatcher.CheckAccess()){dispatcher.BeginInvoke(new Action(RaiseReady));return;}
-   var h=ReadyChanged;if(h!=null)h();
-  }
-  void RaiseActivity(){var h=UserActivity;if(h!=null)h();}
-
-  public void Present(){
-   IntPtr handle=Handle;
-   if(closed||handle==IntPtr.Zero)return;
-   presented=true;
-   if(dynamicHost!=null)dynamicHost.Presented=true;
-   long ex=Native.GetLong(handle,-20).ToInt64();
-   Native.SetLong(handle,-20,new IntPtr((ex&~0x08000000L)|0x00000080L));
-   var b=monitor.Bounds;
-   Native.SetWindowPos(handle,TopmostAfter,b.Left,b.Top,b.Width,b.Height,0x0020|0x0040);
-   if(staticHost!=null)InvalidateRect(handle,IntPtr.Zero,false);
-  }
-
+  public void Present(){if(closed)return;if(image!=null)image.Present(monitor);else player.Present();}
   public void Close(){Dispose();}
-
   public void Dispose(){
-   if(closed)return;
-   closed=true;
-   ReadyChanged=null;UserActivity=null;
-   if(scene!=null)try{scene.Dispose();}catch{}
-   if(dynamicHost!=null)try{dynamicHost.Dispose();}catch{}
-   if(staticHost!=null)try{staticHost.DestroyHandle();}catch{}
-   if(hBitmap!=IntPtr.Zero){try{DeleteObject(hBitmap);}catch{}hBitmap=IntPtr.Zero;}
+   if(closed)return;closed=true;ReadyChanged=UserActivity=null;
+   if(player!=null)player.Close();if(image!=null)image.Dispose();
   }
  }
 }

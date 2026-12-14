@@ -64,7 +64,7 @@ AWall 运行时，可以用 `bin/AWallCmd.exe` 从终端、脚本或 agent 执�
 
 本地素材库位于 `library/wallpapers/`，下设 `mp4/`、`pkg/`、`html/` 和 `image/`。可放置同名 `.jpg`、`.gif` 或 `.png` 作为预览图，PKG 可附带同名 `.json` 保存原 `project.json`。旧版 `library/wallpaper-engine/` 结构可用 `tools/Migrate-Library.ps1` 整理，默认预览，加 `-Apply` 才执行。
 
-- **MP4** 默认使用 Windows 原生 Media Foundation 硬件解码（零额外进程、极低内存；缺少系统解码器时自动回退 WebView2），也可切换为 WebView2 或在包含 mpv 的构建中切换 mpv。
+- **MP4** 默认使用 Windows 原生 Media Foundation 硬件解码（零额外进程、极低内存；缺少系统解码器时自动回退 WebView2），也可在设置中切换为 WebView2。
 - **PKG** 使用 WebWallGL 和共享 WebView2 兼容渲染，通过按需流式读取减少整包内存占用，部分特效、模型和 SceneScript 可能与官方引擎有差异。需要 Wallpaper Engine 共享资源时，将其安装目录下的 `assets` 复制到 `library/we-assets/`。
 - **HTML** 使用共享 WebView2 渲染，默认限制至 30 FPS，被全屏窗口遮挡或锁屏时自动挂起渲染进程。支持通过 `awall-properties` 声明可调参数。仅允许从 jsDelivr、unpkg 和 cdnjs 加载指定类型的库文件，首次下载后缓存在 `library/web-cache/`。格式、运行约束和示例见 [AI 网页壁纸生成指南](docs/AI-WALLPAPER-PROMPT.md)。
 - **图片**（jpg / jpeg / png / bmp）直接设为 Windows 系统壁纸，AWall 不参与渲染，也不占资源。导入时复制到 `library/wallpapers/image/`。
@@ -83,7 +83,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 - 默认输出为 `bin/AWall.exe`。如果它正在运行，可用 `-OutputDirectory bin-next` 生成独立构建。
-- 需要 mpv 时，先将其运行文件放在 `vendor/mpv/`，再加 `-WithMpv` 构建。依赖来源与许可见 [第三方声明](THIRD-PARTY-NOTICES.md)。
 - 修改图标后，可用 `assets/Draw-Icon.ps1` 或 `python assets/draw_icon.py assets` 重新生成图标。
 
 退出其他 AWall 实例后，从项目根目录运行所需的自检。自检会实际播放壁纸，结果写入 `%LOCALAPPDATA%\AWall`。
@@ -94,7 +93,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 | `.\bin\AWall.exe --test-library` | 逐个检查支持的素材，记录画面、帧率和资源占用 | `compatibility/results.json`、`compatibility/perf-summary.txt`、`compatibility/perf-summary.json` |
 | `.\bin\AWall.exe --test-transitions` | 使用素材库中的 MP4 和 PKG 验证切换、失败回滚和布局恢复，各需至少一项 | `transition-test.json` |
 
-`--test-library` 支持 `--perf-seconds=N` 调整每项采样时间。测试 mpv 时可以加 `--video-backend=mpv`，并运行包含 mpv 的构建。首帧和截图可用于定位播放问题，特效还原程度需要对照原场景检查。
+`--test-library` 支持 `--perf-seconds=N` 调整每项采样时间。首帧和截图可用于定位播放问题，特效还原程度需要对照原场景检查。
 
 ## 项目目录
 

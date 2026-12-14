@@ -30,33 +30,28 @@ public partial class WallpaperService {
  public bool CanSyncLock {get {return players.Count>0||statics.Count>0;}}
  public string StaticImage(string device){StaticDisplay shown;return statics.TryGetValue(device,out shown)?shown.Image:null;}
 
- async Task<string> PrepareStatic(Item item,Forms.Screen screen,CancellationToken cancel){
+ async Task<string> PrepareStatic(Item item,Forms.Screen screen){
   if(item.Type=="image"){if(!File.Exists(item.File))throw new FileNotFoundException("图片不存在："+item.Title,item.File);return item.File;}
-  return await RenderSnapshot(item,screen,cancel);
+  return await RenderSnapshot(item,screen);
  }
 
  string SnapshotDir {get {return Path.Combine(data,TestMode?"snapshots-test":"snapshots");}}
  bool IsSnapshotFile(string path){try{string dir=Path.GetDirectoryName(Path.GetFullPath(path));return String.Equals(dir,Path.GetFullPath(SnapshotDir),StringComparison.OrdinalIgnoreCase);}catch{return false;}}
  static string DeviceKey(string device){return new string((device??"").Select(c=>Path.GetInvalidFileNameChars().Contains(c)||c=='.'?'_':c).ToArray()).Trim('_');}
 
- async Task<string> RenderSnapshot(Item item,Forms.Screen screen,CancellationToken cancel){
+ // Renders the page offscreen at the display's pixel size, saves a PNG, and releases the renderer.
+ async Task<string> RenderSnapshot(Item item,Forms.Screen screen){
   Directory.CreateDirectory(SnapshotDir);
   string path=Path.Combine(SnapshotDir,DeviceKey(screen.DeviceName)+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N")+".png");
-  var clock=Stopwatch.StartNew();var p=new Player(item,screen);
+  var clock=Stopwatch.StartNew();var p=new Player(screen);
   bool committed=false;
   try{
-   p.Show();
-   while(!p.Ready&&!p.Failed){
-    cancel.ThrowIfCancellationRequested();
-    if(clock.Elapsed.TotalSeconds>30)throw new TimeoutException("网页快照超时："+item.Title);
-    await Task.Delay(50,cancel);
-   }
-   if(p.Failed)throw new Exception("网页快照失败："+p.LastError);
-   await Task.Delay(1000,cancel);
-   cancel.ThrowIfCancellationRequested();
+   var load=p.Load(item);
+   if(await Task.WhenAny(load,Task.Delay(30000))!=load)throw new TimeoutException("网页快照超时："+item.Title);
+   try{await load;}catch(Exception e){throw new Exception("网页快照失败："+e.Message);}
+   await Task.Delay(1000);
    if(p.IsClosed||p.Failed)throw new Exception("网页快照失败："+p.LastError);
-   await p.Scene.SnapshotPng(path);
-   cancel.ThrowIfCancellationRequested();
+   await p.Snapshot(path);
    committed=true;
    TransitionLog("snapshot "+screen.DeviceName+" "+Path.GetFileName(path)+" ms="+clock.ElapsedMilliseconds);
    return path;
@@ -85,7 +80,7 @@ public partial class WallpaperService {
  }
 
  void StaticTick(){
-  if(statics.Count==0||transitioning||swapping||exiting||manualPause||locked||sleeping||coveredNow||overlayActive)return;
+  if(statics.Count==0||transitioning||exiting||manualPause||locked||sleeping||coveredNow||overlayActive)return;
   var now=DateTime.UtcNow;
   foreach(var pair in statics.ToArray()){var s=pair.Value;if(!s.Busy&&s.IntervalSeconds>0&&now>=s.Next)RefreshStaticInBackground(pair.Key,s);}
  }
@@ -96,25 +91,13 @@ public partial class WallpaperService {
   var screen=Forms.Screen.AllScreens.FirstOrDefault(x=>x.DeviceName==device);if(screen==null)return;
   s.Busy=true;
   try{
-   string image=await PrepareStatic(s.Item,screen,CancellationToken.None);
+   string image=await PrepareStatic(s.Item,screen);
    StaticDisplay current;
    if(exiting||!statics.TryGetValue(device,out current)||current!=s){if(IsSnapshotFile(image))try{File.Delete(image);}catch{}return;}
    SystemWallpaper.Set(image,screen);s.Image=image;CleanSnapshots(device,image);
    ScheduleMemoryTrim();
   }catch(Exception e){TransitionLog("snapshot-refresh-failed "+e.Message);Say("网页快照刷新失败："+e.Message);if(reportFailure)throw;}
   finally{s.Busy=false;s.Next=s.IntervalSeconds>0?DateTime.UtcNow.AddSeconds(Math.Max(PresentPolicy.MinSnapshotSeconds,s.IntervalSeconds)):DateTime.MaxValue;}
- }
-
- async void WhenStaticReady(Task<string>[] work,int version,Action ready){
-  try{await Task.WhenAll(work);}
-  catch(OperationCanceledException){return;}
-  catch(Exception e){
-   if(version!=transitionVersion)return;
-   var error=work.Where(t=>t.IsFaulted).Select(t=>t.Exception.GetBaseException().Message).FirstOrDefault()??e.Message;
-   CancelTransition();Say("静态壁纸准备失败，已保留原壁纸："+error);return;
-  }
-  if(version==transitionVersion)ready();
-  else{foreach(var t in work)if(t.Status==TaskStatus.RanToCompletion&&IsSnapshotFile(t.Result))try{File.Delete(t.Result);}catch{}}
  }
 
  public async Task<string> SnapshotToAsync(Forms.Screen screen,string target){

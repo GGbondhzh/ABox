@@ -158,8 +158,8 @@ public partial class MainWindow : Window {
   autostartSwitch.IsChecked=Autostart.Enabled; autostartSwitch.Click+=delegate{SetAutostart(autostartSwitch.IsChecked==true);};
   rotationSwitch.IsChecked=wallpaper.RotationOn; rotationSwitch.Click+=delegate{wallpaper.SetRotation(rotationSwitch.IsChecked==true);};
   overlaySwitch.IsChecked=overlay.Enabled; overlaySwitch.Click+=delegate{overlay.SetEnabled(overlaySwitch.IsChecked==true);};
-  videoBackendButton=PopupButton(delegate{var list=new List<MenuChoice>{new MenuChoice("原生硬解（推荐）",ScenePlayer.VideoBackend=="builtin",delegate{SetVideoBackend("builtin");}),new MenuChoice("WebView2",ScenePlayer.VideoBackend=="webview2",delegate{SetVideoBackend("webview2");})};if(ScenePlayer.MpvAvailable)list.Add(new MenuChoice("mpv",ScenePlayer.VideoBackend=="mpv",delegate{SetVideoBackend("mpv");}));return list;});
-  pkgQualityButton=PopupButton(delegate{return PkgQualityLevels.Select(level=>new MenuChoice(PkgQualityLabel(level),ScenePlayer.PkgQuality==level,delegate{SetPkgQuality(level);})).ToList();});
+  videoBackendButton=PopupButton(delegate{return new List<MenuChoice>{new MenuChoice("原生硬解（推荐）",Player.VideoBackend=="builtin",delegate{SetVideoBackend("builtin");}),new MenuChoice("WebView2",Player.VideoBackend=="webview2",delegate{SetVideoBackend("webview2");})};});
+  pkgQualityButton=PopupButton(delegate{return PkgQualityLevels.Select(level=>new MenuChoice(PkgQualityLabel(level),Player.PkgQuality==level,delegate{SetPkgQuality(level);})).ToList();});
   rotationIntervalButton=PopupButton(delegate{return WallpaperService.RotationChoices.Select(m=>new MenuChoice("每 "+WallpaperService.RotationLabel(m),wallpaper.RotationMinutes==m,delegate{wallpaper.SetRotationInterval(m);})).ToList();});
   rotationOrderButton=PopupButton(delegate{return new List<MenuChoice>{new MenuChoice("按素材库顺序",!wallpaper.RotationRandom,delegate{wallpaper.SetRotationOrder(false);}),new MenuChoice("随机",wallpaper.RotationRandom,delegate{wallpaper.SetRotationOrder(true);})};});
   overlayMinutesButton=PopupButton(delegate{return IdleOverlay.Choices.Select(m=>new MenuChoice(IdleOverlay.Label(m),overlay.Minutes==m,delegate{overlay.SetMinutes(m);})).ToList();});
@@ -239,8 +239,6 @@ public partial class MainWindow : Window {
   if(started)return;started=true;
   if(testMode){Hide();var a=Environment.GetCommandLineArgs();int at=Array.IndexOf(a,"--test-file");if(at>=0&&at+1<a.Length){string f=Path.GetFullPath(a[at+1]);items=new List<Item>{new Item(){Title=Path.GetFileName(f),Type=Item.TypeOf(f),File=f,Preview=""}};Bind();library.SelectedIndex=0;}if(a.Contains("--test-transitions"))TestTransitions();else if(a.Contains("--test-library"))TestLibrary();else RunTest();return;}
   if(DesktopIcons.RecoverAfterCrash())SetStatus("上次 AWall 隐藏桌面图标后异常退出，已恢复桌面图标。");
-  if(Taskbar.RecoverAfterCrash())SetStatus("已恢复旧版 AWall 隐藏的任务栏。");
-  ExplorerMenu.Cleanup();
   RepairAutostart();wallpaper.ResetRotationClock();
   if(autostartLaunch)RestoreAfterLogin();else RestoreLayout();
  }
@@ -322,7 +320,7 @@ public partial class MainWindow : Window {
   if(item==null)return;
   detailTitle.Text=String.IsNullOrEmpty(item.Title)?"未命名素材":item.Title;detailTitle.ToolTip=item.Title;
   badge.Visibility=Visibility.Visible;badge.SetResourceReference(Border.BackgroundProperty,item.BadgeKey+"Back");badgeText.SetResourceReference(TextBlock.ForegroundProperty,item.BadgeKey+"Fore");badgeText.Text=item.Badge;
-  detailMeta.Text=item.Type=="video"?(MpvActive?"视频 · mpv 硬件解码":ScenePlayer.VideoBackend=="webview2"?"视频 · WebView2 硬件解码":"视频 · 原生 Media Foundation 硬件解码（零额外进程）"):item.Type=="scene"?"PKG 场景 · WebGL 兼容渲染（非官方引擎）":item.Type=="image"?"图片 · 设为 Windows 系统壁纸（AWall 不参与渲染）":WebMeta(item);
+  detailMeta.Text=item.Type=="video"?(Player.VideoBackend=="webview2"?"视频 · WebView2 硬件解码":"视频 · 原生 Media Foundation 硬件解码（零额外进程）"):item.Type=="scene"?"PKG 场景 · WebGL 兼容渲染（非官方引擎）":item.Type=="image"?"图片 · 设为 Windows 系统壁纸（AWall 不参与渲染）":WebMeta(item);
   detailFile.Text=Path.GetFileName(item.File??"");detailFile.ToolTip=item.File;
   propsButton.Visibility=item.Type=="web"&&WebProperties.Parse(item).Count>0?Visibility.Visible:Visibility.Collapsed;
   SetButtonText(rotationItemButton,wallpaper.InRotation(item)?"移出轮播":"加入轮播");

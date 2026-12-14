@@ -38,7 +38,7 @@ public partial class MainWindow {
   commands.Register("rotation.set","rotation.set [on=on|off] [minutes=5|15|30|60|180] [order=sequential|random]","设置轮播",CmdRotation);
   commands.Register("pkg.quality","pkg.quality [level=high|medium|low|off]","查看或设置 PKG 场景画质（后处理分辨率：原画质 / 均衡 / 省电 / 关闭特效）",delegate(CommandArgs a){
    string level=a.Get("level");
-   if(String.IsNullOrEmpty(level))return CommandResult.Success("PKG 画质："+PkgQualityLabel(ScenePlayer.PkgQuality)+"（"+ScenePlayer.PkgQuality+"）",new Dictionary<string,object>{{"level",ScenePlayer.PkgQuality}});
+   if(String.IsNullOrEmpty(level))return CommandResult.Success("PKG 画质："+PkgQualityLabel(Player.PkgQuality)+"（"+Player.PkgQuality+"）",new Dictionary<string,object>{{"level",Player.PkgQuality}});
    level=level.ToLowerInvariant();
    if(!PkgQualityLevels.Contains(level))return CommandResult.Fail("level 应为 high、medium、low 或 off。");
    return CommandResult.Success(SetPkgQuality(level),new Dictionary<string,object>{{"level",level}});

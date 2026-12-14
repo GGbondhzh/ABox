@@ -65,14 +65,14 @@ public partial class WallpaperService {
  void RotationTick(){
   if(!rotationOn||TestMode||exiting||DateTime.UtcNow<nextRotation)return;
   // Wait while the wallpaper cannot be seen; switch as soon as it can.
-  if(transitioning||swapping||layout.Count==0||manualPause||locked||coveredNow||overlayActive)return;
+  if(transitioning||layout.Count==0||manualPause||locked||coveredNow||overlayActive)return;
   RotateNow(false);
  }
  // Uniform desktop: every display moves to the same next item. Mixed displays: each advances on its own.
  public void RotateNow(bool manual){
   var candidates=RotationCandidates();ResetRotationClock();
   if(candidates.Count<2){if(manual)Say("可轮播的素材少于 2 个。");return;}
-  if(transitioning||swapping||layout.Count==0)return;
+  if(transitioning||layout.Count==0)return;
   var screens=Forms.Screen.AllScreens;var plan=new Dictionary<string,Item>();
   bool uniform=layout.Values.Select(x=>ItemKey(x)).Distinct().Count()<=1;
   if(uniform){var next=NextAfter(Current,candidates);foreach(var s in screens)plan[s.DeviceName]=next;}

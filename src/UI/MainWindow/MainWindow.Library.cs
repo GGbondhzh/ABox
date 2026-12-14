@@ -83,7 +83,6 @@ public partial class MainWindow {
  void Scan(){
   items=LibraryScanner.Scan(root);Bind();if(items.Count>0)library.SelectedIndex=0;
   SetStatus("已扫描 "+items.Count+" 个素材，其中 "+items.Count(x=>x.Type=="video")+" 个视频、"+items.Count(x=>x.Type=="scene")+" 个 PKG 场景、"+items.Count(x=>x.Type=="web")+" 个网页、"+items.Count(x=>x.Type=="image")+" 张图片。目录："+root);
-  wallpaper.ScheduleStandby();
  }
 }
 }

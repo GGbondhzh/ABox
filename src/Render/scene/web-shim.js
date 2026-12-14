@@ -6,7 +6,7 @@
 // - exposes an optional window.awall API for pages written for AWall
 (function () {
   'use strict';
-  if (window.top !== window) return;
+  if (window.top !== window || location.hostname === 'awall.local') return; // AWall's own pages need no shim
   var FPS = 30, interval = 1000 / FPS;
   var nativeRaf = window.requestAnimationFrame.bind(window);
   var nativeCaf = window.cancelAnimationFrame.bind(window);

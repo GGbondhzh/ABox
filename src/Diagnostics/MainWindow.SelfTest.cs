@@ -29,7 +29,7 @@ public partial class MainWindow {
     var p=wallpaper.Players[0];
     await p.Snapshot(Path.Combine(data,"test-frame.jpg"));
     var perf=await PerfProbe.Measure(3);
-    string backend=MpvActive?"mpv":ScenePlayer.VideoBackend=="webview2"?"webview2":"native";
+    string backend=Player.VideoBackend=="webview2"?"webview2":"native";
     System.IO.File.WriteAllText(Path.Combine(data,"selftest.txt"),"items="+items.Count+"; videos="+items.Count(x=>x.Type=="video")+"; parent="+p.ParentHandle+"; media="+await p.Stats()+"; snapshot=ok; videoBackend="+backend+"; footprint="+new JavaScriptSerializer().Serialize(PerfProbe.Footprint())+"; perf="+new JavaScriptSerializer().Serialize(perf));
    }catch(Exception e){System.IO.File.WriteAllText(Path.Combine(data,"selftest.txt"),e.ToString());}
    Exit();
@@ -75,14 +75,14 @@ public partial class MainWindow {
       if(Convert.ToBoolean(loop["ended"])||Convert.ToDouble(loop["time"])>=Convert.ToDouble(loop["duration"])-0.2)throw new Exception("MP4 循环播放未生效");
      }
      string stats=await player.Stats();
-     results.Add(new{id=id,title=item.Title,type=item.Type,success=true,warnings=player.Scene!=null?player.Scene.Warnings:0,frameChanged=frameChanged,pixelRange=hi-lo,pause=pauseStats,stats=stats,perf=perf});
+     results.Add(new{id=id,title=item.Title,type=item.Type,success=true,warnings=player.Warnings,frameChanged=frameChanged,pixelRange=hi-lo,pause=pauseStats,stats=stats,perf=perf});
      perfItems.Add(new KeyValuePair<string,Dictionary<string,object>>(item.Type,perf));
     }
    }catch(Exception ex){results.Add(new{id=id,title=item.Title,type=item.Type,success=false,error=ex.ToString()});}
    // Long enough for the previous wallpaper's processes to exit before the next measurement.
    wallpaper.Stop();Native.TrimMemory(true);System.IO.File.WriteAllText(Path.Combine(folder,"results.json"),new JavaScriptSerializer().Serialize(results));await Task.Delay(1500);
   }
-  try{string text;string backend=MpvActive?"mpv":ScenePlayer.VideoBackend=="webview2"?"webview2":"native";var summary=PerfProbe.Summarize(backend,Forms.Screen.AllScreens.Length,footprint,idle,perfItems,out text);
+  try{string text;string backend=Player.VideoBackend=="webview2"?"webview2":"native";var summary=PerfProbe.Summarize(backend,Forms.Screen.AllScreens.Length,footprint,idle,perfItems,out text);
    System.IO.File.WriteAllText(Path.Combine(folder,"perf-summary.json"),new JavaScriptSerializer().Serialize(summary));
    System.IO.File.WriteAllText(Path.Combine(folder,"perf-summary.txt"),text,Encoding.UTF8);
   }catch(Exception e){System.IO.File.WriteAllText(Path.Combine(folder,"perf-summary.txt"),"性能汇总失败："+e,Encoding.UTF8);}
@@ -92,32 +92,34 @@ public partial class MainWindow {
  async void TestTransitions(){
   var results=new List<string>();wallpaper.StopTimers();wallpaper.SetPauseWhenCovered(false);pauseCovered.IsChecked=false;
   string resultPath=Path.Combine(data,"transition-test.json");
+  Action<bool,string> check=delegate(bool ok,string name){if(!ok)throw new Exception(name+": fail");results.Add(name+": pass");};
+  Func<bool> settled=delegate{return wallpaper.Players.Count>0&&wallpaper.Players.All(x=>x.Ready)&&wallpaper.Covers.Count==0&&!wallpaper.Transitioning;};
   try{
    var video=items.First(x=>x.Type=="video");var scene=items.First(x=>x.Type=="scene"&&System.IO.File.Exists(x.File));
    library.SelectedItem=video;await ApplyAsync();await WaitForTransition();
-   if(current!=video||wallpaper.Players.Count==0||!wallpaper.Players.All(x=>x.Ready)||wallpaper.Covers.Count!=0)throw new Exception("首次播放失败");if(wallpaper.Players.Any(x=>Native.GetParent(x.Handle)!=DesktopHost.Parent()))throw new Exception("首帧就绪后未正确挂桌面");results.Add("first-play/checked-parent: pass");
-   var stable=wallpaper.Players.ToArray();await ApplyAsync();if(!wallpaper.Players.SequenceEqual(stable))throw new Exception("相同素材重复启动");results.Add("same-wallpaper-noop: pass");
-   var original=wallpaper.Players.ToArray();library.SelectedItem=scene;await ApplyAsync();
-   if(wallpaper.Players.Any(x=>!x.Ready&&x.ParentHandle!=IntPtr.Zero))throw new Exception("未就绪播放器提前挂入桌面");
-   if(wallpaper.Covers.Count!=original.Length||wallpaper.PreviousPlayers.Count!=original.Length)throw new Exception("快照遮罩未创建");
-   var oldCovers=wallpaper.Covers.ToArray();await Task.Delay(100);
-   if(wallpaper.Transitioning){foreach(var old in original){string stats=await old.Stats();if(!stats.Contains("\"paused\":true"))throw new Exception("旧播放器未暂停");}}
-   await WaitForTransition();if(current!=scene||!wallpaper.Players.All(x=>x.Ready)||wallpaper.Covers.Count!=0||wallpaper.PreviousPlayers.Count!=0||oldCovers.Any(x=>Native.IsWindow(x.Handle)))throw new Exception("场景切换或遮罩清理失败");results.Add("video-to-scene/freeze/fade/cleanup: pass");
-   library.SelectedItem=video;await ApplyAsync();await WaitForTransition();if(current!=video||!wallpaper.Players.All(x=>x.Ready))throw new Exception("视频切换失败");results.Add("scene-to-video: pass");
-   library.SelectedItem=scene;await wallpaper.RebuildDesktopAsync();await WaitForTransition();if(current!=video||!wallpaper.Players.All(x=>x.Ready))throw new Exception("恢复错误使用了预览素材");results.Add("host-rebuild-keeps-playing-item: pass");
-   wallpaper.SetPaused(true);wallpaper.StopPlayback(false);await wallpaper.RestoreLayoutAsync();await WaitForTransition();if(current==null||current.File!=video.File||!wallpaper.Players.All(x=>x.Ready))throw new Exception("启动布局恢复失败");await Task.Delay(200);if(!wallpaper.Paused||!(await wallpaper.Players[0].Stats()).Contains("\"paused\":true"))throw new Exception("启动恢复未保留暂停设置");wallpaper.SetPaused(false);results.Add("saved-layout-restore/pause: pass");
+   check(current==video&&settled()&&wallpaper.Players.All(x=>Native.GetParent(x.Handle)==DesktopHost.Parent()),"first-play/checked-parent");
+   var stable=wallpaper.Players.ToArray();await ApplyAsync();check(wallpaper.Players.SequenceEqual(stable),"same-wallpaper-noop");
+   library.SelectedItem=scene;var switching=ApplyAsync();await Task.Delay(60);
+   check(wallpaper.Transitioning&&wallpaper.Covers.Count>=stable.Length,"cover-up-before-load");
+   await switching;await WaitForTransition();
+   check(current==scene&&settled()&&wallpaper.Players.SequenceEqual(stable),"video-to-scene-in-place/cleanup");
+   library.SelectedItem=video;await ApplyAsync();await WaitForTransition();check(current==video&&settled(),"scene-to-video");
+   library.SelectedItem=scene;await wallpaper.RebuildDesktopAsync();await WaitForTransition();check(current==video&&settled(),"host-rebuild-keeps-playing-item");
+   wallpaper.SetPaused(true);wallpaper.StopPlayback(false);await wallpaper.RestoreLayoutAsync();await WaitForTransition();
+   check(current!=null&&current.File==video.File&&settled(),"saved-layout-restore");
+   await Task.Delay(200);check(wallpaper.Paused&&(await wallpaper.Players[0].Stats()).Contains("\"paused\":true"),"restore-keeps-pause");wallpaper.SetPaused(false);
    // Simulate loss of one desktop-owned HWND without restarting the user's shell.
-   wallpaper.Players[0].Close();library.SelectedItem=scene;await wallpaper.RebuildDesktopAsync();await WaitForTransition();if(current.File!=video.File||!wallpaper.Players.All(x=>x.Ready))throw new Exception("桌面窗口销毁后未重建");results.Add("destroyed-window-rebuild: pass");
-   wallpaper.StopPlayback(false);wallpaper.RecoveryPlan=WallpaperService.Uniform(video);await wallpaper.RebuildDesktopAsync();await WaitForTransition();if(current!=video||!wallpaper.Players.All(x=>x.Ready))throw new Exception("桌面恢复未使用保留目标");results.Add("deferred-shell-recovery-target: pass");
-   library.SelectedItem=video;
-
-   original=wallpaper.Players.ToArray();string brokenFile=Path.Combine(data,"test-invalid.mp4");System.IO.File.WriteAllText(brokenFile,"not a video");/* exists but cannot be decoded */var broken=new Item(){Title="invalid transition test",Type="video",File=brokenFile,Preview=""};items.Add(broken);Bind();library.SelectedItem=broken;
-   await ApplyAsync();await WaitForTransition();if(current!=video||!wallpaper.Players.SequenceEqual(original)||wallpaper.Covers.Count!=0||!wallpaper.Players.All(x=>x.Ready))throw new Exception("失败后没有恢复旧播放器");results.Add("failed-load-rollback: pass");
-   library.SelectedItem=scene;var stale=ApplyAsync();library.SelectedItem=video;var latest=ApplyAsync();await Task.WhenAll(stale,latest);await WaitForTransition();if(current!=video||wallpaper.Covers.Count!=0||wallpaper.PreviousPlayers.Count!=0)throw new Exception("连续切换遗留状态");results.Add("rapid-switch: pass");
-   library.SelectedItem=scene;var stopping=ApplyAsync();wallpaper.Stop();await stopping;await Task.Delay(250);if(wallpaper.Players.Count!=0||wallpaper.Covers.Count!=0||wallpaper.PreviousPlayers.Count!=0||wallpaper.Transitioning)throw new Exception("停止后异步请求重新创建窗口");results.Add("stop-during-capture: pass");
+   wallpaper.Players[0].Host.Dispose();library.SelectedItem=scene;await wallpaper.RebuildDesktopAsync();await WaitForTransition();check(current.File==video.File&&settled(),"destroyed-window-rebuild");
+   wallpaper.StopPlayback(false);wallpaper.RecoveryPlan=WallpaperService.Uniform(video);await wallpaper.RebuildDesktopAsync();await WaitForTransition();check(current==video&&settled(),"deferred-shell-recovery-target");
+   var original=wallpaper.Players.ToArray();string brokenFile=Path.Combine(data,"test-invalid.mp4");System.IO.File.WriteAllText(brokenFile,"not a video");/* exists but cannot be decoded */
+   var broken=new Item(){Title="invalid transition test",Type="video",File=brokenFile,Preview=""};items.Add(broken);Bind();library.SelectedItem=broken;
+   await ApplyAsync();await WaitForTransition();check(current==video&&settled()&&wallpaper.Players.SequenceEqual(original)&&SameItemShown(video),"failed-load-rollback");
+   library.SelectedItem=scene;var first=ApplyAsync();library.SelectedItem=video;var latest=ApplyAsync();await Task.WhenAll(first,latest);await WaitForTransition();check(current==video&&settled(),"rapid-switch-latest-wins");
+   library.SelectedItem=scene;var stopping=ApplyAsync();wallpaper.Stop();await stopping;await Task.Delay(250);check(wallpaper.Players.Count==0&&wallpaper.Covers.Count==0&&!wallpaper.Transitioning,"stop-during-switch");
    System.IO.File.WriteAllText(resultPath,new JavaScriptSerializer().Serialize(new{success=true,checks=results}));
   }catch(Exception e){System.IO.File.WriteAllText(resultPath,new JavaScriptSerializer().Serialize(new{success=false,checks=results,error=e.ToString()}));}
   Exit();
  }
+ bool SameItemShown(Item item){return wallpaper.Players.All(p=>WallpaperService.SameItem(p.Item,item));}
 }
 }

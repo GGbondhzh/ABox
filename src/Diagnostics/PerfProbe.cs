@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace AWall {
-// Resource use of AWall plus everything it started (mpv, WebView2 browser / GPU / renderer
+// Resource use of AWall plus everything it started (WebView2 browser / GPU / renderer
 // processes), sampled while a wallpaper plays. Used by --test-library and --self-test so that
 // "lightweight" is a measured number rather than a claim. Written for the C# 5 compiler.
 public static class PerfProbe {
@@ -103,9 +103,8 @@ public static class PerfProbe {
   var result=new Dictionary<string,object>();string dir=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\','/');
   result["folder"]=dir;
   try{
-   long total=0,mpv=0;string mpvDir=Path.Combine(dir,"mpv")+Path.DirectorySeparatorChar;
-   foreach(var file in Directory.GetFiles(dir,"*",SearchOption.AllDirectories)){long n=new FileInfo(file).Length;total+=n;if(file.StartsWith(mpvDir,StringComparison.OrdinalIgnoreCase))mpv+=n;}
-   result["totalMB"]=MB(total);result["mpvMB"]=MB(mpv);
+   long total=0;foreach(var file in Directory.GetFiles(dir,"*",SearchOption.AllDirectories))total+=new FileInfo(file).Length;
+   result["totalMB"]=MB(total);
   }catch(Exception e){result["error"]=e.Message;}
   return result;
  }
@@ -118,8 +117,8 @@ public static class PerfProbe {
   var summary=new Dictionary<string,object>();var byType=new Dictionary<string,object>();
   var lines=new StringBuilder();
   lines.AppendLine("AWall 性能自检  "+DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-  lines.AppendLine("MP4 播放器："+(backend=="mpv"?"mpv":backend=="webview2"?"WebView2":"原生硬件解码（Media Foundation）")+"    显示器："+screens+" 块");
-  lines.AppendLine("程序体积："+Show(Num(footprint,"totalMB")," MB")+"（其中 mpv "+Show(Num(footprint,"mpvMB")," MB")+"；不含 Windows 自带的 WebView2 运行时）");
+  lines.AppendLine("MP4 播放器："+(backend=="webview2"?"WebView2":"原生硬件解码（Media Foundation）")+"    显示器："+screens+" 块");
+  lines.AppendLine("程序体积："+Show(Num(footprint,"totalMB")," MB")+"（不含 Windows 自带的 WebView2 运行时）");
   lines.AppendLine("空闲（未播放壁纸）：内存 "+Show(Num(idle,"privateMB")," MB")+"，CPU "+Show(Num(idle,"cpuPercent"),"%"));
   foreach(var group in perItem.GroupBy(x=>x.Key)){
    var list=group.Select(x=>x.Value).ToList();
