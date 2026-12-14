@@ -8,20 +8,14 @@ using Forms = System.Windows.Forms;
 
 namespace AWall {
 public static class Native {
- public delegate bool EnumProc(IntPtr h,IntPtr p);
  [StructLayout(LayoutKind.Sequential)] public struct LastInputInfo {public uint Size,Time;}
  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LastInputInfo info);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string c,string n);
- [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f,IntPtr p);
- [DllImport("user32.dll")] public static extern IntPtr SetParent(IntPtr h,IntPtr p);
  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
  [DllImport("user32.dll",SetLastError=true)] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
  [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetLong(IntPtr h,int index);
  [DllImport("user32.dll",EntryPoint="SetWindowLongPtrW")] public static extern IntPtr SetLong(IntPtr h,int index,IntPtr value);
- [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,IntPtr l,uint f,uint timeout,out IntPtr result);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h,out Rect r);
@@ -98,22 +92,7 @@ public static class Native {
 
  // True when the active foreground window covers any monitor completely (borderless games, fullscreen video).
  public static bool ForegroundCoversAnyScreen(){
-  Rect rect;
-  if(!TryGetCoveringForegroundRect(out rect))return false;
-  foreach(var screen in Forms.Screen.AllScreens){
-   var b=screen.Bounds;
-   if(rect.Left<=b.Left&&rect.Top<=b.Top&&rect.Right>=b.Right&&rect.Bottom>=b.Bottom)return true;
-  }
-  return false;
- }
-
- // True when the active foreground window covers the given monitor completely.
- public static bool ForegroundCoversScreen(Forms.Screen screen){
-  if(screen==null)return false;
-  Rect rect;
-  if(!TryGetCoveringForegroundRect(out rect))return false;
-  var b=screen.Bounds;
-  return rect.Left<=b.Left&&rect.Top<=b.Top&&rect.Right>=b.Right&&rect.Bottom>=b.Bottom;
+  Rect rect;return TryGetCoveringForegroundRect(out rect)&&Forms.Screen.AllScreens.Any(s=>IsScreenCovered(s,false,true,rect));
  }
 
  // Returns true for each screen covered by an active fullscreen window (or all screens if an exclusive fullscreen app is running).
@@ -164,6 +143,5 @@ public static class Native {
    ||Math.Abs((int)g.ThumbRX)>8000||Math.Abs((int)g.ThumbRY)>8000;
   return true;
  }
- public static IntPtr DesktopParent() {return DesktopHost.Parent();}
 }
 }

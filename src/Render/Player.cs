@@ -22,7 +22,9 @@ public sealed class Player : IDisposable {
  static Player(){Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR","FF000000",EnvironmentVariableTarget.Process);}
  public static string VideoBackend="builtin"; // builtin (Media Foundation) | webview2
  public static string PkgQuality="high";      // high | medium | low | off (WebWallGL post-processing)
- const string AppHost="awall.local";
+ // .localhost never leaves the machine: .local names went to mDNS first (every page on the bare host stalled 2 s),
+ // and other made-up names went through DNS / proxy lookups that slowed each PKG entry request by seconds.
+ const string AppHost="awall.localhost";
  const string WebViewArgs="--autoplay-policy=no-user-gesture-required --disable-features=CalculateNativeWinOcclusion,Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider,InterestFeedContentSuggestions,AutofillServerCommunication,BackForwardCache,SpareRendererForSitePerProcess --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-extensions --disable-domain-reliability --disable-client-side-phishing-detection --disable-speech-api --no-first-run --mute-audio";
 
  // ---- Shared WebView2 environments. Each is a slot with a reference count. A browser that refuses a new
@@ -239,7 +241,7 @@ public sealed class Player : IDisposable {
      project=IsPkg(next)&&File.Exists(project)?Path.GetFileName(project):null,streamPkg=archive!=null,pkgId=archive!=null?id:0,fonts=archive!=null?archive.Fonts.ToArray():null});
     string want=next.Type=="video"?"video":"index";
     if(page==want&&booted)core.PostWebMessageAsJson(loadMessage);
-    else{page=want;booted=false;core.Navigate("https://awall.local/"+want+".html"+(want=="index"?"?localAssets=1":""));}
+    else{page=want;booted=false;Write("NAV start "+want);core.Navigate("https://"+AppHost+"/"+want+".html"+(want=="index"?"?localAssets=1":""));}
    }
    if(await Task.WhenAny(tcs.Task,Task.Delay(60000))!=tcs.Task)throw new TimeoutException(Kind(next)+" 加载超时");
    await tcs.Task;

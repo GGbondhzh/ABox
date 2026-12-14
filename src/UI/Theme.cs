@@ -72,16 +72,6 @@ public static class Theme {
   try{string path=AssetPath("AWall.ico");if(File.Exists(path)){var f=BitmapFrame.Create(new Uri(path),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);if(f.CanFreeze)f.Freeze();return f;}}catch{}
   return null;
  }
- // Smallest ICO frame that is at least `size` pixels, for the in-window logo.
- public static ImageSource Logo(int size){
-  try{string path=AssetPath("AWall.ico");if(!File.Exists(path))return null;
-   var decoder=new IconBitmapDecoder(new Uri(path),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);BitmapFrame best=null;
-   foreach(var frame in decoder.Frames){bool big=frame.PixelWidth>=size;bool bestBig=best!=null&&best.PixelWidth>=size;
-    if(best==null||(big&&(!bestBig||frame.PixelWidth<best.PixelWidth))||(!big&&!bestBig&&frame.PixelWidth>best.PixelWidth))best=frame;}
-   if(best!=null&&best.CanFreeze)best.Freeze();
-   return best;
-  }catch{return null;}
- }
  // Notification-area icon at the exact small-icon size for the current DPI
  // (16 / 20 / 24 / 32 px) instead of the generic system application icon.
  public static System.Drawing.Icon TrayIcon(){

@@ -52,7 +52,6 @@ public partial class WallpaperService {
   int count=RotationCandidates().Count;
   Say(count<2?"轮播已打开，但可用素材少于 2 个，暂时不会切换。":"轮播已打开：每 "+RotationLabel(rotationMinutes)+"从"+(rotationList.Count==0?"整个素材库":"轮播列表")+"（"+count+" 项）换一张"+(Current==null?"；先设一张壁纸，之后开始轮播。":"。"));
  }
- public void CycleRotationInterval(){int i=Array.IndexOf(RotationChoices,rotationMinutes);rotationMinutes=RotationChoices[(i+1)%RotationChoices.Length];SaveSetting("rotationMinutes",rotationMinutes.ToString());ResetRotationClock();RaiseRotationChanged();Say("轮播间隔："+RotationLabel(rotationMinutes)+"，从现在开始计时。");}
  public void ToggleRotationOrder(){rotationRandom=!rotationRandom;SaveSetting("rotationOrder",rotationRandom?"random":"sequential");RaiseRotationChanged();Say("轮播顺序："+(rotationRandom?"随机":"按素材库顺序")+"。");}
  public void SetRotationInterval(int minutes){if(Array.IndexOf(RotationChoices,minutes)<0||minutes==rotationMinutes)return;rotationMinutes=minutes;SaveSetting("rotationMinutes",rotationMinutes.ToString());ResetRotationClock();RaiseRotationChanged();Say("轮播间隔："+RotationLabel(rotationMinutes)+"，从现在开始计时。");}
  public void SetRotationOrder(bool random){if(random==rotationRandom)return;ToggleRotationOrder();}

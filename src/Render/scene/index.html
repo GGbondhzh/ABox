@@ -20,7 +20,7 @@ function source(d){
  if(!d.pkg)return s;
  if(d.streamPkg){
   // Entries are streamed on demand from the host's PkgArchive index: the PKG never sits whole in RAM.
-  const base='https://pkg.awall.local/'+d.pkgId+'/';
+  const base='https://pkg.awall.localhost/'+d.pkgId+'/';
   s.sceneDir=async()=>({entry:'scene.json',bytes:()=>0,async read(name,signal){const r=await fetch(base+path(name),{signal,cache:'no-store'});if(r.status===404)return null;if(!r.ok)throw Error('PKG 条目读取失败('+r.status+')：'+name);return new Uint8Array(await r.arrayBuffer());}});
  }else{
   s.sceneDir=async()=>null;
