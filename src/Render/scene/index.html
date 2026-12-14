@@ -1,11 +1,15 @@
-<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}#stage{position:absolute;inset:0;overflow:hidden}</style></head><body><div id="stage"></div><script src="webwallgl.global.min.js"></script><script>
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}#stage{position:absolute;inset:0;overflow:hidden}.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;pointer-events:none}</style></head><body><div id="stage"></div><img id="cover" class="cover" alt=""><img id="preview" class="cover" alt=""><script>
+// Shown from the first paint when the host navigates here from another page: the frame that was on screen.
+{const c=new URLSearchParams(location.search).get('cover');if(c){const i=document.getElementById('cover');i.src=c;i.style.opacity=1;}}
+</script><script src="webwallgl.global.min.js"></script><script>
 'use strict';
-// PKG host page. Each {type:'load'} replaces the scene in place (the host covers the screen meanwhile),
-// so one page and one WebGL context serve every PKG shown on this display.
+// PKG host page. Each {type:'load'} replaces the scene in place, so one page and one WebGL context serve every PKG
+// shown on this display. While the next scene mounts, the page covers itself: first the frame that was on screen,
+// then (if loading takes a while) the wallpaper's preview; {type:'reveal'} fades the covers away.
 const send=(type,value)=>chrome.webview.postMessage({type,value});
-const stage=document.querySelector('#stage');
+const stage=document.querySelector('#stage'),cover=document.querySelector('#cover'),preview=document.querySelector('#preview');
 const qualities=['off','low','medium','high'];
-let scene=null,loading=0,paused=false;
+let scene=null,loading=0,shown=0,paused=false,previewTimer=0,hideTimer=0;
 window.awallPause=p=>{paused=p;if(scene)p?scene.pause():scene.resume();};
 window.awallStats=()=>({ready:!!scene,info:scene?.info,stats:scene?.stats,paused:scene?.paused});
 const fail=message=>send('error',{id:loading,message:String(message)});
@@ -13,6 +17,9 @@ addEventListener('error',e=>fail(e.message));
 addEventListener('unhandledrejection',e=>fail(e.reason?.stack||e.reason));
 const path=name=>String(name||'').replace(/\\/g,'/').replace(/^\/+/,'').split('/').map(encodeURIComponent).join('/');
 const json=async(url,signal)=>{const r=await fetch(url,{signal,cache:'no-store'});if(!r.ok)throw Error('项目文件读取失败：'+r.status);return JSON.parse((await r.text()).replace(/^﻿/,''));};
+const frames=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+const fade=(img,to,ms,ease)=>{img.style.transition=ms?'opacity '+ms+'ms '+ease:'none';img.style.opacity=to;};
+async function put(img,url){if(img.getAttribute('src')!==url)img.src=url;try{await img.decode();}catch{return false;}return true;}
 
 function source(d){
  const s=WebWallGL.httpSource(d.mediaBase);
@@ -32,7 +39,11 @@ function source(d){
 }
 
 async function load(d){
- loading=d.id;
+ loading=d.id;clearTimeout(previewTimer);clearTimeout(hideTimer);
+ // Freeze the old picture before the old scene goes: the cover must be painted first.
+ if(d.cover&&await put(cover,d.cover)){fade(cover,1,0);await frames();}
+ if(loading!==d.id)return;
+ if(d.preview)previewTimer=setTimeout(async()=>{if(loading===d.id&&shown!==d.id&&(fade(preview,0,0),await put(preview,d.preview))&&loading===d.id&&shown!==d.id)fade(preview,1,200,'ease-out');},120);
  try{scene&&scene.destroy({releasePkgCache:true});}catch{}
  scene=null;stage.replaceChildren();
  try{
@@ -41,10 +52,15 @@ async function load(d){
    onDiagnostic:(message,level)=>send('diagnostic',{message,level}),onError:e=>fail(e.stack||e)});
   if(loading!==d.id){try{next.destroy({releasePkgCache:true});}catch{}return;}
   scene=next;if(paused)scene.pause();
-  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-  if(loading===d.id)send('ready',{id:d.id,info:scene.info,stats:scene.stats});
+  await frames();
+  if(loading===d.id){shown=d.id;clearTimeout(previewTimer);send('ready',{id:d.id,info:scene.info,stats:scene.stats});}
  }catch(e){if(loading===d.id)fail(e&&e.message||e);}
 }
-chrome.webview.addEventListener('message',e=>{const d=e.data;if(!d)return;if(d.type==='pointer'){if(scene&&!paused)scene.pushPointer(d.u,d.v,0);}else if(d.type==='load')load(d);});
+function reveal(){
+ if(shown!==loading)return;
+ fade(cover,0,260,'ease-in-out');fade(preview,0,260,'ease-in-out');
+ clearTimeout(hideTimer);hideTimer=setTimeout(()=>{if(shown===loading){cover.removeAttribute('src');preview.removeAttribute('src');}},400);
+}
+chrome.webview.addEventListener('message',e=>{const d=e.data;if(!d)return;if(d.type==='pointer'){if(scene&&!paused)scene.pushPointer(d.u,d.v,0);}else if(d.type==='load')load(d);else if(d.type==='reveal')reveal();});
 send('boot');
 </script></body></html>

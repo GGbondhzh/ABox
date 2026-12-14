@@ -103,6 +103,11 @@ public sealed class Player : IDisposable {
  TaskCompletionSource<bool> pending;
  bool disposed,occluded,suspended,pauseBusy,propsBusy;bool? paused,appliedPause;
  double lastU=-1,lastV=-1;DispatcherTimer suspendTimer;
+ // The page draws its own cover (frozen frame, then the preview) while a scene loads: a desktop cover window cannot
+ // sit above WebView2 / swap-chain content. A browser that replaces a playing video stays parked outside the
+ // window until its first frame, so the video stays on screen until then.
+ Task<byte[]> cover;bool parked;string previewFile;
+ static string Mime(string file){string x=Path.GetExtension(file).ToLowerInvariant();return x==".png"?"image/png":x==".gif"?"image/gif":x==".webp"?"image/webp":x==".bmp"?"image/bmp":"image/jpeg";}
 
  public Item Item {get {return item;}}
  public bool Ready,Failed;
@@ -118,10 +123,11 @@ public sealed class Player : IDisposable {
  public Player(Forms.Screen monitor,bool overlay=false){
   Monitor=monitor;
   Host=new HostWindow(monitor.Bounds.Width,monitor.Bounds.Height,overlay?HostWindow.Kind.Overlay:HostWindow.Kind.Player);
-  Host.Resized+=delegate(int w,int h){if(video!=null)video.Resize(w,h);if(controller!=null)try{controller.Bounds=new Rectangle(0,0,w,h);}catch{}};
+  Host.Resized+=delegate(int w,int h){if(video!=null)video.Resize(w,h);PlaceWeb();};
   Host.ShowOffscreen();
  }
 
+ void PlaceWeb(){if(controller!=null)try{controller.Bounds=new Rectangle(parked?Host.Width:0,0,Host.Width,Host.Height);}catch{}}
  static string Kind(Item x){return x.Type=="video"?"MP4":x.Type=="web"?"网页":"PKG";}
  static bool IsPkg(Item x){return x.Type=="scene"&&Path.GetExtension(x.File).Equals(".pkg",StringComparison.OrdinalIgnoreCase);}
  static string LogPath(Item x){
@@ -146,24 +152,42 @@ public sealed class Player : IDisposable {
  // Shows `next` on this surface; completes once its first frame is presented, throws when it cannot load.
  public async Task Load(Item next){
   if(disposed)throw new ObjectDisposedException("Player");
+  bool showing=Ready;
   item=next;log=LogPath(next);Ready=Failed=false;LastError="";warnings.Clear();appliedPause=null;
   try{
    if(next.Type=="video"&&VideoBackend!="webview2"){
     try{
-     CloseWeb();
+     // The swap chain sits under the browser window, so the page keeps showing until the video's first frame.
      if(video==null){video=new MfVideoPlayer(Host.Hwnd,Host.Width,Host.Height);video.Broke+=Break;}
      await video.Open(next.File);
      if(disposed)throw new ObjectDisposedException("Player");
+     video.Pause(paused==true); // may still be paused from a browser that was parked over it
+     CloseWeb();
      Loaded("MP4 首帧已就绪（原生硬件解码）。");return;
     }catch(Exception e){if(disposed)throw;Write("NATIVE-MF fallback to WebView2: "+e.Message);}
    }
-   CloseVideo();
+   cover=showing?Freeze():null;
+   parked=video!=null;if(parked){video.Pause(true);PlaceWeb();}
    await LoadWeb(next);
+   if(parked){parked=false;PlaceWeb();}
+   CloseVideo();
+   if(page=="index")try{core.PostWebMessageAsJson("{\"type\":\"reveal\"}");}catch{}
    Loaded(Kind(next)+" 首帧已就绪"+(warnings.Count>0?"；诊断警告 "+warnings.Count+" 条。":"。"));
   }catch(Exception e){
    if(!disposed){Failed=true;LastError=e.Message;Write("ERROR "+e.Message);}
    throw;
   }
+ }
+ // What the screen shows right now, as a JPEG for the page's cover (captured here, encoded off the UI thread).
+ Task<byte[]> Freeze(){
+  Bitmap frame=null;try{frame=Host.Capture();}catch{}
+  if(frame==null)return null;
+  return Task.Run(delegate{
+   using(frame)using(var ms=new MemoryStream())using(var p=new EncoderParameters(1)){
+    p.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,88L);
+    frame.Save(ms,ImageCodecInfo.GetImageEncoders().First(c=>c.FormatID==ImageFormat.Jpeg.Guid),p);return ms.ToArray();
+   }
+  });
  }
  void Loaded(string message){
   Ready=true;Write("READY "+Host.Width+"x"+Host.Height+(video!=null?" native-mf":""));
@@ -189,7 +213,7 @@ public sealed class Player : IDisposable {
    }
   }
   if(disposed){controller.Close();controller=null;return;}
-  controller.DefaultBackgroundColor=Color.Black;controller.Bounds=new Rectangle(0,0,Host.Width,Host.Height);controller.IsVisible=true;
+  controller.DefaultBackgroundColor=Color.Black;PlaceWeb();controller.IsVisible=true;
   core=controller.CoreWebView2;
   try{core.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Low;core.IsMuted=true;}catch{}
   var s=core.Settings;
@@ -232,16 +256,17 @@ public sealed class Player : IDisposable {
     page="web";booted=false;Write("WEB navigate "+next.File);
     core.Navigate("https://"+host+"/"+Uri.EscapeDataString(Path.GetFileName(next.File)));
    }else{
-    PkgArchive archive=null;
+    PkgArchive archive=null;previewFile=!String.IsNullOrEmpty(next.Preview)&&File.Exists(next.Preview)?next.Preview:null;
     if(IsPkg(next)){var index=MaterialIndex();archive=await Task.Run(delegate{return PkgArchive.Open(next.File);});if(disposed||pending!=tcs)throw new OperationCanceledException();}
     if(archive!=null)lock(archives)archives[id]=archive;
     string project=Path.ChangeExtension(next.File,".json");
     loadMessage=new JavaScriptSerializer().Serialize(new{type="load",id=id,mediaBase="https://"+host,quality=PkgQuality,
      video=next.Type=="video"?Path.GetFileName(next.File):null,pkg=IsPkg(next)?Path.GetFileName(next.File):null,
-     project=IsPkg(next)&&File.Exists(project)?Path.GetFileName(project):null,streamPkg=archive!=null,pkgId=archive!=null?id:0,fonts=archive!=null?archive.Fonts.ToArray():null});
+     project=IsPkg(next)&&File.Exists(project)?Path.GetFileName(project):null,streamPkg=archive!=null,pkgId=archive!=null?id:0,fonts=archive!=null?archive.Fonts.ToArray():null,
+     cover=cover!=null?"https://pkg."+AppHost+"/cover/"+id:null,preview=previewFile!=null?"https://pkg."+AppHost+"/preview/"+id:null});
     string want=next.Type=="video"?"video":"index";
     if(page==want&&booted)core.PostWebMessageAsJson(loadMessage);
-    else{page=want;booted=false;Write("NAV start "+want);core.Navigate("https://"+AppHost+"/"+want+".html"+(want=="index"?"?localAssets=1":""));}
+    else{page=want;booted=false;Write("NAV start "+want);core.Navigate("https://"+AppHost+"/"+want+".html"+(want=="index"?"?localAssets=1"+(cover!=null?"&cover="+Uri.EscapeDataString("https://pkg."+AppHost+"/cover/"+id):""):""));}
    }
    if(await Task.WhenAny(tcs.Task,Task.Delay(60000))!=tcs.Task)throw new TimeoutException(Kind(next)+" 加载超时");
    await tcs.Task;
@@ -274,6 +299,8 @@ public sealed class Player : IDisposable {
   try{
    var uri=new Uri(e.Request.Uri);
    if(Local(e.Request.Uri)){
+    if(uri.Host=="pkg."+AppHost&&uri.AbsolutePath.StartsWith("/cover/",StringComparison.Ordinal)){if(cover!=null)Deferred(e,cover,"image/jpeg","no-store");else Respond(e,null,"text/plain",404,"no-store");return;}
+    if(uri.Host=="pkg."+AppHost&&uri.AbsolutePath.StartsWith("/preview/",StringComparison.Ordinal)){string pf=previewFile;if(pf!=null)Deferred(e,Task.Run(delegate{return File.ReadAllBytes(pf);}),Mime(pf),"no-store");else Respond(e,null,"text/plain",404,"no-store");return;}
     if(uri.Host=="pkg."+AppHost){PkgEntry(e,uri.AbsolutePath.TrimStart('/'));return;}
     if(uri.Host!=AppHost||!uri.AbsolutePath.StartsWith("/api/local-assets",StringComparison.Ordinal))return;
     string rel=Uri.UnescapeDataString(uri.AbsolutePath.Substring(17)).TrimStart('/');
