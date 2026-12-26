@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -69,13 +69,13 @@ public static class Theme {
  }
  // Window / taskbar icon: WPF picks the best frame from the multi-size ICO.
  public static ImageSource AppIcon(){
-  try{string path=AssetPath("AWall.ico");if(File.Exists(path)){var f=BitmapFrame.Create(new Uri(path),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);if(f.CanFreeze)f.Freeze();return f;}}catch{}
+  try{string path=AssetPath("ABox.ico");if(File.Exists(path)){var f=BitmapFrame.Create(new Uri(path),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);if(f.CanFreeze)f.Freeze();return f;}}catch{}
   return null;
  }
  // Notification-area icon at the exact small-icon size for the current DPI
  // (16 / 20 / 24 / 32 px) instead of the generic system application icon.
  public static System.Drawing.Icon TrayIcon(){
-  try{string path=AssetPath("AWall.ico");if(File.Exists(path))return new System.Drawing.Icon(path,Forms.SystemInformation.SmallIconSize);}catch{}
+  try{string path=AssetPath("ABox.ico");if(File.Exists(path))return new System.Drawing.Icon(path,Forms.SystemInformation.SmallIconSize);}catch{}
   try{var embedded=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetEntryAssembly().Location);if(embedded!=null)return embedded;}catch{}
   return System.Drawing.SystemIcons.Application;
  }

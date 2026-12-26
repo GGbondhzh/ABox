@@ -14,8 +14,9 @@ public partial class MainWindow {
   commands.Executed+=delegate(string name,CommandArgs args,CommandResult result){
    AppLog.Write(Path.Combine(data,"commands.log"),DateTime.Now.ToString("s")+" "+name+" "+String.Join(" ",args.ToDictionary().Select(x=>x.Key+"="+x.Value).ToArray())+" -> "+(result.Ok?"ok":"fail")+" "+result.Message);
   };
+  RegisterBoxCommands();
   commands.Register("app.show","app.show","打开主窗口",delegate(CommandArgs a){ShowMain();return CommandResult.Success("已打开主窗口。");});
-  commands.Register("app.exit","app.exit","退出 AWall",delegate(CommandArgs a){Dispatcher.BeginInvoke(new Action(Exit));return CommandResult.Success("正在退出。");});
+  commands.Register("app.exit","app.exit","退出 ABox",delegate(CommandArgs a){Dispatcher.BeginInvoke(new Action(Exit));return CommandResult.Success("正在退出。");});
   commands.Register("app.commands","app.commands","列出全部命令",delegate(CommandArgs a){var list=commands.List();return CommandResult.Success(list.Count+" 个命令",list);});
   commands.Register("wallpaper.status","wallpaper.status","当前每块显示器的壁纸与暂停状态",delegate(CommandArgs a){return CommandResult.Success(current==null?"未播放":(wallpaper.Paused?"已暂停：":"正在播放：")+NowTitle(),StatusData());});
   commands.Register("wallpaper.apply","wallpaper.apply file=<路径或标题> [display=all|1..n]","把素材库里的素材设为动态壁纸（display 按“应用到”从左到右编号）",CmdApply);
@@ -50,8 +51,8 @@ public partial class MainWindow {
   });
   commands.Register("overlay.set","overlay.set [on=on|off] [minutes=1..1440]","开启 / 关闭桌面锁屏遮罩，或设置闲置分钟数",CmdOverlaySet);
   commands.Register("overlay.show","overlay.show [on=on|off]","立即显示或关闭桌面锁屏遮罩（不带参数时切换）",CmdOverlayShow);
-  commands.Register("desktop.icons","desktop.icons [visible=on|off]","显示 / 隐藏系统桌面图标（不带参数时切换；退出 AWall 时总会恢复）",CmdIcons);
-  commands.Register("system-wallpaper.set","system-wallpaper.set file=<图片> [display=all|1..n]","任意位置的图片设为 Windows 系统壁纸（静态档：AWall 不参与渲染；其他显示器的动态壁纸保持不变）",CmdSystemWallpaper);
+  commands.Register("desktop.icons","desktop.icons [visible=on|off]","显示 / 隐藏系统桌面图标（不带参数时切换；退出 ABox 时总会恢复）",CmdIcons);
+  commands.Register("system-wallpaper.set","system-wallpaper.set file=<图片> [display=all|1..n]","任意位置的图片设为 Windows 系统壁纸（静态档：ABox 不参与渲染；其他显示器的动态壁纸保持不变）",CmdSystemWallpaper);
  }
  // Runs a command from the UI. Handlers report their own progress; failures show in the status line.
  void Run(string name){Run(name,null);}
@@ -135,7 +136,7 @@ public partial class MainWindow {
   if(a.Has("visible")&&!a.IsFlag("visible"))return CommandResult.Fail("visible 应为 on 或 off。");
   bool visible=a.Has("visible")?a.Flag("visible",true):DesktopIcons.HiddenByAWall||!DesktopIcons.Visible;
   if(!DesktopIcons.SetVisible(visible))return CommandResult.Fail("找不到 Windows 桌面图标窗口，请稍后再试。");
-  return CommandResult.Success(visible?"已显示桌面图标。":"已隐藏桌面图标（退出 AWall 时会恢复）。",new Dictionary<string,object>{{"visible",visible}});
+  return CommandResult.Success(visible?"已显示桌面图标。":"已隐藏桌面图标（退出 ABox 时会恢复）。",new Dictionary<string,object>{{"visible",visible}});
  }
 }
 }

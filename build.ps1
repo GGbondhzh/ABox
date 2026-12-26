@@ -1,4 +1,4 @@
-# Builds bin\AWall.exe (WPF window + Win32 desktop players) and bin\AWallCmd.exe with the C# compiler
+# Builds ABox, the console client, and an on-demand fan helper with the C# compiler
 # that ships with Windows (.NET Framework 4.x). Runtime: WebView2 Runtime. See docs\ARCHITECTURE.md.
 param([string]$OutputDirectory = "bin")
 $ErrorActionPreference = 'Stop'
@@ -12,18 +12,23 @@ New-Item -ItemType Directory -Path "$out\scene" -Force | Out-Null
 $sources = 'App', 'Core', 'Platform', 'Render', 'Features', 'UI', 'Diagnostics' | ForEach-Object {
   Get-ChildItem -LiteralPath (Join-Path $src $_) -Recurse -Filter *.cs | Sort-Object FullName | ForEach-Object { $_.FullName }
 }
-& "$fx\csc.exe" /nologo /optimize+ /target:winexe /platform:x64 /win32manifest:"$src\App\AWall.manifest" /win32icon:"$root\assets\AWall.ico" /out:"$out\AWall.exe" /reference:"$fx\WPF\PresentationFramework.dll" /reference:"$fx\WPF\PresentationCore.dll" /reference:"$fx\WPF\WindowsBase.dll" /reference:System.Xaml.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /reference:"$root\vendor\webview2\Microsoft.Web.WebView2.Core.dll" $sources
+& "$fx\csc.exe" /nologo /optimize+ /target:winexe /platform:x64 /win32manifest:"$src\App\AWall.manifest" /win32icon:"$root\assets\ABox.ico" /out:"$out\ABox.exe" /reference:System.Management.dll /reference:System.Core.dll /reference:"$fx\WPF\PresentationFramework.dll" /reference:"$fx\WPF\PresentationCore.dll" /reference:"$fx\WPF\WindowsBase.dll" /reference:System.Xaml.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /reference:"$root\vendor\webview2\Microsoft.Web.WebView2.Core.dll" $sources
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-# AWallCmd.exe waits for its result, which PowerShell and cmd do not do for the GUI AWall.exe --cmd.
-& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /win32icon:"$root\assets\AWall.ico" /out:"$out\AWallCmd.exe" /reference:System.Web.Extensions.dll /reference:System.Core.dll "$src\Cli\AWallCmd.cs" "$src\App\CommandPipe.cs" "$src\App\AppPaths.cs" "$src\Core\Commands\CommandBus.cs"
-if ($LASTEXITCODE -ne 0) { throw 'AWallCmd build failed' }
+# The console client waits for a result even when invoked from a shell.
+& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /win32icon:"$root\assets\ABox.ico" /out:"$out\ABoxCmd.exe" /reference:System.Web.Extensions.dll /reference:System.Core.dll "$src\Cli\AWallCmd.cs" "$src\App\CommandPipe.cs" "$src\App\AppPaths.cs" "$src\Core\Commands\CommandBus.cs"
+if ($LASTEXITCODE -ne 0) { throw 'ABoxCmd build failed' }
+& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /reference:System.Management.dll /out:"$out\ABox.Service.exe" "$src\Services\FanService.cs" "$src\Features\Fans\FanCurve.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Fan helper build failed' }
+# Keep existing desktop shortcuts and scripts working. Both names share the original mutex and pipe.
+Copy-Item -LiteralPath "$out\ABox.exe" -Destination "$out\AWall.exe" -Force
+Copy-Item -LiteralPath "$out\ABoxCmd.exe" -Destination "$out\AWallCmd.exe" -Force
 
-Copy-Item "$root\assets\AWall.ico", "$src\Platform\Set-LockImage.ps1", "$root\THIRD-PARTY-NOTICES.md", "$root\vendor\webview2\Microsoft.Web.WebView2.Core.dll", "$root\vendor\webview2\WebView2Loader.dll" -Destination $out -Force
+Copy-Item "$root\assets\ABox.ico", "$src\Platform\Set-LockImage.ps1", "$root\THIRD-PARTY-NOTICES.md", "$root\vendor\webview2\Microsoft.Web.WebView2.Core.dll", "$root\vendor\webview2\WebView2Loader.dll" -Destination $out -Force
 Copy-Item "$root\vendor\webview2\LICENSE.txt" "$out\WebView2-LICENSE.txt" -Force
 Copy-Item "$src\Render\scene\*", "$root\vendor\webwallgl\webwallgl.global.min.js" -Destination "$out\scene" -Force
 Copy-Item "$root\vendor\webwallgl\LICENSE" "$out\scene\WebWallGL-LICENSE.txt" -Force
 Copy-Item "$root\vendor\mediabunny\LICENSE" "$out\scene\Mediabunny-LICENSE.txt" -Force
 # Files earlier versions left in the output folder.
 'blocks', 'scene\blocks-overlay.js', 'Microsoft.Web.WebView2.Wpf.dll' | ForEach-Object { $p = Join-Path $out $_; if (Test-Path $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
-Write-Host "Built $out\AWall.exe"
+Write-Host "Built $out\ABox.exe, ABoxCmd.exe and ABox.Service.exe"
 if (Test-Path "$out\mpv") { Write-Host "Note: $out\mpv (about 120 MB) is left over from an older build; AWall no longer uses mpv, so it can be deleted." }

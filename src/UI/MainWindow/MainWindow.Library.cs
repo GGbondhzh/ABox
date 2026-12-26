@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -75,7 +75,7 @@ public partial class MainWindow {
     if(chosen.Count==0&&!assets){SetStatus("没有选择要导入的素材。");return;}
     int count=await Task.Run(()=>{if(assets)WeLibrary.CopyTree(assetsSource,WeAssetsDir,report);return WeLibrary.Import(chosen,r,report);});
     Scan();
-    SetStatus("已导入 "+count+" 个素材"+(assets?"，并复制了共享资源（重启 AWall 后 PKG 才会用上）":"")+"。");
+    SetStatus("已导入 "+count+" 个素材"+(assets?"，并复制了共享资源（重启 ABox 后 PKG 才会用上）":"")+"。");
     return;
    }
   }catch(Exception e){SetStatus("导入失败："+e.Message);}

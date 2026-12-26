@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -120,7 +120,7 @@ public sealed class CommandPipeServer {
      string command,error;CommandArgs args;
      if(line==null)response=CommandPipe.Failure("请求为空或超过 "+CommandPipe.MaxRequestChars+" 个字符。");
      else if(!CommandPipe.TryParseRequest(line,out command,out args,out error))response=CommandPipe.Failure(error);
-     else response=execute(command,args)??CommandPipe.Failure("AWall 正忙，命令没有执行。");
+     else response=execute(command,args)??CommandPipe.Failure("ABox 正忙，命令没有执行。");
     }
     var bytes=CommandPipe.Encoding.GetBytes(response+"\n");
     pipe.Write(bytes,0,bytes.Length);pipe.Flush();pipe.WaitForPipeDrain();
@@ -143,37 +143,39 @@ public static class CommandClient {
   error=null;
   try{
    using(var pipe=new NamedPipeClientStream(".",CommandPipe.Name,PipeDirection.InOut)){
-    try{pipe.Connect(connectTimeoutMs);}catch(TimeoutException){error="AWall 没有在运行（或版本太旧，不支持命令）。";return null;}
+    try{pipe.Connect(connectTimeoutMs);}catch(TimeoutException){error="ABox 没有在运行（或版本太旧，不支持命令）。";return null;}
     using(var ioTimeout=new Timer(delegate{try{pipe.Dispose();}catch{}},null,35000,Timeout.Infinite)){
      var request=CommandPipe.Encoding.GetBytes(CommandPipe.Request(command,args)+"\n");
      pipe.Write(request,0,request.Length);pipe.Flush();
      using(var reader=new StreamReader(pipe,CommandPipe.Encoding)){
       string line=CommandPipe.ReadLine(reader,4*1024*1024);
       var response=line==null?null:CommandPipe.ParseResponse(line);
-      if(response==null){error="AWall 没有返回结果。";return null;}
+      if(response==null){error="ABox 没有返回结果。";return null;}
       return response;
      }
     }
    }
-  }catch(Exception e){error="无法连接 AWall："+e.Message;return null;}
+  }catch(Exception e){error="无法连接 ABox："+e.Message;return null;}
  }
 }
 
-// The command-line front end shared by "AWall.exe --cmd ..." and AWallCmd.exe.
+// The command-line front end shared by "ABox.exe --cmd ..." and ABoxCmd.exe.
 public static class CommandLine {
  public const int ExitOk=0,ExitFailed=1,ExitNotRunning=2,ExitUsage=64;
  public const string Usage=
-  "用法：AWallCmd <命令> [key=value ...] [--json]\n"+
-  "      AWall.exe --cmd <命令> [key=value ...] [--json]\n"+
+  "用法：ABoxCmd <命令> [key=value ...] [--json]\n"+
+  "      ABox.exe --cmd <命令> [key=value ...] [--json]\n"+
   "\n"+
-  "把命令交给正在运行的 AWall 执行并打印结果。\n"+
-  "  AWallCmd help                 列出全部命令\n"+
-  "  AWallCmd wallpaper.status     查看每块显示器的壁纸\n"+
-  "  AWallCmd wallpaper.apply file=C:\\a.mp4 display=2\n"+
+  "把命令交给正在运行的 ABox 执行并打印结果。\n"+
+  "  ABoxCmd help                 列出全部命令\n"+
+  "  ABoxCmd wallpaper.status     查看每块显示器的壁纸\n"+
+  "  ABoxCmd wallpaper.apply file=C:\\a.mp4 display=2\n"+
+  "  ABoxCmd hardware.status        查看硬件状态\n"+
+  "  ABoxCmd scene.list             列出场景\n"+
   "  --json                        输出完整 JSON（非 ASCII 字符转义为 \\uXXXX），适合脚本和 agent\n"+
   "  --utf8                        按 UTF-8 输出（Git Bash 等 UTF-8 终端里中文不乱码）\n"+
   "\n"+
-  "退出码：0 成功，1 命令失败，2 AWall 未运行或无响应，64 用法错误。";
+  "退出码：0 成功，1 命令失败，2 ABox 未运行或无响应，64 用法错误。";
  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
 
  public static int Run(string[] tokens,TextWriter output,TextWriter errors){

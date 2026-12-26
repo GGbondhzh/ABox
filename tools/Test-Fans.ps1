@@ -1,0 +1,126 @@
+# Offline tests. The only entry point is FanTests, using a simulated controller.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$out = Join-Path $root 'research\abox-fans'
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+$test = @'
+using System;
+using System.Collections.Generic;
+using AWall;
+class DirectPwm {
+ public int[] FAN_CONTROL_MODE_BIT=new int[16];
+ private bool TryApplyNct6687DrFanControl(int i,byte mode,byte value){return true;}
+ private bool IsNct6687DrFanControlValid(int i){return true;}
+}
+class LegacyCurveWriter {
+ private void Set6687DRControl(int i,byte value){}
+}
+class MixedDriver {
+ public int[] FAN_CONTROL_MODE_BIT=new int[16];
+ private bool TryApplyNct6687DrFanControl(int i,byte mode,byte value){return true;}
+ private bool IsNct6687DrFanControlValid(int i){return true;}
+ private void Set6687DRControl(int i,byte value){}
+}
+class WrongSignature {
+ public int[] FAN_CONTROL_MODE_BIT=new int[16];
+ private bool TryApplyNct6687DrFanControl(int i,byte mode,int value){return true;}
+ private bool IsNct6687DrFanControlValid(int i){return true;}
+}
+class FanTests : IFanDevice {
+ public int Tick,End=16,Restores;
+ public bool NoRpmChange,FailWrite,FailSensor,Hot,Stuck,FailRestore;
+ public List<string> Messages=new List<string>();
+ public double Cpu{get{return Hot&&Tick==7?85:40+Tick%8;}}
+ public double? Board{get{return 35;}}
+ public double Duty{get;private set;}
+ public double Rpm{get{return NoRpmChange?800:Duty*16+Tick;}}
+ public List<int> History=new List<int>();
+ public FanTests(){Duty=57;}
+ public void Sample(){if(FailSensor&&Tick==7)throw new InvalidOperationException();}
+ public void Set(int n){
+  Check(Messages.Count>0&&Messages[0]=="ARMED");
+  if(FailWrite)throw new InvalidOperationException();
+  History.Add(n);
+  if(!Stuck||Tick<6)Duty=n;
+ }
+ public void Restore(){Restores++;if(FailRestore)throw new InvalidOperationException();}
+ static void Check(bool ok){if(!ok)throw new Exception("Fan test failed");}
+ void Run(bool shouldFail){
+  bool failed=false;
+  try{
+   FanSession.Run(this,FanCurve.Preset("silent"),()=>Tick<End,()=>Tick++,Messages.Add);
+  }catch(InvalidOperationException){failed=true;}
+  Check(shouldFail==failed);
+  Check(Restores==(End==0?0:1));
+  var receipt=new FanReceipt();
+  foreach(var message in Messages)receipt.Accept(message.Split(' ')[0]);
+  Check(receipt.Result==(End==0?"bios":FailRestore?"unconfirmed":"release_requested"));
+ }
+ public static void Main(){
+  Check(LocalFanDevice.SupportsDirectPwm(typeof(DirectPwm)));
+  Check(!LocalFanDevice.SupportsDirectPwm(null));
+  Check(!LocalFanDevice.SupportsDirectPwm(typeof(LegacyCurveWriter)));
+  Check(!LocalFanDevice.SupportsDirectPwm(typeof(MixedDriver)));
+  Check(!LocalFanDevice.SupportsDirectPwm(typeof(WrongSignature)));
+  var original=FanCurve.Preset("silent");
+  var ticket=new FanApproval(2,original);
+  Check(ticket.Valid(2,original,true,false));
+  Check(!ticket.Valid(2,FanCurve.Preset("silent"),true,false));
+  Check(!ticket.Valid(2,original.Edit(0,46),true,false));
+  Check(!ticket.Valid(1,original,true,false));
+  Check(!ticket.Valid(2,original,false,false));
+  Check(!ticket.Valid(2,original,true,true));
+  int ch;FanCurve parsed;
+  Check(FanApproval.Decode("CONFIRM PWM 2 "+original,out ch,out parsed)&&ch==2);
+  foreach(string bad in new[]{"CONFIRM DC 2 ","CONFIRM UNKNOWN 2 ","CONFIRM 2 ","CONFIRM PWM 0 ","CONFIRM PWM 5 "})
+   Check(!FanApproval.Decode(bad+original,out ch,out parsed));
+  const string maker="Micro-Star International Co., Ltd.",model="MAG B850M MORTAR MAX WIFI (MS-7E92)";
+  Check(LocalFanDevice.SupportedBoard(maker,model,"2.0"));
+  Check(!LocalFanDevice.SupportedBoard(maker,model,"1.0"));
+  Check(!LocalFanDevice.SupportedBoard(maker,model,null));
+  Check(!LocalFanDevice.SupportedBoard(maker,"MS-7E61","2.0"));
+  var aborted=new FanReceipt();
+  aborted.Accept("ERROR");Check(aborted.Result=="unconfirmed");
+  aborted.Accept("ARMED");aborted.Accept("RUN");aborted.Accept("ERROR");
+  Check(aborted.Active&&aborted.Result=="unconfirmed");
+  try{aborted.Accept("NOOP");Check(false);}catch(System.IO.InvalidDataException){}
+  Check(aborted.Result=="unconfirmed");
+  try{new FanReceipt().Accept("RELEASE");Check(false);}catch(System.IO.InvalidDataException){}
+  foreach(var name in new[]{"quiet","silent","balanced","performance"}){
+   var curve=FanCurve.Preset(name);
+   Check(FanCurve.Parse(curve.ToString()).ToString()==curve.ToString());
+   int previous=0;
+   for(int t=10;t<=100;t++){
+    int v=curve.Target(t);
+    Check(v>=45&&v>=previous&&v<=100);
+    previous=v;
+   }
+   Check(curve.Target(85)==100);
+   Check(curve.Edit(0,101)[0]==curve[1]);
+   Check(curve.Edit(2,1)[2]==curve[1]);
+  }
+  foreach(string s in new[]{"30,50,80,100","45,50,80,95","45,90,60,100","45,50,800,100","45,55,70","bad","","0"})
+   Check(FanCurve.Parse(s)==null);
+  var fan=new FanTests();
+  fan.Run(false);
+  Check(fan.History[0]==100&&fan.History[fan.History.Count-1]==57);
+  for(int i=1;i<fan.History.Count;i++)Check(fan.History[i-1]-fan.History[i]<=5);
+  new FanTests{End=0}.Run(false);
+  new FanTests{End=2}.Run(false);
+  new FanTests{Hot=true}.Run(true);
+  new FanTests{NoRpmChange=true}.Run(true);
+  new FanTests{FailWrite=true}.Run(true);
+  new FanTests{FailRestore=true}.Run(true);
+  new FanTests{FailSensor=true}.Run(true);
+  new FanTests{Stuck=true}.Run(true);
+  Console.WriteLine("PASS: direct PWM API guard, curves, confirmation, PWM, board version, receipt ordering, calibration, heartbeat, thermal cutoff, sensor, write and recovery failures");
+ }
+}
+'@
+$source = Join-Path $out 'FanTests.cs'
+$binary = Join-Path $out 'FanTests.exe'
+Set-Content -LiteralPath $source -Value $test -Encoding UTF8
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\App\AppPaths.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Fan test compile failed' }
+& $binary
+if ($LASTEXITCODE -ne 0) { throw 'Fan tests failed' }

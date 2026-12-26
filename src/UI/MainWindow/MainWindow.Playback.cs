@@ -27,7 +27,7 @@ public partial class MainWindow {
  void HookWallpaper(){
   wallpaper.TestMode=testMode;wallpaper.Library=delegate{return items;};
   wallpaper.Status+=SetStatus;
-  wallpaper.Changed+=delegate{if(pauseCovered.IsChecked!=wallpaper.PauseWhenCovered)pauseCovered.IsChecked=wallpaper.PauseWhenCovered;UpdateNowPlaying();};
+  wallpaper.Changed+=delegate{if(pauseCovered.IsChecked!=wallpaper.PauseWhenCovered)pauseCovered.IsChecked=wallpaper.PauseWhenCovered;UpdateNowPlaying();OnBoxWallpaperChange();};
   wallpaper.RotationChanged+=delegate{rotationSwitch.IsChecked=wallpaper.RotationOn;UpdateSettingsUi();var item=library.SelectedItem as Item;if(item!=null)SetButtonText(rotationItemButton,wallpaper.InRotation(item)?"移出轮播":"加入轮播");};
   wallpaper.DisplaysChanged+=delegate{BuildTargets();};
   wallpaper.LibraryChanged+=delegate{Bind();};
@@ -42,7 +42,8 @@ public partial class MainWindow {
  readonly uint taskbarCreated=RegisterWindowMessage("TaskbarCreated");
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
  IntPtr ShellMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
-  if(taskbarCreated!=0&&(uint)message==taskbarCreated){wallpaper.ShellRestarted();DesktopIcons.ShellRestarted();}return IntPtr.Zero;
+  if(message==0x0312 && HandleSceneHotkey(wParam)){handled=true;return IntPtr.Zero;}
+  if(taskbarCreated!=0&&(uint)message==taskbarCreated){wallpaper.ShellRestarted();if(!testMode)DesktopIcons.ShellRestarted();}return IntPtr.Zero;
  }
 }
 }

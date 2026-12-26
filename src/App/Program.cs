@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -25,6 +25,10 @@ public static class Program {
   // Keep WPF UI in software rendering mode: dynamic wallpapers are rendered by dedicated GPU engines
   // (Media Foundation D3D11 / WebView2), so WPF itself never needs to load 150-350 MB of D3D9 GPU driver heaps.
   RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
+  if(args.Contains("--test-abox")){
+   Environment.ExitCode=MainWindow.TestToolbox();
+   return;
+  }
   bool test=args.Contains("--self-test")||args.Contains("--test-library")||args.Contains("--test-transitions");bool autostart=args.Contains("--autostart");
   // The show event is created before the mutex, so a second launch can always tell
   // whether the running instance listens for it (builds before this change did not).
@@ -33,17 +37,18 @@ public static class Program {
    bool owned;using(var mutex=new System.Threading.Mutex(true,"Local\\AWall.Desktop",out owned)){
     if(!owned){
      if(test||autostart)return;
-     if(signalCreated){MessageBox.Show("AWall 已在运行（旧版本），请从托盘打开，或退出后重新启动。","AWall");return;}
+     if(signalCreated){MessageBox.Show("AWall 或 ABox 已在运行（旧版本），请从托盘打开，或退出后重新启动。","ABox");return;}
      AllowSetForegroundWindow(-1);ShowSignal.Set();return;
     }
     var app=new Application(){ShutdownMode=ShutdownMode.OnExplicitShutdown};
     app.DispatcherUnhandledException+=delegate(object s,DispatcherUnhandledExceptionEventArgs e){
      AppLog.Write(Path.Combine(Path.GetTempPath(),"AWall-error.log"),DateTime.Now.ToString("s")+" "+e.Exception);
-     if(!test&&!autostart)try{MessageBox.Show(e.Exception.Message,"AWall");}catch{}
+     if(!test&&!autostart)try{MessageBox.Show(e.Exception.Message,"ABox");}catch{}
      e.Handled=true;
     };
-    app.Exit+=delegate{StopCommandPipe();};
+
     var window=new MainWindow(test,autostart);
+    app.Exit+=delegate{StopCommandPipe();window.ShutdownBox();};
     if(!test)StartCommandPipe(window);
     // Sign-in launches do not open the main window.
     if(autostart&&!test){window.StartHidden();app.Run();}else app.Run(window);
@@ -53,6 +58,7 @@ public static class Program {
  // External callers (AWallCmd, scripts, agents) run the same command table as the tray and buttons.
  static void StartCommandPipe(MainWindow window){
   pipeServer=CommandPipeServer.Start(delegate(string name,CommandArgs args){
+   HardwareSampler.WaitForCommand(name);
    string response=null;
    try{
     window.Dispatcher.Invoke(new Action(delegate{response=CommandPipe.Response(window.Commands.Execute(name,args));}),DispatcherPriority.Normal,System.Threading.CancellationToken.None,TimeSpan.FromSeconds(30));

@@ -22,15 +22,7 @@ using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace AWall {
-// Main window: fields, construction, layout of the window, now-playing and detail views.
-//
-// Layout: glass sidebar and toolbar (functional layer), near-opaque content card (content layer).
-//   ┌ sidebar (on the glass) ┬ toolbar: now-playing capsule · settings ───────────┐
-//   │ 素材库 · count     [+] │ ┌ content card ───────────────────────────────────┐ │
-//   │ search                 │ │ preview / title / meta / 应用到 / actions        │ │
-//   │ library list           │ │ (or the settings page)                           │ │
-//   │                        │ └──────────────────────────────────────────────────┘ │
-//   │                        │ status line                                          │
+// Shared application lifecycle and the wallpaper library/detail view hosted in the ABox shell.
 public partial class MainWindow : Window {
  ListBox library=new ListBox(); TextBlock status=new TextBlock(); TextBox search=new TextBox(); TextBlock libraryEmpty=new TextBlock();
  const double PreviewAspect=76.0/44.0; ImageBrush previewBrush=new ImageBrush(){Stretch=Stretch.UniformToFill}; Border previewImage=new Border(); TextBlock previewHint=new TextBlock();
@@ -52,17 +44,17 @@ public partial class MainWindow : Window {
  IdleOverlay overlay;
  bool started,autostartLaunch;
  public MainWindow(bool test,bool autostart=false) {
-  testMode=test; autostartLaunch=autostart&&!test; Directory.CreateDirectory(data); HookWallpaper(); overlay=new IdleOverlay(wallpaper); overlay.TestMode=test; overlay.LoadSettings(); overlay.Status+=SetStatus; overlay.Changed+=UpdateSettingsUi; RegisterCommands(); LoadLibraryRoot(); wallpaper.LibraryRoot=root; LoadVideoBackend(); LoadPkgQuality(); wallpaper.LoadSettings(); Title="AWall · 轻量动态壁纸"; Width=1080; Height=740; MinWidth=900; MinHeight=620; WindowStartupLocation=WindowStartupLocation.CenterScreen;
+  testMode=test; autostartLaunch=autostart&&!test; Directory.CreateDirectory(data); HookWallpaper(); overlay=new IdleOverlay(wallpaper); overlay.TestMode=test; overlay.LoadSettings(); overlay.Status+=SetStatus; overlay.Changed+=UpdateSettingsUi; RegisterCommands(); LoadLibraryRoot(); wallpaper.LibraryRoot=root; LoadVideoBackend(); LoadPkgQuality(); wallpaper.LoadSettings(); Title="ABox"; Width=1140; Height=758; MinWidth=980; MinHeight=630; WindowStartupLocation=WindowStartupLocation.CenterScreen;
   string themeError;var styles=Theme.Load(out themeError);themeMode=LoadThemeMode();darkNow=ResolveDark();glassNow=Theme.GlassAvailable();
   var resources=new ResourceDictionary();resources.MergedDictionaries.Add(Theme.Palette(darkNow,glassNow));resources.MergedDictionaries.Add(styles);Resources=resources;
   SetResourceReference(BackgroundProperty,"WindowBg"); SetResourceReference(ForegroundProperty,"Text"); FontFamily=new FontFamily("Microsoft YaHei UI, Segoe UI"); FontSize=13; UseLayoutRounding=true; SnapsToDevicePixels=true;
   TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
   var appIcon=Theme.AppIcon(); if(appIcon!=null)Icon=appIcon;
-  var outer=new Grid(); Content=outer;
-  outer.ColumnDefinitions.Add(new ColumnDefinition(){Width=new GridLength(300)}); outer.ColumnDefinitions.Add(new ColumnDefinition());
-  BuildSidebar(outer); BuildMain(outer);
+  var outer=new Grid();
+  outer.ColumnDefinitions.Add(new ColumnDefinition(){Width=new GridLength(270)}); outer.ColumnDefinitions.Add(new ColumnDefinition());
+  BuildSidebar(outer); BuildMain(outer); BuildBoxShell(outer);
   library.SelectionChanged+=delegate{ShowDetail(library.SelectedItem as Item);UpdateActionButtons();};
-  KeyDown+=delegate(object s,KeyEventArgs e){if(e.Key==Key.Escape&&settingsPage.Visibility==Visibility.Visible){ShowSettings(false);e.Handled=true;}};
+  KeyDown+=delegate(object s,KeyEventArgs e){if(e.Key==Key.Escape&&activePage=="settings"){ShowSettings(false);e.Handled=true;}};
   BuildTray(test); Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!exiting){e.Cancel=true;HideToTray();}};
   SourceInitialized+=delegate{var handle=new WindowInteropHelper(this).Handle;HwndSource.FromHwnd(handle).AddHook(ShellMessage);windowHandle=handle;ApplyBackdrop();};
   // A second launch (desktop icon, Start menu) signals this event instead of showing a message box.
@@ -93,12 +85,12 @@ public partial class MainWindow : Window {
   main.RowDefinitions.Add(new RowDefinition(){Height=GridLength.Auto}); main.RowDefinitions.Add(new RowDefinition()); main.RowDefinitions.Add(new RowDefinition(){Height=GridLength.Auto});
   // Toolbar: what is on the desktop now, with its controls; settings at the trailing end.
   var toolbar=new DockPanel(){Margin=new Thickness(0,0,0,10)}; main.Children.Add(toolbar);
-  settingsButton=IconButton(toolbar,"","设置",delegate{ShowSettings(settingsPage.Visibility!=Visibility.Visible);}); DockPanel.SetDock(settingsButton,Dock.Right);
+  settingsButton=IconButton(toolbar,"","设置",delegate{ShowSettings(true);}); DockPanel.SetDock(settingsButton,Dock.Right);
   var capsule=new Border(){CornerRadius=new CornerRadius(18),BorderThickness=new Thickness(1),Padding=new Thickness(14,2,4,2),HorizontalAlignment=HorizontalAlignment.Left,MinHeight=36};
   capsule.SetResourceReference(Border.BackgroundProperty,"Capsule"); capsule.SetResourceReference(Border.BorderBrushProperty,"Line"); toolbar.Children.Add(capsule);
   var capsuleRow=new StackPanel(){Orientation=Orientation.Horizontal}; capsule.Child=capsuleRow;
   nowDot.Width=8; nowDot.Height=8; nowDot.Fill=Theme.Idle; nowDot.VerticalAlignment=VerticalAlignment.Center; nowDot.Margin=new Thickness(0,1,9,0); capsuleRow.Children.Add(nowDot);
-  nowText.Text="未播放"; nowText.MaxWidth=340; nowText.TextTrimming=TextTrimming.CharacterEllipsis; nowText.VerticalAlignment=VerticalAlignment.Center; nowText.Margin=new Thickness(0,0,8,0); capsuleRow.Children.Add(nowText);
+  nowText.Text="未播放"; nowText.MaxWidth=246; nowText.TextTrimming=TextTrimming.CharacterEllipsis; nowText.VerticalAlignment=VerticalAlignment.Center; nowText.Margin=new Thickness(0,0,8,0); capsuleRow.Children.Add(nowText);
   var divider=new Border(){Width=1,Height=16,Margin=new Thickness(2,0,4,0),VerticalAlignment=VerticalAlignment.Center}; divider.SetResourceReference(Border.BackgroundProperty,"Line"); capsuleRow.Children.Add(divider);
   pauseButton=IconButton(capsuleRow,"","暂停",delegate{Run("wallpaper.toggle-pause");}); pauseGlyph=(TextBlock)((StackPanel)pauseButton.Content).Children[0];
   lockButton=IconButton(capsuleRow,"","同步锁屏快照：把主显示器当前画面设为锁屏图片",delegate{Run("wallpaper.lock-snapshot");});
@@ -108,11 +100,8 @@ public partial class MainWindow : Window {
   var card=new Border(){BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14)}; card.SetResourceReference(Border.BackgroundProperty,"Surface"); card.SetResourceReference(Border.BorderBrushProperty,"Line"); Grid.SetRow(card,1); main.Children.Add(card);
   var pages=new Grid(); card.Child=pages;
   detailPage=BuildDetail(); pages.Children.Add(detailPage);
-  settingsPage=BuildSettings(); settingsPage.Visibility=Visibility.Collapsed; pages.Children.Add(settingsPage);
-  // Status line: progress and results of the last action.
-  var statusBar=new DockPanel(){Margin=new Thickness(6,10,6,0)}; Grid.SetRow(statusBar,2); main.Children.Add(statusBar);
-  var statusIcon=Fg(new TextBlock(){Text="",FontSize=12,Margin=new Thickness(0,1,8,0),VerticalAlignment=VerticalAlignment.Center},"Faint"); statusIcon.SetResourceReference(TextBlock.FontFamilyProperty,"IconFont"); statusBar.Children.Add(statusIcon);
-  Fg(status,"Muted"); status.FontSize=12; status.TextTrimming=TextTrimming.CharacterEllipsis; status.VerticalAlignment=VerticalAlignment.Center; statusBar.Children.Add(status);
+  settingsPage=BuildSettings();
+  // The shell owns the shared status line.
  }
  FrameworkElement BuildDetail(){
   var right=new Grid(){Margin=new Thickness(20,20,20,12)};
@@ -176,17 +165,15 @@ public partial class MainWindow : Window {
   page.Children.Add(Group("桌面锁屏遮罩",Footnote("闲置达到设定时间后，用当前壁纸全屏盖住屏幕，动鼠标或按键退出。看视频、玩游戏时不会弹出。"),
    Row("桌面锁屏遮罩",null,overlaySwitch),
    Row("闲置时间",null,overlayMinutesButton)));
-  page.Children.Add(Group("通用",Footnote("关闭窗口后 AWall 驻留在托盘，单击托盘图标可再次打开。"),
+  page.Children.Add(Group("通用",Footnote("关闭窗口后 ABox 会驻留在托盘，单击托盘图标可再次打开。"),
    Row("开机自动启动","登录后只在托盘运行，并恢复上次的壁纸。",autostartSwitch),
    Row("外观",null,themePopup)));
+  page.Children.Add(BuildBoxPreferences());
   UpdateSettingsUi();
   return scroll;
  }
  void ShowSettings(bool show){
-  if(settingsPage==null)return;
-  settingsPage.Visibility=show?Visibility.Visible:Visibility.Collapsed;detailPage.Visibility=show?Visibility.Collapsed:Visibility.Visible;
-  if(show)settingsButton.SetResourceReference(Button.BackgroundProperty,"Selected");else settingsButton.Background=Brushes.Transparent;
-  settingsButton.ToolTip=show?"返回素材详情":"设置";
+  GoToPage(show?"settings":previousPage);
  }
  static TextBlock Footnote(string text){return Fg(new TextBlock(){Text=text},"Faint");}
  FrameworkElement Group(string title,TextBlock footer,params FrameworkElement[] rows){
@@ -238,8 +225,8 @@ public partial class MainWindow : Window {
  void Startup(){
   if(started)return;started=true;
   if(testMode){Hide();var a=Environment.GetCommandLineArgs();int at=Array.IndexOf(a,"--test-file");if(at>=0&&at+1<a.Length){string f=Path.GetFullPath(a[at+1]);items=new List<Item>{new Item(){Title=Path.GetFileName(f),Type=Item.TypeOf(f),File=f,Preview=""}};Bind();library.SelectedIndex=0;}if(a.Contains("--test-transitions"))TestTransitions();else if(a.Contains("--test-library"))TestLibrary();else RunTest();return;}
-  if(DesktopIcons.RecoverAfterCrash())SetStatus("上次 AWall 隐藏桌面图标后异常退出，已恢复桌面图标。");
-  RepairAutostart();wallpaper.ResetRotationClock();
+  if(DesktopIcons.RecoverAfterCrash())SetStatus("上次 ABox 隐藏桌面图标后异常退出，已恢复桌面图标。");
+  RepairAutostart();wallpaper.ResetRotationClock();StartAutomation();
   if(autostartLaunch)RestoreAfterLogin();else RestoreLayout();
  }
  // Create the window handle (tray, shell hooks) without showing the main window.
@@ -320,7 +307,7 @@ public partial class MainWindow : Window {
   if(item==null)return;
   detailTitle.Text=String.IsNullOrEmpty(item.Title)?"未命名素材":item.Title;detailTitle.ToolTip=item.Title;
   badge.Visibility=Visibility.Visible;badge.SetResourceReference(Border.BackgroundProperty,item.BadgeKey+"Back");badgeText.SetResourceReference(TextBlock.ForegroundProperty,item.BadgeKey+"Fore");badgeText.Text=item.Badge;
-  detailMeta.Text=item.Type=="video"?(Player.VideoBackend=="webview2"?"视频 · WebView2 硬件解码":"视频 · 原生 Media Foundation 硬件解码（零额外进程）"):item.Type=="scene"?"PKG 场景 · WebGL 兼容渲染（非官方引擎）":item.Type=="image"?"图片 · 设为 Windows 系统壁纸（AWall 不参与渲染）":WebMeta(item);
+  detailMeta.Text=item.Type=="video"?(Player.VideoBackend=="webview2"?"视频 · WebView2 硬件解码":"视频 · 原生 Media Foundation 硬件解码（零额外进程）"):item.Type=="scene"?"PKG 场景 · WebGL 兼容渲染（非官方引擎）":item.Type=="image"?"图片 · 设为 Windows 系统壁纸（ABox 不参与渲染）":WebMeta(item);
   detailFile.Text=Path.GetFileName(item.File??"");detailFile.ToolTip=item.File;
   propsButton.Visibility=item.Type=="web"&&WebProperties.Parse(item).Count>0?Visibility.Visible:Visibility.Collapsed;
   SetButtonText(rotationItemButton,wallpaper.InRotation(item)?"移出轮播":"加入轮播");
@@ -342,7 +329,7 @@ public partial class MainWindow : Window {
   propsWindow.Closed+=delegate(object s,EventArgs e){if(propsWindow==s)propsWindow=null;};
   propsWindow.Show();
  }
- void Bind(){library.ItemsSource=null;library.ItemsSource=items;ApplyFilter();}
+ void Bind(){library.ItemsSource=null;library.ItemsSource=items;ApplyFilter();RefreshHomeWallpaper();}
  void ApplyFilter(){
   var view=CollectionViewSource.GetDefaultView(items);if(view==null)return;string q=(search.Text??"").Trim();
   if(q.Length==0){view.Filter=null;countText.Text=items.Count+" 项";ShowLibraryEmpty(items.Count==0?"素材库还是空的\n点右上角的 + 导入 MP4、PKG、HTML 或图片":null);return;}
@@ -378,13 +365,16 @@ public partial class MainWindow : Window {
   nowText.Text=text;nowText.ToolTip=detail;
   nowDot.Fill=current==null?Theme.Idle:loading?Theme.Accent:paused?Theme.Warn:Theme.Ok;
   if(pauseGlyph!=null){pauseGlyph.Text=paused?"":"";string label=paused?"继续播放":"暂停";pauseButton.ToolTip=label;AutomationProperties.SetName(pauseButton,label);}
-  if(tray!=null)tray.Text=Shorten("AWall · "+text,63);
+  if(tray!=null)tray.Text=Shorten("ABox · "+text,63);
+  RefreshHomeWallpaper();
  }
  void SetStatus(string s){status.Text=s;status.ToolTip=s;UpdateNowPlaying();AppLog.Write(Path.Combine(data,"AWall.log"),DateTime.Now.ToString("s")+" "+s);}
  void Exit(){
+  if(exiting)return;
   exiting=true;
+  ShutdownBox();
   if(overlay!=null)overlay.Dispose();
-  DesktopIcons.Restore();
+  if(!testMode)DesktopIcons.Restore();
   wallpaper.Shutdown();
   SystemEvents.UserPreferenceChanged-=PreferenceChanged;
   if(tray!=null){var ico=tray.Icon;tray.Visible=false;tray.Dispose();if(ico!=null)try{ico.Dispose();}catch{}}

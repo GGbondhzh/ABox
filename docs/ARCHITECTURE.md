@@ -1,6 +1,6 @@
-# AWall 架构
+# ABox 架构
 
-AWall 是 Windows 轻量动态桌面壁纸工具，聚焦壁纸播放与管理（MP4、PKG 场景、HTML、静态图片、多屏与轮播、静态锁屏快照、闲置动态壁纸锁屏遮罩、手动显隐桌面图标与命令行控制）。桌面美化（分区、装饰块、编辑桌面、揭开、收纳、桌面场景、数据频道、双击隐藏图标）已按用户决定精简移除，历史记录见 [桌面美化任务](tasks/desktop.md)。
+ABox 是 Windows 桌面工具箱。首页连接壁纸、硬件监控、灯光、风扇、系统工具和自动化。原 AWall 的壁纸引擎继续负责 MP4、PKG 场景、HTML、静态图片、多屏轮播与锁屏快照。项目沿用 `AWall` 命名空间、数据目录和进程间通信标识，已有设置、素材库、快捷方式和脚本可继续使用。历史桌面美化方案见 [桌面美化任务](tasks/desktop.md)。
 
 ## 1. 能静则静：三档呈现
 
@@ -8,7 +8,7 @@ AWall 是 Windows 轻量动态桌面壁纸工具，聚焦壁纸播放与管理�
 
 | 素材 | 呈现方式 `PresentRoute` | 空闲开销 |
 |---|---|---|
-| 图片（`library/wallpapers/image/`，jpg / jpeg / png / bmp） | `SystemWallpaper`：通过 `IDesktopWallpaper` 设成 Windows 系统壁纸，AWall 不参与渲染 | ≈ 0 |
+| 图片（`library/wallpapers/image/`，jpg / jpeg / png / bmp） | `SystemWallpaper` 通过 `IDesktopWallpaper` 设成 Windows 系统壁纸，ABox 不参与渲染 | ≈ 0 |
 | HTML，`<head>` 写 `<meta name="awall-present" content="interval=300">` 或 `content="static"` | `SnapshotToSystemWallpaper`：离屏渲染 PNG 设为系统壁纸并释放渲染器（最短间隔 60 秒） | 仅更新时 |
 | 其他 HTML、MP4、PKG | `LiveWindow`：WorkerW 下的纯 Win32 桌面窗口 + 暂停 / 遮挡挂起 / 降帧策略 | 持续占用 |
 
@@ -49,28 +49,87 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 | 层 | 目录 | 负责 | 不允许 |
 |---|---|---|---|
-| App | `src/App` | 进程入口、单实例、路径、对外命令入口（`Program`、`AppPaths`、`CommandPipe`、`AWall.manifest`）；`src/Cli` 是单独编译的 `AWallCmd.exe` 入口 | 业务逻辑 |
+| App | `src/App` | 进程入口、单实例、路径、对外命令入口（`Program`、`AppPaths`、`CommandPipe`、`AWall.manifest`）。`src/Cli` 是单独编译的 `ABoxCmd.exe` 入口 | 业务逻辑 |
 | Core | `src/Core` | 纯数据与规则：素材模型与扫描（`Item`、`LibraryScanner`、`WeImport`）、设置（`AppSettings`）、布局模型（`SavedLayout`）、命令总线（`CommandBus`）、安全轮转日志（`AppLog`） | 引用 UI、Render、Platform；调用 Windows 窗口 API |
 | Platform | `src/Platform` | Windows 相关能力：桌面宿主挂载（`DesktopHost`）、图标显隐（`DesktopIcons`）、Win32 声明（`Native`）、系统壁纸（`SystemWallpaper`）、开机启动（`Autostart`）、锁屏（`LockScreen` + `Set-LockImage.ps1`）、系统静态背景截图（`StartupBackdrop`） | 引用 UI |
 | Render | `src/Render` | 产生像素：纯 Win32 宿主 / 切换遮罩 / 锁屏遮罩窗口（`HostWindow`）、原生硬解视频（`MfVideoPlayer`）、PKG 按需流式索引（`PkgArchive`）、每屏播放器（`Player`：原地换内容，内含 WebView2 场景宿主与 `scene/` 页面）、CDN 缓存（`WebCdn`） | 引用 UI |
 | Features | `src/Features/Wallpaper` | 壁纸播放控制器（`WallpaperService`：每屏计划、原地切换、冻结画面遮罩、封面预览与回滚、按屏暂停与遮挡挂起规则、电源/会话恢复、按需指针转发、轮播、静态/快照呈现、布局保存）、闲置锁屏遮罩（`IdleOverlay`）、HTML 参数与呈现声明（`WebProperties`、`WebPresent`） | 引用 UI |
+| Platform | `src/Platform/Hardware`、`Lighting`、`Fans` | 系统与显卡传感器、HID 灯控端口、主板遥测和风扇助手通信 | 引用 UI |
+| Features | `src/Features/Hardware`、`Lighting`、`Fans`、`Automation` | 共享采样、灯光会话、风扇曲线、场景配置及其校验 | 引用 UI |
+| Services | `src/Services` | 单独编译的 `ABox.Service.exe` 只运行一次风扇控制会话，复用 `FanCurve` | 依赖 WPF 主窗口、开放通用硬件写入命令 |
 | UI | `src/UI` | 展示和转发：主窗口（按关注点拆成 partial）、托盘、主题、参数窗口、导入窗口 | 自己实现业务规则；绕过命令表 |
 | Diagnostics | `src/Diagnostics` | 自检和性能测量（`PerfProbe`、`MainWindow.SelfTest`） | 被正式功能依赖 |
 
 ### 规则
 
-- **命令优先**：新功能先在命令表里注册（`UI/MainWindow/MainWindow.Commands.cs`），按钮和托盘只调用命令。
+- **命令优先**：新功能先在命令表里注册，按钮和托盘复用命令。`MainWindow.Commands.cs` 通过 `RegisterBoxCommands` 调用各页面的注册方法。灯控授权与风扇接管需要在界面确认，命令行不能跳过。
 - **界面只订阅状态**：`WallpaperService` 与 `IdleOverlay` 不认识主窗口，通过事件通知界面更新。
 - 编译器是 .NET Framework 4.x 自带的 C# 5：不能用字符串插值、`?.`、`nameof`、表达式体成员、`out var`。
-- 只编译 `src/<层>/` 下的文件；放在 `src/` 顶层的 `.cs` 不参与编译，`build.ps1` 发现时会提示。
+- 只编译 `src/<层>/` 下的文件，放在 `src/` 顶层的 `.cs` 不参与编译。`build.ps1` 分别构建窗口程序、命令行工具和风扇助手。
+
+### 首页和后台任务
+
+`MainWindow.Box.cs` 维护页面缓存，首页和其他工具页首次打开时创建。启动页使用 `startPage` 设置，关闭首页读数会将 `home.metrics` 设为 `off`。隐藏导航项只改 `nav.<页面名>` 设置。窗口隐藏、最小化或切走页面时，`RefreshPageActivity` 停止无关的页面采样并释放首页封面。壁纸播放、已启用的灯光联动和风扇保护各自管理生命周期。正常退出时 `ShutdownBox` 依次请求释放风扇、停止自动化、恢复灯光并取消监控订阅。
+
+### 硬件采样
+
+首页与硬件页可见时，每 2 秒向 `HardwareSampler` 请求一个快照。风扇页也能请求同一份数据。采样器合并并发请求，后台同一时间只读取一次，最近 1 秒有新结果时复用缓存。连续采样的最近 31 个快照只驻留内存，间隔超过 8 秒后重新积累。离开所有相关页面后，按需的命令查询仍可触发一次采样。
+
+| 数据 | 来源与解释 |
+|---|---|
+| CPU、内存 | `GetSystemTimes` 两次计数之差计算整体处理器繁忙比例。`GlobalMemoryStatusEx` 返回 Windows 可用的物理内存总量和剩余量。 |
+| 显卡 | WMI 枚举型号。系统目录下可用的 NVIDIA NVML 提供负载、温度、功耗、显存及各风扇通道的驱动报告值。RPM 和百分比分别读取，不能由百分比推算实转，也不能用驱动值排除物理堵转。 |
+| 硬盘 | WMI 枚举物理盘。`IOCTL_STORAGE_QUERY_PROPERTY` 查询 `StorageDeviceTemperatureProperty`，每盘取首个有效温度。首页展示可读磁盘中的最高温。固定卷的可用和总容量单独读取。 |
+| 主板、处理器温度 | `BoardTelemetry` 读取已有 LibreHardwareMonitor（LHM）WMI 数据或当前风扇助手的反馈。普通监测不安装或启动硬件驱动。 |
+
+缺少传感器、驱动不支持或读数过期时，数值在界面显示为 `—`，JSON 中为 `null`。有效的 0 RPM 会按零显示。首页的 GPU 使用率取首张可读显卡，逐卡数据见 `hardware.status`。
+
+### 灯光会话
+
+`MsiLightPort` 只读检测微星 `MAG B850M MORTAR MAX WIFI (MS-7E92)`，要求 SMBIOS 中的主板版本为 `2.0`。`0DB0:0076` 是多个控制器共用的 USB 标识，还需匹配唯一接口、序列号前缀、HID 描述符和有效的 `0x50` 报告。控制器的最大特征报告为 761 字节，其中 `0x50` 的有效长度为 290 字节。
+
+`LightingSession` 在界面启用本次控制时记录原灯效。应用前重新读取当前报告，发现其他程序已修改就拒绝覆盖。只修改所选接口的临时设置，关闭持久化标志，保留其他字段。用户可选择主屏壁纸切换时取色一次，或 Windows 锁屏时关灯、解锁时恢复。手动设置会停止跟随壁纸。正常退出时尝试恢复，选择“仅释放”则保留当前灯效。控制器接受报告并不能证明灯具已连接或实体颜色正确。
+
+### 风扇会话
+
+`FanCurve` 按 35、55、70、85 °C 四个点插值。预览与模拟无需控制库，保存在 `fan-curve.ini` 的曲线不会在下次启动时自动接管。实际控制要求同目录的 `ABox.Service.exe`、`lhm\LibreHardwareMonitorLib.dll` 及其依赖，还需要兼容的本机硬件访问驱动与权限。主窗口在用户确认单个普通机箱风扇的接线并启动校准后，才通过重定向的标准输入输出与助手通信。助手按需启动，不注册 Windows 服务。
+
+助手核对主板（MS-7E92，SMBIOS 主板版本 2.0）、NCT6687DR、指定 `SYS_FAN1–4` 的控制与测速通道及潜在冲突进程。只允许选择一路已核实为 PWM 的四针机箱风扇，禁止接入 CPU 风扇、水泵或分线器。确认框关闭时再次核对通道、曲线和页面状态。初始读数有效且满足校准条件后，全速验证约 5 秒。调速下限取 45% 和启动时占空比的较高值。CPU 温度达到 85 °C、反馈异常、心跳中断或主动停止时，已写入的会话会在 `finally` 中尝试交还控制。
+
+LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs#L1193-L1279)会在这些通道重写整条曲线，只保存一个原始值。助手在打开设备之前检查[直接 PWM 实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/master/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs)的接口和通道映射字段，遇到旧实现或无法识别的库拒绝校准。结构校验不能代替实机验证。
+
+助手首次调用写入前发送 `ARMED`。未尝试写入时可返回 `NOOP`。调用恢复函数后返回 `RELEASE`，对应 `release_requested`，仅说明已请求交还。缺失或乱序的结束反馈对应 `unconfirmed`。强制结束助手、硬件锁超时或底层驱动故障都可能阻止恢复，需核查实际转速和 BIOS 控制状态。
+
+### 系统工具与自动化
+
+- `MonitorControl` 按 Windows 设备名枚举物理显示器，每次操作重新获取并释放句柄。亮度按硬件范围换算为 0–100%，写入前查询范围，写后回读。显示器编号与壁纸页的屏幕位置编号相互独立，接线变化后应刷新并检查场景。参见 [Windows 显示器亮度接口](https://learn.microsoft.com/en-us/windows/win32/api/highlevelmonitorconfigurationapi/nf-highlevelmonitorconfigurationapi-setmonitorbrightness)。
+- `MainWindow.Utilities.cs` 从本地文件选择或拖放开始异步 SHA-256 校验。命令行只能查看进度或取消。Windows 工具入口仅接受固定名称，使用系统目录程序和内置 `ms-settings` 地址。
+- `SceneRule` 把场景保存到 `settings.ini` 的 `scene.<名称>` 字段中。每个场景只有枚举动作和经校验的参数，不运行脚本。损坏的单项回退到没有触发条件的默认值。按壁纸、桌面图标、灯光、风扇、亮度的顺序调用命令，失败时继续其他动作并汇总结果，不自动撤销已执行的动作。
+- `SceneTriggers` 只在用户启用时绑定 `Ctrl+Alt+Shift+1..4`。仅配置每日时间时每 10 秒检查一次，配置前台应用后改为每 2 秒检测进程切换。未设置这些条件时不启用场景轮询。退出时释放热键。
 
 ## 5. 命令层
 
-所有可见操作都是一个有名字的命令，参数是 `key=value`。处理函数在 UI 线程运行；每次执行都记入 `%LOCALAPPDATA%\AWall\commands.log`。
+下列命令接受 `key=value` 参数。处理函数在 UI 线程运行，每次执行都记入 `%LOCALAPPDATA%\AWall\commands.log`。
 
 | 命令 | 参数 | 说明 |
 |---|---|---|
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
+| `app.page` | `name=home\|wallpaper\|hardware\|lighting\|fans\|tools\|automation\|settings` | 显示窗口并切到指定页面 |
+| `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
+| `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |
+| `hardware.history` | | 最近 31 次采样的使用率及温度摘要 |
+| `lighting.status` | | 当前检测、会话授权与联动选项 |
+| `lighting.color` | `color=RRGGBB [zone=0..4] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，1–3 对应 JARGB，4 对应 EZ Conn。默认全区常亮、亮度 5 |
+| `lighting.off` | `[zone=0..4]` | 本次启用后临时关闭指定灯区，默认全部 |
+| `lighting.restore` | | 尝试恢复原灯效并停用控制 |
+| `fan.status` | | 查看控制状态、温度、风扇反馈、待用曲线及依赖提示 |
+| `fan.profile` | `name=silent\|balanced\|performance\|bios` | 选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
+| `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |
+| `monitor.brightness` | `value=0..100 [display=1]` | 设置指定显示器的亮度并回读 |
+| `file.hash.status` / `file.hash.cancel` | | 查看校验进度或取消当前文件校验 |
+| `tool.open` | `name=tasks\|resources\|startup\|sound\|display\|power\|storage\|system` | 打开指定的 Windows 工具 |
+| `scene.list` | | 查看四个场景的动作与触发条件 |
+| `scene.apply` | `name=daily\|gaming\|cinema\|focus [preview=on]` | 默认执行，指定 `preview=on` 只预览，不改变桌面或设备 |
 | `wallpaper.status` | | 每块显示器的壁纸、暂停与加载状态（含 `route`：`live` / `system-wallpaper` / `snapshot`） |
 | `wallpaper.apply` | `file=<路径或标题> [display=all\|1..n]` | 设为动态壁纸（显示器按“应用到”从左到右编号） |
 | `wallpaper.pause` / `resume` / `toggle-pause` | | 暂停 / 继续 |
@@ -86,7 +145,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | `overlay.set` | `[on=on\|off] [minutes=1..1440]` | 开启 / 关闭桌面锁屏遮罩，或设置闲置分钟数 |
 | `overlay.show` | `[on=on\|off]` | 立即显示或关闭桌面锁屏遮罩（不带参数时切换） |
 | `desktop.icons` | `[visible=on\|off]` | 手动显示 / 隐藏系统桌面图标，无参数时切换；托盘同名项也使用此命令 |
-| `system-wallpaper.set` | `file=<图片> [display=all\|1..n]` | 静态档：任意位置的图片设为 Windows 系统壁纸，AWall 不参与渲染；其他屏不变 |
+| `system-wallpaper.set` | `file=<图片> [display=all\|1..n]` | 将任意位置的图片设为 Windows 系统壁纸，ABox 不参与渲染，其他屏不变 |
 
 ### 对外入口：命令管道与命令行
 
@@ -94,5 +153,5 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 - **管道**：`\\.\pipe\AWall.Cmd.S<会话号>`，只在拥有单实例互斥量的正式实例里开启（自检模式不开）。访问控制只允许当前用户，拒绝网络登录。
 - **协议**：一次连接一个请求。客户端写一行 UTF-8 JSON `{"command":"wallpaper.apply","args":{"file":"...","display":"2"}}`，服务端回一行 `{"ok":true,"message":"...","data":...}`。请求最长 65536 字符；参数值一律转成字符串。
-- **执行**：管道线程收到请求后用 `Dispatcher.Invoke` 切到 UI 线程执行命令并序列化结果，最长等 30 秒，超时回“AWall 正忙”。
-- **命令行**：`CommandLine.Run` 是唯一的命令行实现，有两个入口：控制台程序 `AWallCmd.exe`（`src/Cli/`）和 `AWall.exe --cmd`。
+- **执行**：`HardwareSampler.WaitForCommand` 在管道工作线程准备硬件读数。`hardware.*` 命令优先复用 2 秒内的快照，必要时最多等待 2 秒。若无有效缓存且仍在采样，返回 `data.Sampling=true`。`fan.status` 首次读取主板遥测最多等待 1.2 秒。之后 `Dispatcher.Invoke` 切到 UI 线程执行命令并序列化结果，最长等 30 秒，超时回“ABox 正忙”。
+- **命令行**：`CommandLine.Run` 供 `ABoxCmd.exe` 和 `ABox.exe --cmd` 共用。构建时保留兼容入口 `AWallCmd.exe` 和 `AWall.exe`，新旧名称共用单实例互斥量 `Local\AWall.Desktop`、唤醒事件 `Local\AWall.Desktop.Show` 和原管道。
