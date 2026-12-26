@@ -16,23 +16,63 @@ public class LightingOffline {
  sealed class Fake : ILightingPort {
   public byte[] Data;
   public int Writes;
-  public bool Busy;
-  public byte[] Read(){return (byte[])Data.Clone();}
+  public bool Busy,LostAck,LostRead,IgnoreWrite,External,StaleRead;
+  byte[] stale;
+  public byte[] Read(){
+   if(LostRead){LostRead=false;throw new IOException("read error");}
+   if(stale!=null){byte[] result=stale;stale=null;return result;}
+   return (byte[])Data.Clone();
+  }
   public void Replace(byte[] expected,byte[] next) {
    if(Busy)throw new InvalidOperationException("Controller in use");
-   Check(Data.SequenceEqual(expected) && next[289]==0 && next.Length==290 && next[0]==0x50);
-   Writes++;Data=(byte[])next.Clone();
+   if(!Data.SequenceEqual(expected))throw new InvalidOperationException("different owner");
+   Check(next[289]==0 && next.Length==290 && next[0]==0x50);
+   Writes++;
+   if(IgnoreWrite)return;
+   if(StaleRead){stale=Data;StaleRead=false;}
+   Data=(byte[])next.Clone();
+   if(External)Data[70]^=1;
+   if(LostAck){LostAck=false;throw new LightingWriteUncertainException(new IOException("lost acknowledgement"));}
   }
  }
  static void Check(bool value){if(!value)throw new Exception("Lighting test failed.");}
  static void Reject(Action action){
-  try{action();}catch(InvalidOperationException){return;}catch(InvalidDataException){return;}catch(ArgumentException){return;}
+  try{action();}catch(InvalidOperationException){return;}catch(InvalidDataException){return;}catch(ArgumentException){return;}catch(IOException){return;}
   throw new Exception("Invalid input was accepted.");
+ }
+ static void VerifyRecovery(byte[] original) {
+  var f=new Fake{Data=(byte[])original.Clone()};var s=new LightingSession(f);
+  f.Data[289]=1;Reject(()=>s.Enable());Check(!s.Enabled && f.Writes==0);
+  f.Data[289]=0;f.Data[2]^=1;
+  Reject(()=>s.Enable(original));Check(!s.Enabled && f.Writes==0);
+  f.Data=(byte[])original.Clone();s.Enable(original);
+  // Stale reads should never cause a duplicate write.
+  f.StaleRead=true;s.Apply(1,2,0x4090BC,1);
+  Check(f.Writes==1 && !s.NeedsRecovery);s.Restore();Check(f.Writes==2 && f.Data.SequenceEqual(original));
+  // The controller accepted the command, then either the ACK or the readback failed.
+  s.Enable();f.LostAck=true;Reject(()=>s.Apply(1,2,0x4090BC,1));
+  Check(s.NeedsRecovery && f.Writes==3);Reject(()=>s.Apply(1,0,0,1));
+  s.Restore();Check(!s.Enabled && f.Writes==4 && f.Data.SequenceEqual(original));
+  s.Enable();f.LostRead=true;Reject(()=>s.Apply(1,2,0x4090BC,1));
+  Check(s.NeedsRecovery && f.Writes==5);s.Restore();Check(f.Writes==6 && f.Data.SequenceEqual(original));
+  // An unaccepted change is not reported as success and is not followed by a blind rollback.
+  s.Enable();f.IgnoreWrite=true;Reject(()=>s.Apply(1,2,0x4090BC,1));f.IgnoreWrite=false;
+  Check(s.NeedsRecovery && f.Writes==7);s.Restore();Check(f.Writes==7 && !s.Enabled);
+  // A third party changed the controller either before or immediately after our send.
+  s.Enable();f.Data[64]^=1;Reject(()=>s.Apply(1,2,0x4090BC,1));Reject(s.Restore);
+  Check(f.Writes==7 && s.Enabled);s.Release();f.Data=(byte[])original.Clone();
+  s.Enable();f.External=true;Reject(()=>s.Apply(1,2,0x4090BC,1));f.External=false;
+  Reject(s.Restore);Check(f.Writes==8 && s.Enabled && f.Data[70]==1);s.Release();
+  // A lost restore acknowledgement must not trigger another write once the original is visible.
+  f.Data=(byte[])original.Clone();s.Enable();s.Apply(1,2,0x4090BC,1);
+  f.LostAck=true;Reject(s.Restore);Check(s.Enabled && f.Writes==10);
+  s.Restore();Check(f.Writes==10 && !s.Enabled && f.Data.SequenceEqual(original));
  }
  public static void Run() {
   byte[] original=new byte[290]; original[0]=0x50;
   byte[] zone={1,255,0,0,0,255,0,0,0,255,255,255,255,3,0x14,30};
   for(int i=0;i<4;i++)Array.Copy(zone,0,original,1+i*16,16);
+  VerifyRecovery(original);
   var fake=new Fake{Data=original};
   var session=new LightingSession(fake);
   Reject(()=>session.Apply(0,2,0xFF8800,5));session.Lock();session.Restore();

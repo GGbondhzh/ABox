@@ -137,7 +137,7 @@ public partial class MainWindow {
  }
  internal void ShutdownBox(){
   if(boxStopped)return;boxStopped=true;
-  foreach(Action stop in new Action[]{StopFans,StopAutomation,StopLighting,StopHardware}){
+  foreach(Action stop in new Action[]{StopFans,StopAutomation,StopLighting,StopHardware,SensorLink.Stop}){
    try{stop();}catch(Exception e){TransitionLog("shutdown: "+e.Message);}
   }
  }

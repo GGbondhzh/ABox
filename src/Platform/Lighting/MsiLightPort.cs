@@ -1,5 +1,7 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Management;
@@ -10,11 +12,39 @@ using Microsoft.Win32.SafeHandles;
 namespace AWall {
 // The PID is shared by incompatible controllers. Only accept this exact DMI model,
 // serial prefix and HID descriptor. Re-check the descriptor on each opened handle.
-internal sealed class MsiLightPort : ILightingPort {
+internal sealed class MsiLightPort : ILightingPort,IDisposable {
  internal const string Board="MAG B850M MORTAR MAX WIFI (MS-7E92)";
  const int FeatureSize=761;
  readonly string path;
+ SafeFileHandle lease;
  MsiLightPort(string path){this.path=path;}
+
+ // Generic MSI Center services are also used for non-lighting tasks. Only
+ // classify known lighting processes, and never stop programs automatically.
+ static readonly string[] Writers={"LEDKeeper","LEDKeeper2","LightKeeperService","LightKeeperService2",
+  "Mystic_Light_Service","MysticLight","OpenRGB","SignalRgb","msi_mystic_light"};
+ internal static string[] Conflicts() {
+  var running=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+  foreach(var process in Process.GetProcesses())using(process) {
+   try {
+    var name=process.ProcessName;
+    if(Writers.Contains(name,StringComparer.OrdinalIgnoreCase))running.Add(name);
+   } catch(InvalidOperationException){}catch(Win32Exception){}
+  }
+  return running.ToArray();
+ }
+ internal static void CheckConflicts() {
+  var names=Conflicts();
+  if(names.Length!=0)throw new InvalidOperationException("检测到其他灯控程序，请先退出："+String.Join("、",names));
+ }
+
+ // Hold write exclusion across a short, explicitly requested verification.
+ // Normal interactive use opens a write handle only during each replacement.
+ internal MsiLightPort ForVerification() {
+  CheckConflicts();
+  return new MsiLightPort(path){lease=Open(true)};
+ }
+ public void Dispose(){if(lease!=null)lease.Dispose();}
 
  internal static MsiLightPort Detect() {
   bool supported=false;
@@ -65,7 +95,9 @@ internal sealed class MsiLightPort : ILightingPort {
   } finally {HidD_FreePreparsedData(data);}
  }
  SafeFileHandle Open(bool write) {
-  var h=CreateFile(path,write?0xC0000000u:0x80000000u,3,IntPtr.Zero,3,0,IntPtr.Zero);
+  // No FILE_SHARE_WRITE while checking/replacing. Refuse a competing writer
+  // even if it has not changed the device since the last successful read.
+  var h=CreateFile(path,write?0xC0000000u:0x80000000u,write?1u:3u,IntPtr.Zero,3,0,IntPtr.Zero);
   try {
    if(h.IsInvalid)throw new Win32Exception(Marshal.GetLastWin32Error(),"无法访问主板灯控，请检查设备占用情况。");
    if(!DescriptorMatches(h))throw new IOException("灯光控制器的型号或 HID 描述符不匹配。");
@@ -78,22 +110,29 @@ internal sealed class MsiLightPort : ILightingPort {
   if(!HidD_GetFeature(h,buffer,buffer.Length))throw new Win32Exception(Marshal.GetLastWin32Error(),"读取主板灯光失败。");
   Array.Resize(ref buffer,MsiLightReport.Size);
   MsiLightReport.Validate(buffer);
-  buffer[MsiLightReport.Store]=0;
   return buffer;
  }
- public byte[] Read(){using(var h=Open(false))return ReadReport(h);}
+ public byte[] Read(){
+  if(lease!=null)return ReadReport(lease);
+  using(var h=Open(false))return ReadReport(h);
+ }
  public void Replace(byte[] expected,byte[] next) {
+  MsiLightReport.Validate(expected);
   MsiLightReport.Validate(next);
-  if(next[MsiLightReport.Store]!=0)throw new InvalidOperationException("不允许写入灯光固件存储。");
-  using(var h=Open(true)) {
+  if(next[MsiLightReport.Store]!=0 || expected[MsiLightReport.Store]!=0)
+   throw new InvalidOperationException("不允许写入灯光固件存储。");
+  if(lease!=null){ReplaceOnHandle(lease,expected,next);return;}
+  CheckConflicts();
+  using(var h=Open(true))ReplaceOnHandle(h,expected,next);
+ }
+ static void ReplaceOnHandle(SafeFileHandle h,byte[] expected,byte[] next) {
    if(!ReadReport(h).SequenceEqual(expected))
     throw new InvalidOperationException("灯光已被其他程序或主板修改，未覆盖当前设置。请释放控制后重新启用。");
    // Windows expects the maximum report size. Only the first 290 bytes belong to ID 0x50.
    var buffer=new byte[FeatureSize];
    Array.Copy(next,buffer,MsiLightReport.Size);
    if(!HidD_SetFeature(h,buffer,buffer.Length))
-    throw new Win32Exception(Marshal.GetLastWin32Error(),"主板未接受临时灯光设置。");
-  }
+    throw new LightingWriteUncertainException(new Win32Exception(Marshal.GetLastWin32Error()));
  }
 
  [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int CM_Get_Device_Interface_List_SizeW(out uint size,ref Guid id,string device,uint flags);

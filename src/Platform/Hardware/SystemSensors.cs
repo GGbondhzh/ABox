@@ -30,6 +30,7 @@ internal sealed class HardwareSample {
  public string CapturedUtc,CpuName,BoardName;
  public int LogicalProcessors;
  public double? CpuPercent,CpuCelsius,BoardCelsius;
+ public SensorPacket BoardSensors;
  public ulong? MemoryTotalBytes,MemoryAvailableBytes;
  public double? MemoryPercent;
  public List<GpuSample> Gpus=new List<GpuSample>();
@@ -143,6 +144,7 @@ internal sealed class SystemSensors {
   var board=BoardTelemetry.Read();
   sample.CpuCelsius=board.Cpu;
   sample.BoardCelsius=board.Board;
+  sample.BoardSensors=board.Detail;
   sample.CapturedUtc=DateTime.UtcNow.ToString("o");
   return sample;
  }

@@ -17,8 +17,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 # The console client waits for a result even when invoked from a shell.
 & "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /win32icon:"$root\assets\ABox.ico" /out:"$out\ABoxCmd.exe" /reference:System.Web.Extensions.dll /reference:System.Core.dll "$src\Cli\AWallCmd.cs" "$src\App\CommandPipe.cs" "$src\App\AppPaths.cs" "$src\Core\Commands\CommandBus.cs"
 if ($LASTEXITCODE -ne 0) { throw 'ABoxCmd build failed' }
-& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /reference:System.Management.dll /out:"$out\ABox.Service.exe" "$src\Services\FanService.cs" "$src\Features\Fans\FanCurve.cs"
+$lhmArgs = @("$src\Services\LhmLibrary.cs", "/resource:$src\Services\lhm.lock,ABox.lhm.lock")
+& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /reference:System.Management.dll /out:"$out\ABox.Service.exe" "$src\Services\FanService.cs" "$src\Features\Fans\FanCurve.cs" @lhmArgs
 if ($LASTEXITCODE -ne 0) { throw 'Fan helper build failed' }
+& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /win32icon:"$root\assets\ABox.ico" /reference:System.Web.Extensions.dll /out:"$out\ABox.Sensors.exe" "$src\Services\SensorService.cs" "$src\Platform\Hardware\SensorPacket.cs" @lhmArgs
+if ($LASTEXITCODE -ne 0) { throw 'Sensor helper build failed' }
 # Keep existing desktop shortcuts and scripts working. Both names share the original mutex and pipe.
 Copy-Item -LiteralPath "$out\ABox.exe" -Destination "$out\AWall.exe" -Force
 Copy-Item -LiteralPath "$out\ABoxCmd.exe" -Destination "$out\AWallCmd.exe" -Force
@@ -30,5 +33,5 @@ Copy-Item "$root\vendor\webwallgl\LICENSE" "$out\scene\WebWallGL-LICENSE.txt" -F
 Copy-Item "$root\vendor\mediabunny\LICENSE" "$out\scene\Mediabunny-LICENSE.txt" -Force
 # Files earlier versions left in the output folder.
 'blocks', 'scene\blocks-overlay.js', 'Microsoft.Web.WebView2.Wpf.dll' | ForEach-Object { $p = Join-Path $out $_; if (Test-Path $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
-Write-Host "Built $out\ABox.exe, ABoxCmd.exe and ABox.Service.exe"
+Write-Host "Built $out\ABox.exe, ABoxCmd.exe, ABox.Sensors.exe and ABox.Service.exe"
 if (Test-Path "$out\mpv") { Write-Host "Note: $out\mpv (about 120 MB) is left over from an older build; AWall no longer uses mpv, so it can be deleted." }

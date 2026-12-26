@@ -16,6 +16,36 @@ public partial class MainWindow {
  readonly List<HardwareTrend> hardwareTrends=new List<HardwareTrend>();
  readonly List<TextBlock> hardwareNumbers=new List<TextBlock>();
  readonly List<TextBlock> hardwareLines=new List<TextBlock>();
+ readonly List<Button> sensorButtons=new List<Button>();
+ readonly List<TextBlock> sensorHints=new List<TextBlock>();
+
+ void ConnectSensors(){
+  if(testMode||boxStopped||fanClient.Busy)return;
+  try{if(SensorLink.Active)SensorLink.Stop();else SensorLink.Start();}
+  catch(Exception ex){SetStatus(ex.Message);}
+  RefreshSensorConnection();
+ }
+ FrameworkElement SensorConnection(){
+  var row=new DockPanel();
+  var button=BoxButton("",ConnectSensors);
+  button.Margin=new Thickness(10,0,0,0);
+  DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);sensorButtons.Add(button);
+  var hint=BoxText("",12,"Muted");sensorHints.Add(hint);row.Children.Add(hint);
+  RefreshSensorConnection();return BoxCard(row);
+ }
+ void RefreshSensorConnection(){
+  if(sensorButtons.Count==0)return;
+  var active=SensorLink.Active;
+  string missing=SensorLink.Missing();
+  string note=SensorLink.Connecting?"等待 Windows 授权和传感器响应…":
+   active?"主板传感器已连接，只读取温度、转速和占空比。退出时断开。":
+   (SensorLink.LastError??missing??"授权独立助手读取 CPU、主板温度和风扇转速。连接不会接管风扇。");
+  foreach(var button in sensorButtons){
+   button.Content=active?"断开只读连接":"连接主板传感器";
+   button.IsEnabled=!testMode&&!fanClient.Busy&&(active||missing==null);
+  }
+  foreach(var hint in sensorHints)hint.Text=note;
+ }
 
  void RegisterHardwareCommands(){
   commands.Register("hardware.status","hardware.status","读取处理器、内存、显卡、磁盘和风扇状态",a=>HardwareSampler.Status("status"));
@@ -70,6 +100,7 @@ public partial class MainWindow {
  }
  FrameworkElement BuildHardwarePage(){
   var page=BoxPage("硬件监控","每 2 秒采样一次，仅在需要时读取。曲线显示最近 31 次使用率，范围为 0–100%。");
+  page.Children.Add(SensorConnection());
   var charts=new UniformGrid{Columns=3,Margin=new Thickness(-5,0,-5,0)};
   string[] labels={"CPU","物理内存","GPU"},colors={"Accent","SceneFore","VideoFore"};
   for(int i=0;i<labels.Length;i++){
@@ -113,6 +144,7 @@ public partial class MainWindow {
   index++;
  }
  void RenderHardware(){
+  RefreshSensorConnection();
   var s=HardwareSampler.Current;
   if(s==null){
    UpdateHomeMetrics("—","—","—","—");
@@ -135,8 +167,16 @@ public partial class MainWindow {
   }
   hardwareDetails.Visibility=Visibility.Visible;
   int line=0;
-  HardwareLine(ref line,"处理器",(s.CpuName??"—")+"   ·   "+s.LogicalProcessors+" 线程   ·   "+HardwareSampler.Celsius(s.CpuCelsius));
+  string cpuLabel=s.BoardSensors!=null?s.BoardSensors.CpuLabel:null;
+  HardwareLine(ref line,"处理器",(s.CpuName??"—")+"   ·   "+s.LogicalProcessors+" 线程   ·   "+HardwareSampler.Celsius(s.CpuCelsius)+(cpuLabel==null?"":"  "+cpuLabel));
   HardwareLine(ref line,"主板",(s.BoardName??"—")+"   ·   "+HardwareSampler.Celsius(s.BoardCelsius));
+  if(s.BoardSensors!=null){
+   var b=s.BoardSensors;
+   if(b.Package.HasValue&&b.Core.HasValue)HardwareLine(ref line,"板载 CPU",HardwareSampler.Celsius(b.Core)+"   ·   "+b.Source);
+   var fans=b.FanSummary(false);
+   if(fans.Length>0)HardwareLine(ref line,"主板风扇",fans);
+   else if(b.Rpm.Count>0)HardwareLine(ref line,"主板风扇","所有已检测通道均报告 0 RPM");
+  }
   HardwareLine(ref line,"内存","已用 "+HardwareSampler.GiB(s.MemoryTotalBytes-s.MemoryAvailableBytes)+"   ·   可用 "+
    HardwareSampler.GiB(s.MemoryAvailableBytes)+"   ·   共 "+HardwareSampler.GiB(s.MemoryTotalBytes));
   foreach(var gpu in s.Gpus){

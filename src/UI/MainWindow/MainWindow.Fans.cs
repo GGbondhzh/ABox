@@ -16,7 +16,7 @@ public partial class MainWindow {
  FanCurve fanDraft=FanCurve.Preset("balanced");
  string fanFile;
  bool fanPageActive,fanSync;
- TextBlock fanData,fanSource,fanState,fanPreset,fanEstimate,fanNote;
+ TextBlock fanData,fanSource,fanState,fanPreset,fanEstimate,fanNote,fanIdle;
  TextBlock[] fanPointLabels=new TextBlock[4];
  Slider[] fanDials=new Slider[4];
  Slider fanSim;
@@ -36,7 +36,8 @@ public partial class MainWindow {
    var r=BoardTelemetry.Read();
    return CommandResult.Success((fanClient.State=="bios"?"ABox 未接管":fanClient.Status)+" · "+r.Source,
     new{mode=fanClient.State,profile=fanDraft.Name,degrees=FanCurve.Degrees,duty=fanDraft.ToString(),
-        cpuC=r.Cpu,boardC=r.Board,rpm=r.Fans,source=r.Source,detail=fanClient.Status,missing=FanClient.Missing()});
+        cpuC=r.Cpu,boardC=r.Board,rpm=r.Fans,sensors=r.Detail,source=r.Source,detail=fanClient.Status,missing=FanClient.Missing(),
+        reading=SensorLink.Active,readerError=SensorLink.LastError});
   });
   commands.Register("fan.profile","fan.profile name=silent|balanced|performance|bios","选择预览曲线或交回原控制器。命令不会接管风扇",delegate(CommandArgs args){
    string name=(args.Get("name")??"").Trim().ToLowerInvariant();
@@ -87,9 +88,12 @@ public partial class MainWindow {
   var live=new StackPanel();
   live.Children.Add(fanState=BoxText("",14,"Text",true));
   live.Children.Add(fanData=BoxText("",13));
+  live.Children.Add(fanIdle=BoxText("",12,"Muted"));
+  fanIdle.Margin=new Thickness(0,2,0,5);
   live.Children.Add(fanSource=BoxText("",12,"Muted"));
   fanData.Margin=new Thickness(0,8,0,4);fanData.TextWrapping=fanSource.TextWrapping=TextWrapping.Wrap;
   page.Children.Add(BoxCard(live));
+  page.Children.Add(SensorConnection());
 
   var editor=new StackPanel();
   var header=new DockPanel();
@@ -174,7 +178,7 @@ public partial class MainWindow {
  }
  bool FanReady(FanApproval approved){
   return approved.Valid(fanSelect.SelectedIndex,fanDraft,fanPwm.IsChecked==true,
-   exiting||boxStopped||Dispatcher.HasShutdownStarted||!fanPageActive||testMode||fanClient.Busy||FanClient.Missing()!="");
+   exiting||boxStopped||Dispatcher.HasShutdownStarted||!fanPageActive||testMode||fanClient.Busy||SensorLink.Active||FanClient.Missing()!="");
  }
  void BeginFanControl(){
   var approved=new FanApproval(fanSelect.SelectedIndex,fanDraft);
@@ -192,14 +196,20 @@ public partial class MainWindow {
  static string FanValue(double? value,string unit){return value.HasValue?value.Value.ToString("0")+unit:"—";}
  void RefreshFans(){
   if(fanNote==null)return;
+  RefreshSensorConnection();
   var r=BoardTelemetry.Read();
   bool active=fanClient.Busy;
   fanState.Text=active?"SYS_FAN"+fanSelect.SelectedIndex+"   ·   "+fanClient.Status:
     fanClient.State=="unconfirmed"?"控制状态未确认，请检查 BIOS":fanClient.State=="release_requested"?"已请求交还控制，请核对转速":"ABox 未接管风扇";
-  fanData.Text="CPU  "+FanValue(r.Cpu,"°C")+"       主板  "+FanValue(r.Board,"°C")+"       GPU  "+FanValue(HardwareSampler.LastGpuTemperature,"°C")+
-   "       显卡风扇  "+FanValue(HardwareSampler.LastGpuFanRpm," RPM")+(r.Fans.Length==0?"":"\n"+r.Fans);
+  string spinning=r.Detail!=null?r.Detail.FanSummary(true):r.Fans;
+  string idle=r.Detail!=null?r.Detail.ZeroChannels():"";
+  fanData.Text="CPU  "+HardwareSampler.Celsius(r.Cpu)+"       主板  "+HardwareSampler.Celsius(r.Board)+"       GPU  "+FanValue(HardwareSampler.LastGpuTemperature,"°C")+
+   "       显卡风扇  "+FanValue(HardwareSampler.LastGpuFanRpm," RPM")+(spinning.Length==0?"":"\n"+spinning);
+  fanIdle.Visibility=idle.Length>0?Visibility.Visible:Visibility.Collapsed;
+  fanIdle.Text="0 RPM    "+idle;
+  fanIdle.ToolTip="零转速可能表示已停转或未连接。通道名称和占空比来自主板报告，无法据此判断实际接线和调速模式。";
   fanSource.Text=r.Source;
-  string missing=FanClient.Missing();
+  string missing=SensorLink.Active?"已连接只读传感器。要启用校准，请先断开只读连接。":FanClient.Missing();
   fanNote.Text=(!active&&fanClient.Status!=""?fanClient.Status+"\n":"")+
    (missing!=""?missing:"仅支持 MS-7E92（SMBIOS 主板版本 2.0）的 NCT6687DR。请先关闭其他监测及调速软件。")+
    "\n不能自动识别接线。DC 或模式不明时请勿启用。失联或反馈异常时尝试释放控制。";

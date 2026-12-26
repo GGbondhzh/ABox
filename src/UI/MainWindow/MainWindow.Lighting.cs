@@ -115,8 +115,9 @@ public partial class MainWindow {
   lightDetect.IsEnabled=!lightScanning;
   lightEnable.IsEnabled=!testMode && lights!=null && !lightScanning;
   lightEnable.Content=enabled?"恢复并停用":"启用本次控制";
-  lightApply.IsEnabled=lightOff.IsEnabled=lightLock.IsEnabled=lightFollow.IsEnabled=enabled;
-  lightLock.Opacity=lightFollow.Opacity=enabled?1:0.45;
+  bool ready=enabled && !lights.NeedsRecovery;
+  lightApply.IsEnabled=lightOff.IsEnabled=lightLock.IsEnabled=lightFollow.IsEnabled=ready;
+  lightLock.Opacity=lightFollow.Opacity=ready?1:0.45;
   SetPopupText(lightZone,MsiLightReport.Zones[lightZoneIndex]);
   SetPopupText(lightMode,lightModeId==4?"呼吸":"常亮");
   SetPopupText(lightBrightness,lightLevel*20+"%");
@@ -138,6 +139,7 @@ public partial class MainWindow {
   if(LightsEnabled){Run("lighting.restore");return;}
   if(testMode || lightStopping || lights==null || lightScanning)return;
   try {
+   MsiLightPort.CheckConflicts();
    lights.Enable();
    lightMessage.Text="已记录原灯效。点击应用后才会更改灯光，本次授权同时适用于命令和自动化。";
   } catch(Exception e){lightMessage.Text=e.Message;}
@@ -149,7 +151,7 @@ public partial class MainWindow {
   lightFollow.IsChecked=lightLock.IsChecked=false;
   try {
    if(restore)lights.Restore();else lights.Release();
-   lightMessage.Text=restore?"已恢复原灯效并停用控制。":"已停止控制，保留当前灯效。";
+   lightMessage.Text=restore?"主板回读与启用前一致，已停用控制。":"已停止控制，保留当前灯效。";
    return CommandResult.Success(lightMessage.Text);
   } catch(Exception e){lightMessage.Text="恢复失败。"+e.Message;return CommandResult.Fail(lightMessage.Text);}
   finally{UpdateLights();}
@@ -171,7 +173,7 @@ public partial class MainWindow {
     } else if(e.Reason==SessionSwitchReason.SessionUnlock && lights.Suspended){
      lights.Unlock();LightingWallpaperChanged();
     }
-   } catch(Exception err){lightMessage.Text=err.Message;}
+   } catch(Exception err){lightMessage.Text=err.Message;UpdateLights();}
   }));
  }
  async void LightingWallpaperChanged() {
@@ -193,14 +195,15 @@ public partial class MainWindow {
    lights.Apply(lightZoneIndex,lightModeId,rgb,lightLevel);
    lightHex.Text="#"+rgb.ToString("X6");
    lightMessage.Text="已跟随主屏壁纸  ·  "+lightHex.Text+"  ·  "+MsiLightReport.Zones[lightZoneIndex];
-  } catch(Exception e){if(revision==lightRevision)lightMessage.Text=e.Message;}
+  } catch(Exception e){if(revision==lightRevision){lightMessage.Text=e.Message;UpdateLights();}}
   finally{if(temporary!=null)try{File.Delete(temporary);}catch{}}
  }
  void RegisterLightingCommands() {
   commands.Register("lighting.status","lighting.status","查看本次灯控授权和主板检测状态",delegate(CommandArgs args){
    return CommandResult.Success(LightsEnabled?"已启用灯控。":"灯控未启用。",new Dictionary<string,object>{
     {"enabled",LightsEnabled},{"device",lightScanning?"检测中":lightDevice},{"available",lights!=null},
-    {"locked",LightsEnabled&&lights.Suspended},{"followWallpaper",LightsEnabled&&lightFollow.IsChecked==true},
+    {"locked",LightsEnabled&&lights.Suspended},{"needsRecovery",LightsEnabled&&lights.NeedsRecovery},
+    {"followWallpaper",LightsEnabled&&lightFollow.IsChecked==true},
     {"offOnLock",LightsEnabled&&lightLock.IsChecked==true}});
   });
   commands.Register("lighting.off","lighting.off [zone=0..4]","临时关闭灯区，0 为全部，4 为 EZ Conn",a=>ApplyLightingCommand(a,true));
@@ -223,10 +226,10 @@ public partial class MainWindow {
    lightFollow.IsChecked=false;lightRevision++;lightLastFile=null;
    lightZoneIndex=zone;
    if(!off){lightHex.Text="#"+rgb.ToString("X6");lightModeId=mode;lightLevel=level;}
-   lightMessage.Text="已发送临时设置  ·  "+MsiLightReport.Zones[zone]+"  ·  "+(off?"关闭":lightHex.Text+(mode==4?" 呼吸":" 常亮"));
+   lightMessage.Text="主板回读已确认  ·  "+MsiLightReport.Zones[zone]+"  ·  "+(off?"关闭":lightHex.Text+(mode==4?" 呼吸":" 常亮"));
    UpdateLights();
    return CommandResult.Success(lightMessage.Text);
-  } catch(Exception e){lightMessage.Text=e.Message;return CommandResult.Fail(e.Message);}
+  } catch(Exception e){lightMessage.Text=e.Message;UpdateLights();return CommandResult.Fail(e.Message);}
  }
 }
 }

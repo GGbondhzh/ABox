@@ -56,7 +56,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | Features | `src/Features/Wallpaper` | 壁纸播放控制器（`WallpaperService`：每屏计划、原地切换、冻结画面遮罩、封面预览与回滚、按屏暂停与遮挡挂起规则、电源/会话恢复、按需指针转发、轮播、静态/快照呈现、布局保存）、闲置锁屏遮罩（`IdleOverlay`）、HTML 参数与呈现声明（`WebProperties`、`WebPresent`） | 引用 UI |
 | Platform | `src/Platform/Hardware`、`Lighting`、`Fans` | 系统与显卡传感器、HID 灯控端口、主板遥测和风扇助手通信 | 引用 UI |
 | Features | `src/Features/Hardware`、`Lighting`、`Fans`、`Automation` | 共享采样、灯光会话、风扇曲线、场景配置及其校验 | 引用 UI |
-| Services | `src/Services` | 单独编译的 `ABox.Service.exe` 只运行一次风扇控制会话，复用 `FanCurve` | 依赖 WPF 主窗口、开放通用硬件写入命令 |
+| Services | `src/Services` | `ABox.Sensors.exe` 只采集传感器。`ABox.Service.exe` 只运行一次风扇控制会话，复用 `FanCurve` | 依赖 WPF 主窗口、开放通用硬件写入命令 |
 | UI | `src/UI` | 展示和转发：主窗口（按关注点拆成 partial）、托盘、主题、参数窗口、导入窗口 | 自己实现业务规则；绕过命令表 |
 | Diagnostics | `src/Diagnostics` | 自检和性能测量（`PerfProbe`、`MainWindow.SelfTest`） | 被正式功能依赖 |
 
@@ -65,7 +65,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 - **命令优先**：新功能先在命令表里注册，按钮和托盘复用命令。`MainWindow.Commands.cs` 通过 `RegisterBoxCommands` 调用各页面的注册方法。灯控授权与风扇接管需要在界面确认，命令行不能跳过。
 - **界面只订阅状态**：`WallpaperService` 与 `IdleOverlay` 不认识主窗口，通过事件通知界面更新。
 - 编译器是 .NET Framework 4.x 自带的 C# 5：不能用字符串插值、`?.`、`nameof`、表达式体成员、`out var`。
-- 只编译 `src/<层>/` 下的文件，放在 `src/` 顶层的 `.cs` 不参与编译。`build.ps1` 分别构建窗口程序、命令行工具和风扇助手。
+- 只编译 `src/<层>/` 下的文件，放在 `src/` 顶层的 `.cs` 不参与编译。`build.ps1` 分别构建窗口程序、命令行工具、传感器助手和风扇助手。
 
 ### 首页和后台任务
 
@@ -80,15 +80,25 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | CPU、内存 | `GetSystemTimes` 两次计数之差计算整体处理器繁忙比例。`GlobalMemoryStatusEx` 返回 Windows 可用的物理内存总量和剩余量。 |
 | 显卡 | WMI 枚举型号。系统目录下可用的 NVIDIA NVML 提供负载、温度、功耗、显存及各风扇通道的驱动报告值。RPM 和百分比分别读取，不能由百分比推算实转，也不能用驱动值排除物理堵转。 |
 | 硬盘 | WMI 枚举物理盘。`IOCTL_STORAGE_QUERY_PROPERTY` 查询 `StorageDeviceTemperatureProperty`，每盘取首个有效温度。首页展示可读磁盘中的最高温。固定卷的可用和总容量单独读取。 |
-| 主板、处理器温度 | `BoardTelemetry` 读取已有 LibreHardwareMonitor（LHM）WMI 数据或当前风扇助手的反馈。普通监测不安装或启动硬件驱动。 |
+| 主板、处理器温度、转速 | `BoardTelemetry` 优先使用当前风扇会话，其次是用户启用的只读助手，默认只查询已有 LibreHardwareMonitor（LHM）WMI 数据。 |
 
 缺少传感器、驱动不支持或读数过期时，数值在界面显示为 `—`，JSON 中为 `null`。有效的 0 RPM 会按零显示。首页的 GPU 使用率取首张可读显卡，逐卡数据见 `hardware.status`。
+
+### 只读传感器助手
+
+点击连接或冷启动时传入 `--connect-sensors`，`SensorLink` 使用 Windows UAC 启动 `ABox.Sensors.exe`。每次连接使用独立的本机命名管道，仅当前用户可访问，双方核对进程。请求仅允许单字节采样信号，响应仅包含传感器数据或错误。断开连接或主进程关闭管道后，助手关闭 LHM。无页面或命令请求时停止采样。已建立的只读连接不接收调速指令。
+
+`tools/Restore-Lhm.ps1` 按 `src/Services/lhm.lock` 中的版本和摘要还原 16 个 .NET Framework 程序集。两个助手都内嵌同一份清单，加载前逐一核对。只读助手选用 [HAWK](https://github.com/Blacktempel/BlackSharp.Driver)，仅打开 CPU 与主板组。普通 WMI 读取不启动驱动。
+
+`SensorPacket` 对 AMD 优先取 `Core (Tctl/Tdie)`，其次为 Tdie、Package 和 Tctl，缺失时使用主板 CPU Core 并标明来源。NCT6687DR 的 System 通道报告主板温度。原始通道名、RPM、占空比和来源可从 `hardware.status` 的 `BoardSensors` 或 `fan.status` 的 `sensors` 查看。温度和转速不能识别实体接线。
 
 ### 灯光会话
 
 `MsiLightPort` 只读检测微星 `MAG B850M MORTAR MAX WIFI (MS-7E92)`，要求 SMBIOS 中的主板版本为 `2.0`。`0DB0:0076` 是多个控制器共用的 USB 标识，还需匹配唯一接口、序列号前缀、HID 描述符和有效的 `0x50` 报告。控制器的最大特征报告为 761 字节，其中 `0x50` 的有效长度为 290 字节。
 
 `LightingSession` 在界面启用本次控制时记录原灯效。应用前重新读取当前报告，发现其他程序已修改就拒绝覆盖。只修改所选接口的临时设置，关闭持久化标志，保留其他字段。用户可选择主屏壁纸切换时取色一次，或 Windows 锁屏时关灯、解锁时恢复。手动设置会停止跟随壁纸。正常退出时尝试恢复，选择“仅释放”则保留当前灯效。控制器接受报告并不能证明灯具已连接或实体颜色正确。
+
+写入时排除其他写入句柄，检查已知冲突进程和持久化标志。每次发送后核对完整 290 字节报告，回读未确认时暂停继续写入，恢复时只接受原始状态或本次已知状态。独立验证脚本在整个短时测试期间保留写入句柄，在 `finally` 中尝试恢复并再次核对。
 
 ### 风扇会话
 

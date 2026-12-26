@@ -4,13 +4,14 @@ using System.Management;
 using System.Threading;
 
 namespace AWall {
-// Observe an existing LibreHardwareMonitor provider. Never open its driver here.
+// Prefer an active fan session, then the explicitly started sensor helper, then existing WMI.
 internal static class BoardTelemetry {
  internal sealed class Reading {
   public double? Cpu,Board;
   public string Fans="",Source="等待采样";
   public DateTime Utc;
   public bool Connected;
+  public SensorPacket Detail;
  }
  static readonly object gate=new object();
  static Reading last=new Reading();
@@ -20,6 +21,7 @@ internal static class BoardTelemetry {
  public static double? BoardCelsius(){return Read().Board;}
  // For background command handlers only. UI code always uses Read() without waiting.
  public static void WaitForSample(){
+  if(SensorLink.Active){SensorLink.Request(true);return;}
   lock(gate){
    Read();
    if(busy&&!local&&(DateTime.UtcNow-last.Utc).TotalSeconds>8)Monitor.Wait(gate,1200);
@@ -28,6 +30,11 @@ internal static class BoardTelemetry {
  public static Reading Read(){
   lock(gate){
    var now=DateTime.UtcNow;
+   if(!local&&SensorLink.Active){
+    var data=SensorLink.Request(false);
+    if(data==null)return new Reading{Source="正在连接主板传感器…"};
+    return new Reading{Cpu=data.Cpu,Board=data.Board,Fans=data.FormatFans(),Connected=true,Source=data.Source,Detail=data,Utc=now};
+   }
    if(!local&&!busy&&now>=next){
     busy=true;
     ThreadPool.QueueUserWorkItem(delegate{
@@ -52,7 +59,7 @@ internal static class BoardTelemetry {
  static Reading Query(){
   var r=new Reading();
   try{
-   var fans=new List<string>();
+   var packet=new SensorPacket{Source="LibreHardwareMonitor · WMI"};
    var options=new EnumerationOptions{Timeout=TimeSpan.FromSeconds(2),ReturnImmediately=true};
    using(var search=new ManagementObjectSearcher(@"root\LibreHardwareMonitor",
     "SELECT Name,Identifier,SensorType,Value FROM Sensor WHERE SensorType='Temperature' OR SensorType='Fan'",options))
@@ -62,24 +69,14 @@ internal static class BoardTelemetry {
      double v=Convert.ToDouble(item["Value"]);
      string id=Convert.ToString(item["Identifier"]).ToLowerInvariant();
      string name=Convert.ToString(item["Name"]);
-     if(item["SensorType"].ToString()=="Fan"){
-      if(id.StartsWith("/lpc/")&&v>0&&v<50000&&fans.Count<10)fans.Add(name+"  "+v.ToString("0")+" RPM");
-      continue;
-     }
-     if(!(v>0&&v<130))continue;
-     string key=name.ToLowerInvariant();
-     if(id.StartsWith("/lpc/")){
-      if(key=="system"||key=="motherboard")r.Board=v;
-      if(key=="cpu"||key=="cpu core")r.Cpu=Math.Max(v,r.Cpu??0);
-     }else if((id.StartsWith("/amdcpu/")||id.StartsWith("/intelcpu/"))&&
-              (key.Contains("tctl")||key.Contains("package")||key.Contains("tdie")))r.Cpu=Math.Max(v,r.Cpu??0);
+     packet.Add(id,name,v);
     }
    }
-   r.Fans=String.Join("    ·    ",fans);
-   r.Connected=true;r.Source="LibreHardwareMonitor · WMI";
+   r.Fans=packet.FormatFans();r.Cpu=packet.Cpu;r.Board=packet.Board;r.Detail=packet;
+   r.Connected=packet.Available;r.Source=packet.Source;
   }catch(ManagementException ex){
    r.Source=ex.ErrorCode==ManagementStatus.InvalidNamespace||ex.ErrorCode==ManagementStatus.InvalidClass?
-     "未检测到 LHM 的 WMI 数据源。可打开 LibreHardwareMonitor 只查看读数。":"读取 WMI 失败 · "+ex.ErrorCode;
+     "未检测到 LHM 的 WMI 数据源。可连接主板传感器读取温度和转速。":"读取 WMI 失败 · "+ex.ErrorCode;
   }catch(Exception ex){r.Source="无法读取 LHM · "+ex.Message;}
   r.Utc=DateTime.UtcNow;
   return r;

@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace AWall {
 // Only session-scoped firmware effects. No EEPROM, advanced/per-LED or firmware reports.
@@ -54,28 +55,62 @@ internal static class MsiLightReport {
 
 internal interface ILightingPort {
  byte[] Read();
+ // Compare on the handle used for the write. Throw LightingWriteUncertainException
+ // only if the write was submitted but its result cannot be determined.
  void Replace(byte[] expected,byte[] next);
+}
+
+internal sealed class LightingWriteUncertainException : IOException {
+ internal LightingWriteUncertainException(Exception cause)
+  :base("发送临时设置后未收到确认，请尝试恢复原灯效。",cause){}
 }
 
 // Single owner on the UI dispatcher. Attachment and read-only inspection never enable output.
 internal sealed class LightingSession {
  readonly ILightingPort port;
- byte[] original,last,beforeLock;
+ byte[] original,last,beforeLock,pending;
  internal LightingSession(ILightingPort controller){port=controller;}
  internal bool Enabled { get{return original!=null;} }
  internal bool Suspended { get{return beforeLock!=null;} }
- internal void Enable() {
+ internal bool NeedsRecovery { get{return pending!=null;} }
+ byte[] Read() {
+  var value=port.Read();
+  MsiLightReport.Validate(value);
+  // Never mask the flag in a readback: a saved and a transient state must not
+  // compare equal. We cannot restore a nonzero flag without requesting a save.
+  if(value[MsiLightReport.Store]!=0)throw new InvalidDataException("控制器报告了持久化标志，已拒绝写入。");
+  return value;
+ }
+ internal void Enable(byte[] expected=null) {
   if(Enabled)return;
-  byte[] report=port.Read();
-  MsiLightReport.Validate(report);
-  original=(byte[])report.Clone();
-  original[MsiLightReport.Store]=0;
+  var actual=Read();
+  if(expected!=null && !actual.SequenceEqual(expected))
+   throw new InvalidOperationException("初始报告已发生变化，未启用灯控。");
+  original=(byte[])actual.Clone();
   last=original;
+ }
+ void Verify(byte[] expected,byte[] previous) {
+  // Poll only while the device still reports the old configuration. A third
+  // state may belong to another owner: never adopt it as a restore target.
+  for(int retry=0;retry<4;retry++) {
+   var actual=Read();
+   if(actual.SequenceEqual(expected))return;
+   if(!actual.SequenceEqual(previous))throw new InvalidOperationException("灯光已被更改，未覆盖其他设置。请仅释放控制。");
+   if(retry<3)Thread.Sleep(35);
+  }
+  throw new IOException("灯光回读未确认更改，请尝试恢复原灯效。");
  }
  void Send(byte[] report) {
   if(!Enabled)throw new InvalidOperationException("请先在灯光页启用本次控制。");
-  if(!report.SequenceEqual(last))port.Replace(last,report);
+  if(NeedsRecovery)throw new InvalidOperationException("上次设置尚未确认，请先恢复或释放控制。");
+  if(!report.SequenceEqual(last)) {
+   try {port.Replace(last,report);}
+   catch(LightingWriteUncertainException){pending=report;throw;}
+   pending=report;
+  }
+  Verify(report,last);
   last=report;
+  pending=null;
  }
  internal void Apply(int zone,int mode,int color,int brightness) {
   if(!Enabled)throw new InvalidOperationException("请先在灯光页启用本次控制。");
@@ -95,9 +130,17 @@ internal sealed class LightingSession {
  }
  internal void Restore() {
   if(!Enabled)return;
-  Send(original);
-  original=last=beforeLock=null;
+  var actual=Read();
+  if(!actual.SequenceEqual(original)) {
+   // An error during readback may follow an accepted write. Restore only a
+   // known value from this session, even on retry after an interrupted restore.
+   if(!actual.SequenceEqual(last) && (pending==null || !actual.SequenceEqual(pending)))
+    throw new InvalidOperationException("控制器状态与本次设置不符，未覆盖其他程序的灯效。");
+   port.Replace(actual,original);
+   Verify(original,actual);
+  }
+  Release();
  }
- internal void Release(){original=last=beforeLock=null;}
+ internal void Release(){original=last=beforeLock=pending=null;}
 }
 }

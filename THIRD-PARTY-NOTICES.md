@@ -1,5 +1,14 @@
 # Third-party components
 
+## Optional hardware monitoring libraries
+
+The repository includes a package manifest and a restore script. The binaries are downloaded into the local build directory on request. Exact package versions, NuGet hashes and DLL hashes are recorded in `src/Services/lhm.lock`. Keep the upstream licenses with any redistribution.
+
+- [LibreHardwareMonitorLib 0.9.7-pre809](https://www.nuget.org/packages/LibreHardwareMonitorLib/0.9.7-pre809) uses MPL-2.0. [Corresponding source](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/c1b6a530f7f29ed8a9028639184ef9ddc02e038f).
+- [BlackSharp.Core](https://github.com/Blacktempel/BlackSharp), [BlackSharp.Driver with HAWK](https://github.com/Blacktempel/BlackSharp.Driver) and [BlackSharp.Hardware](https://github.com/Blacktempel/BlackSharp.Hardware) use MPL-2.0.
+- [HidSharp 2.6.4](https://www.nuget.org/packages/HidSharp/2.6.4) includes its license in the package's `LICENSE.txt`.
+- The optional Microsoft System libraries in the manifest use the MIT license. See each NuGet package for the applicable copyright and license text.
+
 ## WebWallGL 3.0.2
 
 - Source: https://github.com/oneincase/webwallgl

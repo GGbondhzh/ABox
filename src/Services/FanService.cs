@@ -72,6 +72,7 @@ internal static class FanSession {
 internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  const string SuperIo="/lpc/nct6687dr/0";
  object computer,chip,control;
+ readonly LhmLibrary library=new LhmLibrary();
  readonly int channel;
  public double Cpu{get;private set;}
  public double Rpm{get;private set;}
@@ -126,9 +127,7 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
    foreach(var p in processes)p.Dispose();
    if(processes.Length>0)throw new InvalidOperationException("请先退出可能占用控制器的 "+name);
   }
-  var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"lhm","LibreHardwareMonitorLib.dll");
-  if(!File.Exists(path))throw new InvalidOperationException("未找到 lhm 目录下的 LibreHardwareMonitorLib.dll");
-  var lib=Assembly.LoadFrom(path);
+  var lib=library.Load();
   if(!SupportsDirectPwm(lib.GetType("LibreHardwareMonitor.Hardware.Motherboard.Lpc.Nct677X",false)))
    throw new InvalidOperationException("此 LHM 未通过 NCT6687DR 独立 PWM 控制检查。0.9.6 等旧实现会覆盖风扇曲线，已拒绝接管。");
   var type=lib.GetType("LibreHardwareMonitor.Hardware.Computer",true);
@@ -178,7 +177,9 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   try{Call(control,"SetDefault");}
   catch(Exception ex){throw new InvalidOperationException("恢复失败，请立即检查 BIOS 调速 · "+ex.GetBaseException().Message);}
  }
- public void Dispose(){if(computer!=null)Call(computer,"Close");}
+ public void Dispose(){
+  try{if(computer!=null)Call(computer,"Close");}finally{library.Dispose();}
+ }
 }
 
 internal static class FanService {
