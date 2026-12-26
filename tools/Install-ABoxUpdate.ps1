@@ -46,7 +46,7 @@ function Test-StagedVersion {
     if ([IO.File]::ReadAllText("$incoming\ABox.revision").Trim() -cne $Expected) {
         throw '构建版本与确认的云端提交不同，已取消更新。'
     }
-    foreach ($name in 'ABox.exe','ABox.Sensors.exe','ABox.Service.exe','ABoxCmd.exe','Sync-ABoxSource.ps1','Install-ABoxUpdate.ps1','ABox.ico','WebView2Loader.dll','scene\WebWallGL-LICENSE.txt') {
+    foreach ($name in 'ABox.exe','ABox.Sensors.exe','ABox.SensorSetup.exe','ABox.Service.exe','ABoxCmd.exe','Sync-ABoxSource.ps1','Install-ABoxUpdate.ps1','ABox.ico','WebView2Loader.dll','scene\WebWallGL-LICENSE.txt') {
         if (!(Test-Path -LiteralPath "$incoming\$name" -PathType Leaf)) { throw "更新包缺少 $name" }
     }
 }
@@ -65,6 +65,8 @@ if ($Mode -eq 'Stage') {
     Test-StagedVersion
     & "$incoming\ABox.Sensors.exe" --verify-library
     if ($LASTEXITCODE -ne 0) { throw '更新包依赖校验未通过。' }
+    $check = Start-Process -FilePath "$incoming\ABox.SensorSetup.exe" -ArgumentList '--verify-payload' -WindowStyle Hidden -PassThru -Wait
+    if ($check.ExitCode -ne 0) { throw '只读服务安装包校验失败。' }
     Copy-Item -LiteralPath $PSCommandPath -Destination "$job\install.ps1"
     [IO.File]::WriteAllText("$job\staged",$Expected)
     Write-Output "已验证 $Expected"

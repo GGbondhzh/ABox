@@ -128,7 +128,7 @@ public partial class MainWindow {
   HardwareVisible((page=="home"&&showHomeMetrics)||page=="hardware");LightingVisible(page=="lighting");FansVisible(page=="fans");
   if(page=="home")RefreshHomeWallpaper();
   else if(homeArt!=null){homeArt.ImageSource=null;homePreview=null;}
-  if(page=="settings")CheckUpdateIfStale();
+  if(page=="settings"){RefreshStartupCard();CheckUpdateIfStale();}
  }
  void OnBoxWallpaperChange(){
   if(testMode||boxStopped||wallpaper.Loading)return;

@@ -120,7 +120,7 @@ class FanTests : IFanDevice {
 $source = Join-Path $out 'FanTests.cs'
 $binary = Join-Path $out 'FanTests.exe'
 Set-Content -LiteralPath $source -Value $test -Encoding UTF8
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
 if ($LASTEXITCODE -ne 0) { throw 'Fan test compile failed' }
 & $binary
 if ($LASTEXITCODE -ne 0) { throw 'Fan tests failed' }

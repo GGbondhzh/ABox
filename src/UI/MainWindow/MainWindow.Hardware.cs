@@ -20,9 +20,9 @@ public partial class MainWindow {
  readonly List<TextBlock> sensorHints=new List<TextBlock>();
 
  void ConnectSensors(){
-  if(testMode||boxStopped||fanClient.Busy)return;
-  try{if(SensorLink.Active)SensorLink.Stop();else SensorLink.Start();}
-  catch(Exception ex){SetStatus(ex.Message);}
+  if(testMode||boxStopped||fanClient.Busy||sensorSetupBusy)return;
+  if(!SensorLink.Active){StartMonitoring(true);return;}
+  SensorLink.Stop();
   RefreshSensorConnection();
  }
  FrameworkElement SensorConnection(){
@@ -36,13 +36,14 @@ public partial class MainWindow {
  void RefreshSensorConnection(){
   if(sensorButtons.Count==0)return;
   var active=SensorLink.Active;
-  string missing=SensorLink.Missing();
-  string note=SensorLink.Connecting?"等待 Windows 授权和传感器响应…":
-   active?"主板传感器已连接，只读取温度、转速和占空比。退出时断开。":
-   (SensorLink.LastError??missing??"授权独立助手读取 CPU、主板温度和风扇转速。连接不会接管风扇。");
+  string missing=sensorInstalled?null:SensorLink.Missing();
+  string note=sensorSetupBusy?"正在配置只读服务…":
+   SensorLink.Connecting?(SensorLink.UsingService?"正在连接只读服务…":"等待 Windows 授权和传感器响应…"):
+   active?(SensorLink.UsingService?"只读服务已连接。退出 ABox 后停止监控，风扇仍由原控制器调速。":"临时连接已建立，只读取温度、转速和占空比。退出时断开。"):
+   (SensorLink.LastError??missing??(sensorInstalled?"只读服务已停止，可手动重新连接。":"单次连接需要管理员授权。可在设置中开启随 ABox 启动的只读监控。"));
   foreach(var button in sensorButtons){
    button.Content=active?"断开只读连接":"连接主板传感器";
-   button.IsEnabled=!testMode&&!fanClient.Busy&&(active||missing==null);
+   button.IsEnabled=!testMode&&!sensorSetupBusy&&!fanClient.Busy&&(active||missing==null);
   }
   foreach(var hint in sensorHints)hint.Text=note;
  }

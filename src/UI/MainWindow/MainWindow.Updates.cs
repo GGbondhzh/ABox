@@ -65,6 +65,7 @@ public partial class MainWindow {
   }catch(Exception e){if(!boxStopped)UpdateView("failed","检查失败   ·   "+e.GetBaseException().Message);}
  }
  void EnsureCanRestart(){
+  if(sensorSetupBusy)throw new InvalidOperationException("请等待传感器服务配置完成。");
   if(boxStopped||exiting||fanClient.Busy||LightsEnabled||hashWork!=null)
    throw new InvalidOperationException("请先释放硬件控制并结束文件校验，再检查更新。");
  }

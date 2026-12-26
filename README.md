@@ -40,6 +40,17 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 构建后双击 `ABox.cmd` 或运行 `bin/ABox.exe`。原 `AWall.cmd` 和 `bin/AWall.exe` 共用同一个实例。设置里的“工具箱”可选择启动时显示首页或壁纸页、关闭首页硬件采样、隐藏不常用的导航项。隐藏入口不会停止已在运行的功能。
 
+### 启动与监控
+
+打开 **设置 → 启动与监控**，两个开关可以分别设置。
+
+| 开关 | 开启后的行为 |
+| --- | --- |
+| 开机自动启动 | 登录当前 Windows 账户后，ABox 在托盘启动并恢复壁纸。默认关闭。 |
+| 启动 ABox 时监控主板 | 首次开启时，使用当前本机管理员账户授权 `ABox.SensorSetup.exe` 安装只读服务。之后手动打开 ABox 或让它随登录启动，都会自动连接，无需重复授权。 |
+
+只想点开 ABox 才监控时，关闭第一个开关，开启第二个。关窗口会收进托盘，监控继续。要停止监控，可从托盘退出 ABox，或关闭第二个开关。关闭开关会保留服务，点“卸载服务”并授权才能移除。安装新版本的 ABox 不会自动替换已授权的服务。
+
 ### 桌面版与检查更新
 
 首次安装在源码根目录用 Windows PowerShell 运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Install-ABoxDesktop.ps1`。脚本生成 Windows x64 压缩包，将程序安装到 `bin-desktop/`，在当前用户桌面创建 `ABox.lnk`。再次运行可修复指向该安装的快捷方式。桌面版和开发版共用素材库、设置及托盘实例。
@@ -53,7 +64,7 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 | 页面 | 使用方法 |
 | --- | --- |
 | 首页 | 查看 CPU、内存、GPU 使用率和最高磁盘温度，控制当前壁纸，运行已保存的场景。 |
-| 硬件监控 | 查看最近 31 个采样点、显卡功耗和转速、磁盘温度及分区空间。点“连接主板传感器”读取 CPU 温度、主板温度和风扇转速。没有读数时显示 `—`。 |
+| 硬件监控 | 查看最近 31 个采样点、显卡功耗和转速、磁盘温度及分区空间。连接主板传感器后显示 CPU 温度、主板温度和风扇转速。没有读数时显示 `—`。 |
 | 灯光 | 先只读检测主板。退出其他灯控程序后，在界面启用本次控制，再选择接口、颜色、亮度和常亮或呼吸效果。可跟随主屏壁纸取色，或在 Windows 锁屏时关灯。 |
 | 风扇 | 预览静音、均衡、性能三种曲线，或拖动控制点自定义。模拟温度、保存曲线和切换预设都不会接管风扇。 |
 | 系统工具 | 检测支持 DDC/CI 的显示器，调整亮度后点击应用。拖入文件计算和比对 SHA-256，也可打开任务管理器、资源监视器等 8 个 Windows 工具。 |
@@ -65,9 +76,9 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 首次构建后用 Windows PowerShell 执行一次 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Restore-Lhm.ps1`。脚本将固定版本的 LibreHardwareMonitor 和依赖还原到 `bin\lhm`，无需安装 MSI Center。使用其他构建目录时传入相同的 `-OutputDirectory`。加 `-VerifyOnly` 可离线核对库文件。
 
-1. 在“硬件监控”或“风扇”点“连接主板传感器”，核对 Windows 授权提示中的 `ABox.Sensors.exe`。也可以在 ABox 未运行时用 `.\bin\ABox.exe --connect-sensors` 发起连接。只有只读助手请求管理员权限。正常启动时仅查询已有数据源。
+1. 可在[启动与监控](#启动与监控)中启用自动连接，或在“硬件监控”和“风扇”页点“连接主板传感器”。手动连接及 `.\bin\ABox.exe --connect-sensors` 优先使用已安装的只读服务。未安装服务时，手动连接会弹出 `ABox.Sensors.exe` 的临时授权提示，普通启动仅查询已有数据源。
 2. 查看 CPU 温度旁的来源、主板温度和风扇转速。风扇页另列零转速通道和有转速通道的占空比。0 RPM 可能表示停转、未连接或主板未反馈。转速和占空比不能用来判定接线或 BIOS 调速模式。
-3. 点“断开只读连接”或从托盘退出 ABox 即可释放助手。关主窗口只会隐藏到托盘。临时 HAWK 驱动随最后一个使用者退出而释放。
+3. 点“断开只读连接”只断开本次连接，保留下次启动的偏好。退出 ABox 后，服务会结束本次监控。临时 HAWK 驱动随最后一个使用者退出而释放。
 
 风扇实控和传感器读取使用独立助手。只读连接期间禁止校准。实控仍需具备控制权限、退出冲突的监控及调速程序，并确认选中的 `SYS_FAN1–4` 只连接一把四针机箱风扇、BIOS 已设为 PWM。不要选择水泵、CPU 风扇、分线器或接线不明的接口。校准会短时全速运行。退出时即使收到交还请求的反馈，也应核对实际转速。详见[风扇会话](docs/ARCHITECTURE.md#风扇会话)。
 
@@ -121,7 +132,8 @@ ABox 运行时，可通过 `bin/ABoxCmd.exe` 或兼容入口 `bin/AWallCmd.exe` 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-- 默认生成 `bin/ABox.exe`、`bin/ABoxCmd.exe`、`bin/ABox.Sensors.exe`、`bin/ABox.Service.exe` 和兼容入口。程序正在运行时可用 `-OutputDirectory bin-next` 生成独立构建。
+- 默认生成 `bin/ABox.exe`、`bin/ABoxCmd.exe`、`bin/ABox.Sensors.exe`、`bin/ABox.SensorSetup.exe`、`bin/ABox.Service.exe` 和兼容入口。程序正在运行时可用 `-OutputDirectory bin-next` 生成独立构建。
+- `tools/Test-Autostart.ps1` 离线检查登录启动路径与旧入口兼容。`tools/Test-SensorService.ps1` 使用已构建并还原依赖的程序核对安装包、服务权限和启动策略。两者均不注册服务、不改启动项、不操作硬件。
 - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Package-ABox.ps1` 使用独立构建和依赖清单生成 `test-artifacts/release/ABox-win-x64.zip`，包含运行文件、硬件库及许可证。不会打包本机壁纸、用户配置或 Git 凭据。
 - `tools/Test-SensorPacket.ps1` 离线验证温度来源、零转速和数据往返。`.\bin\ABox.Sensors.exe --verify-library` 使用助手内嵌的依赖清单核对本地库，不申请管理员权限或打开设备。
 - `tools/Test-LightingSession.ps1` 默认只读。加 `-Apply -Zone 1` 会真实修改 JARGB 1，让它低亮常亮 1.2 秒后恢复并核对原始报告。`-Zone 0` 作用于全部四个接口。写入前备份到 `test-artifacts/abox/`，遇到其他软件改灯时停止覆盖。控制器回读不代表灯具实际发光。

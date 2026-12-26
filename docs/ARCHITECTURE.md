@@ -94,7 +94,13 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 只读传感器助手
 
-点击连接或冷启动时传入 `--connect-sensors`，`SensorLink` 使用 Windows UAC 启动 `ABox.Sensors.exe`。每次连接使用独立的本机命名管道，仅当前用户可访问，双方核对进程。请求仅允许单字节采样信号，响应仅包含传感器数据或错误。断开连接或主进程关闭管道后，助手关闭 LHM。无页面或命令请求时停止采样。已建立的只读连接不接收调速指令。
+登录自启沿用当前用户 Run 键中的 `AWall` 兼容项，启动参数为 `--autostart`。桌面版会修复同一源码目录里的旧入口。手动和登录启动共用一次 `MainWindow.Startup`。已安装当前账户的只读服务且 `sensors.auto` 未设为 `off` 时，启动后调用 `SensorLink.StartService()`。从托盘唤回、切换页面或手动断开都不会再次触发自动连接。测试、命令查询和普通启动不会发起 UAC。
+
+首次启用时，`ABox.SensorSetup.exe` 经 UAC 授权，将内嵌的 `ABox.Sensors.exe` 和逐一核对过的 16 个依赖复制到 `%ProgramFiles%\ABox Sensors`。安装和卸载需使用同一个本机管理员账户。该目录由管理员和 SYSTEM 管理。安装器使用 [CreateService](https://learn.microsoft.com/windows/win32/api/winsvc/nf-winsvc-createservicew) 注册手动启动的 `ABoxSensors`，以 LocalSystem 单独运行，固定程序路径和所有者 SID。普通权限的该用户只有[启动及查询状态权限](https://learn.microsoft.com/windows/win32/services/service-security-and-access-rights)。升级桌面版保留已安装服务，如需更新服务请在设置中卸载并重新开启监控。
+
+每次连接使用随机 GUID 命名的本地管道，拒绝网络访问。服务通过启动参数接收 GUID，核对 ABox 进程名、交互会话和所有者 SID。主程序用 [QueryServiceStatusEx](https://learn.microsoft.com/windows/win32/api/winsvc/nf-winsvc-queryservicestatusex) 核对正在运行的服务 PID。只有单字节采样信号可触发读取，响应仅包含测量值或错误。没有前台请求时，服务连接约每 4 秒读取一次主板。断开、进程退出或 45 秒未收到请求时，服务关闭 LHM 并停止。连接失败不会自动提升权限或重试。服务不接收调速指令。
+
+手动连接或冷启动传入 `--connect-sensors` 时优先使用已安装服务。没有服务时，保留原有的单次 UAC 临时助手路径，按需要求采样，不在托盘持续轮询。
 
 `tools/Restore-Lhm.ps1` 按 `src/Services/lhm.lock` 中的版本和摘要还原 16 个 .NET Framework 程序集。两个助手都内嵌同一份清单，加载前逐一核对。只读助手选用 [HAWK](https://github.com/Blacktempel/BlackSharp.Driver)，仅打开 CPU 与主板组。普通 WMI 读取不启动驱动。
 

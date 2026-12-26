@@ -37,7 +37,7 @@ public partial class MainWindow {
    return CommandResult.Success((fanClient.State=="bios"?"ABox 未接管":fanClient.Status)+" · "+r.Source,
     new{mode=fanClient.State,profile=fanDraft.Name,degrees=FanCurve.Degrees,duty=fanDraft.ToString(),
         cpuC=r.Cpu,boardC=r.Board,rpm=r.Fans,sensors=r.Detail,source=r.Source,detail=fanClient.Status,missing=FanClient.Missing(),
-        reading=SensorLink.Active,readerError=SensorLink.LastError});
+        reading=SensorLink.Active,readerError=SensorLink.LastError,usingService=SensorLink.UsingService});
   });
   commands.Register("fan.profile","fan.profile name=silent|balanced|performance|bios","选择预览曲线或交回原控制器。命令不会接管风扇",delegate(CommandArgs args){
    string name=(args.Get("name")??"").Trim().ToLowerInvariant();
@@ -178,7 +178,7 @@ public partial class MainWindow {
  }
  bool FanReady(FanApproval approved){
   return approved.Valid(fanSelect.SelectedIndex,fanDraft,fanPwm.IsChecked==true,
-   exiting||boxStopped||Dispatcher.HasShutdownStarted||!fanPageActive||testMode||fanClient.Busy||SensorLink.Active||FanClient.Missing()!="");
+   exiting||boxStopped||Dispatcher.HasShutdownStarted||!fanPageActive||testMode||fanClient.Busy||sensorSetupBusy||SensorLink.Active||FanClient.Missing()!="");
  }
  void BeginFanControl(){
   var approved=new FanApproval(fanSelect.SelectedIndex,fanDraft);

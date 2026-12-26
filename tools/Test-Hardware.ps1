@@ -62,6 +62,6 @@ public static class HardwareTests {
 }
 }
 '@
-Add-Type -TypeDefinition ($sources -join "`n") -Language CSharp -ReferencedAssemblies 'System.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll'
+Add-Type -TypeDefinition ($sources -join "`n") -Language CSharp -ReferencedAssemblies 'System.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll','System.ServiceProcess.dll'
 [AWall.HardwareTests]::Run($ReadOnlyProbe.IsPresent)
 Write-Output "Hardware tests passed. Read-only probe: $($ReadOnlyProbe.IsPresent)"

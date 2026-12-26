@@ -65,7 +65,44 @@ internal sealed class SensorService : IDisposable {
      String.Equals(Path.GetDirectoryName(path),Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),StringComparison.OrdinalIgnoreCase);
   }
  }
+ // The legacy UAC reader can stay connected while hidden. The SCM worker has a
+ // cancellation token and must relinquish the driver after 45 seconds of idle time.
+ static bool Requested(NamedPipeClientStream pipe,CancellationToken stop){
+  stop.ThrowIfCancellationRequested();
+  var data=new byte[1];
+  var read=pipe.ReadAsync(data,0,1);
+  return read.Wait(stop.CanBeCanceled?45000:Timeout.Infinite,stop)&&read.Result==1&&data[0]==1;
+ }
+ static bool Send(NamedPipeClientStream pipe,JavaScriptSerializer json,SensorPacket packet,CancellationToken stop){
+  var bytes=Encoding.UTF8.GetBytes(json.Serialize(packet)+"\n");
+  // A client that stops reading must not retain an open driver indefinitely.
+  return bytes.Length<=16384&&pipe.WriteAsync(bytes,0,bytes.Length).Wait(8000,stop);
+ }
+ internal static int Serve(NamedPipeClientStream pipe,CancellationToken stop){
+  var json=new JavaScriptSerializer{MaxJsonLength=16384};
+  if(!Requested(pipe,stop))return 0;
+  try{
+   using(var service=new SensorService()){
+    stop.ThrowIfCancellationRequested();
+    service.Open();
+    do{
+     stop.ThrowIfCancellationRequested();
+     var sample=service.Read();
+     if(!Send(pipe,json,sample,stop)||!sample.Available)return 2;
+    }while(!stop.WaitHandle.WaitOne(350)&&Requested(pipe,stop));
+   }
+   return 0;
+  }catch(OperationCanceledException){return 0;}
+  catch(Exception ex){
+   if(pipe.IsConnected&&!stop.IsCancellationRequested){
+    string reason=stop.CanBeCanceled?"只读服务无法访问传感器，请检查依赖与驱动。":ex.GetBaseException().Message;
+    Send(pipe,json,new SensorPacket{Error=reason},stop);
+   }
+   return 2;
+  }
+ }
  public static int Main(string[] args){
+  if(args.Length==2&&args[0]=="--service")return SensorWindowsService.RunAsSystem(args[1]);
   if(args.Length==1&&args[0]=="--verify-library"){
    try{
     using(var library=new LhmLibrary()){
@@ -80,28 +117,11 @@ internal sealed class SensorService : IDisposable {
   Guid endpoint;
   if(args.Length!=2||args[0]!="--read-only"||!Guid.TryParseExact(args[1],"N",out endpoint))return 64;
   try{
-   using(var pipe=new NamedPipeClientStream(".","ABox.Sensors."+endpoint.ToString("N"),PipeDirection.InOut,PipeOptions.None,TokenImpersonationLevel.Identification)){
+   using(var pipe=new NamedPipeClientStream(".","ABox.Sensors."+endpoint.ToString("N"),PipeDirection.InOut,PipeOptions.Asynchronous,TokenImpersonationLevel.Identification)){
     pipe.Connect(5000);
     if(!SameApplication(pipe))return 65;
-    var json=new JavaScriptSerializer();
-    using(var writer=new StreamWriter(pipe,new UTF8Encoding(false),2048,true){AutoFlush=true}){
-     try{
-      using(var service=new SensorService()){
-       if(pipe.ReadByte()!=1)return 0;
-       service.Open();
-       do{
-        var sample=service.Read();writer.WriteLine(json.Serialize(sample));
-        if(!sample.Available)return 2;
-        Thread.Sleep(350);
-       }while(pipe.ReadByte()==1);
-      }
-     }catch(Exception ex){
-      if(pipe.IsConnected)writer.WriteLine(json.Serialize(new SensorPacket{Error=ex.GetBaseException().Message}));
-      return 2;
-     }
-    }
+    return Serve(pipe,CancellationToken.None);
    }
-   return 0;
   }catch(Exception){return 1;}
  }
 }
