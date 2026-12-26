@@ -53,8 +53,8 @@ internal static class BoardTelemetry {
  public static void Session(bool active){
   lock(gate){local=active;last=new Reading();next=DateTime.MinValue;}
  }
- public static void Publish(double cpu,double? board,string fans){
-  lock(gate)if(local)last=new Reading{Cpu=cpu,Board=board,Fans=fans,Source="LHM · 本地助手",Connected=true,Utc=DateTime.UtcNow};
+ public static void Publish(SensorPacket detail,string fans){
+  lock(gate)if(local)last=new Reading{Cpu=detail.Cpu,Board=detail.Board,Fans=fans,Source=detail.Source,Detail=detail,Connected=true,Utc=DateTime.UtcNow};
  }
  static Reading Query(){
   var r=new Reading();

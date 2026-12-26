@@ -7,7 +7,15 @@ let paused=false,id=0,timer;
 const play=()=>{if(!paused&&video.readyState>=2)video.play().catch(e=>{if(e.name!=='AbortError')fail('无法启动视频：'+e.message);});};
 const fail=message=>{clearTimeout(timer);send('error',{id,message});};
 window.awallPause=v=>{paused=v;v?video.pause():play();};
-window.awallStats=()=>({backend:'webview2',paused,time:video.currentTime,width:video.videoWidth,height:video.videoHeight,readyState:video.readyState,ended:video.ended,duration:video.duration,loop:video.loop,mediaPaused:video.paused});
+window.awallStats=()=>{
+ const stats={backend:'webview2',paused,time:video.currentTime,width:video.videoWidth,height:video.videoHeight,readyState:video.readyState,ended:video.ended,duration:video.duration,loop:video.loop,mediaPaused:video.paused};
+ if(video.getVideoPlaybackQuality){
+  const q=video.getVideoPlaybackQuality();
+  stats.dropped=q.droppedVideoFrames;
+  stats.rendered=Math.max(0,q.totalVideoFrames-q.droppedVideoFrames);
+ }
+ return stats;
+};
 video.addEventListener('error',()=>fail('视频解码失败（代码 '+(video.error&&video.error.code)+'）：'+(video.error&&video.error.message||'请检查文件是否损坏或编码是否受支持。')));
 video.addEventListener('loadeddata',()=>{
  const current=id;

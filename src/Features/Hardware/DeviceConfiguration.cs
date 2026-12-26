@@ -21,19 +21,28 @@ internal sealed class DeviceConfiguration {
   string maker=inventory.BoardMaker;
   if(maker.StartsWith("Micro-Star International",StringComparison.OrdinalIgnoreCase))maker="MSI";
   string board=sample.BoardName??"";
-  Add("主板",board.StartsWith(maker,StringComparison.OrdinalIgnoreCase)?board:(maker+" "+board).Trim());
+  string model=board.StartsWith(maker,StringComparison.OrdinalIgnoreCase)?board:(maker+" "+board).Trim();
+  Add("主板",Describe(model,inventory.Bios.Length==0?"":"BIOS "+inventory.Bios));
   if(inventory.Memory.Length==0)Add("内存",HardwareSampler.GiB(sample.MemoryTotalBytes));
   else{
-   var modules=inventory.Memory.GroupBy(m=>m).Select(g=>g.Key+(g.Count()>1?" × "+g.Count():"")).ToArray();
+   var modules=inventory.Modules.Length>0?inventory.Memory.ToArray():
+    inventory.Memory.GroupBy(m=>m).Select(g=>g.Key+(g.Count()>1?" × "+g.Count():"")).ToArray();
    if(inventory.InstalledBytes>0&&inventory.Memory.Length>1)
-    modules[0]=(inventory.InstalledBytes/1073741824.0).ToString("0.##")+" GB  ·  "+modules[0];
+    modules[0]=(inventory.InstalledBytes/1073741824.0).ToString("0.##")+(inventory.Modules.Length>0?" GiB":" GB")+"  ·  "+modules[0];
    Add("内存",modules);
   }
-  Add("显卡",sample.Gpus.Select(g=>Describe(g.Name,g.MemoryTotalBytes>0?HardwareSampler.GiB(g.MemoryTotalBytes):"")).ToArray());
+  Add("显卡",(sample.StaticGpus??sample.Gpus).Select(DescribeGpu).ToArray());
   Add("显示器",inventory.Displays);
   Add("硬盘",sample.Disks.Select(DescribeDisk).ToArray());
   Add("声卡",inventory.Audio);
   Add("网卡",inventory.Network);
+ }
+ static string DescribeGpu(GpuSample gpu){
+  var label=gpu.Name+(gpu.Pci!=null?"  ·  PCI "+gpu.Pci:gpu.Source=="WMI"?"  ·  WMI":gpu.Luid.HasValue?"  ·  DXGI":"");
+  var specs=new List<string>();
+  if(gpu.MemoryTotalBytes>0)specs.Add(HardwareSampler.GiB(gpu.MemoryTotalBytes));
+  if(!String.IsNullOrEmpty(gpu.Driver))specs.Add("驱动 "+gpu.Driver);
+  return Describe(label,String.Join("  ·  ",specs));
  }
  static string Describe(string model,string specs){
   if(String.IsNullOrWhiteSpace(model))return specs;

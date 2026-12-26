@@ -6,15 +6,55 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace AWall {
+internal sealed class MemoryModule {
+ public string Slot="",Bank="",Maker="",Part="",Kind="",RateUnit="";
+ public uint Speed,Configured;
+ public ulong Bytes;
+ public static bool HasRate(uint speed){return speed>0&&speed!=65535&&speed!=UInt32.MaxValue;}
+ public string Rate(uint speed){return HasRate(speed)?speed+" "+RateUnit:"未知";}
+ public string Location{get{return (Slot+" "+Bank).Trim();}}
+ public string Summary{
+  get{
+   return String.Join(" ",new[]{Location,Maker,Part,Bytes>0?(Bytes/1073741824.0).ToString("0.##")+" GiB":"容量未知",
+    Kind,"配置 "+Rate(Configured)}.Where(t=>!String.IsNullOrWhiteSpace(t)));
+  }
+ }
+}
 // Read on demand, independently of the live sample. Only displayable data leaves this class.
 internal sealed class DeviceInventory {
  public int CpuCores;
+ public int? Slots;
  public ulong InstalledBytes;
- public string BoardMaker="",OS="";
+ public string BoardMaker="",OS="",Bios="",RateUnit="（单位未知）";
+ public MemoryModule[] Modules=new MemoryModule[0];
  public string[] Memory=new string[0],Displays=new string[0],Audio=new string[0],Network=new string[0];
 
- public static DeviceInventory Read(){
+ public static DeviceInventory Read(bool memoryOnly=false){
   var result=new DeviceInventory();
+  Query("SELECT SMBIOSBIOSVersion,SMBIOSMajorVersion,SMBIOSMinorVersion FROM Win32_BIOS",r=>{
+   result.Bios=Clean(r["SMBIOSBIOSVersion"]);
+   // SMBIOS Type 17 changed the unit label in 3.1. Never multiply or divide the raw fields.
+   int major=Convert.ToInt32(r["SMBIOSMajorVersion"]),minor=Convert.ToInt32(r["SMBIOSMinorVersion"]);
+   if(major>=2&&major<255&&minor<255)
+    result.RateUnit=major>3||(major==3&&minor>=1)?"MT/s":"MHz";
+  });
+  var modules=new List<MemoryModule>();
+  bool complete=Query("SELECT Manufacturer,PartNumber,Capacity,SMBIOSMemoryType,ConfiguredClockSpeed,Speed,DeviceLocator,BankLabel FROM Win32_PhysicalMemory",r=>{
+   ulong bytes;
+   UInt64.TryParse(Convert.ToString(r["Capacity"]),out bytes);
+   modules.Add(new MemoryModule{Slot=Clean(r["DeviceLocator"]),Bank=Clean(r["BankLabel"]),Maker=Clean(r["Manufacturer"]),
+    Part=Clean(r["PartNumber"]),Kind=MemoryType(Convert.ToUInt32(r["SMBIOSMemoryType"])),RateUnit=result.RateUnit,
+    Speed=Convert.ToUInt32(r["Speed"]),Configured=Convert.ToUInt32(r["ConfiguredClockSpeed"]),Bytes=bytes==UInt64.MaxValue?0:bytes});
+  });
+  result.SetModules(modules,complete);
+  int slots=0;
+  bool known=true;
+  if(complete&&Query("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray WHERE Use=3",r=>{
+   int count=Convert.ToInt32(r["MemoryDevices"]);
+   if(count<=0||count>=65535||slots>Int32.MaxValue-count)known=false;
+   else slots+=count;
+  })&&known&&slots>=modules.Count&&modules.Count>0)result.Slots=slots;
+  if(memoryOnly)return result;
   Query("SELECT NumberOfCores FROM Win32_Processor",r=>result.CpuCores+=Convert.ToInt32(r["NumberOfCores"]));
   Query("SELECT Manufacturer FROM Win32_BaseBoard",r=>result.BoardMaker=Clean(r["Manufacturer"]));
   Query("SELECT Caption,OSArchitecture,BuildNumber FROM Win32_OperatingSystem",r=>{
@@ -25,26 +65,20 @@ internal sealed class DeviceInventory {
    if(caption.StartsWith("Microsoft ",StringComparison.OrdinalIgnoreCase))caption=caption.Substring("Microsoft ".Length);
    result.OS=Join(caption,release,Clean(r["OSArchitecture"]),build.Length==0?"":"(Build "+build+")");
   });
-  var memory=new List<string>();
-  ulong installed=0;
-  bool known=true;
-  bool complete=Query("SELECT Manufacturer,PartNumber,Capacity,SMBIOSMemoryType,ConfiguredClockSpeed FROM Win32_PhysicalMemory",r=>{
-   ulong bytes;
-   if(!UInt64.TryParse(Convert.ToString(r["Capacity"]),out bytes)||bytes==0||bytes==UInt64.MaxValue||bytes>UInt64.MaxValue-installed){
-    known=false;bytes=0;
-   }else installed+=bytes;
-   double size=bytes/1073741824.0;
-   uint speed=Convert.ToUInt32(r["ConfiguredClockSpeed"]);
-   var module=Join(Clean(r["Manufacturer"]),Clean(r["PartNumber"]),size>0?size.ToString("0.##")+" GB":null,
-    MemoryType(Convert.ToUInt32(r["SMBIOSMemoryType"])),speed>0&&speed<65535?speed+" MT/s":null);
-   if(module.Length>0)memory.Add(module);
-  });
-  if(complete&&known)result.InstalledBytes=installed;
-  result.Memory=memory.ToArray(); // Identical DIMMs still occupy separate slots.
   result.Displays=ReadDisplays();
   result.Audio=Adapters("Win32_SoundDevice",new[]{"HDAUDIO","INTELAUDIO","USB","PCI","ACPI"});
   result.Network=Adapters("Win32_NetworkAdapter WHERE PhysicalAdapter=True",new[]{"PCI","USB","SD","PCMCIA","ACPI"});
   return result;
+ }
+ internal void SetModules(List<MemoryModule> modules,bool complete){
+  Modules=modules.OrderBy(m=>m.Slot,StringComparer.OrdinalIgnoreCase).ThenBy(m=>m.Bank,StringComparer.OrdinalIgnoreCase).ToArray();
+  Memory=Modules.Select(m=>m.Summary).ToArray();
+  ulong sum=0;
+  foreach(var module in Modules){
+   if(module.Bytes==0||UInt64.MaxValue-sum<module.Bytes){complete=false;break;}
+   sum+=module.Bytes;
+  }
+  InstalledBytes=complete?sum:0;
  }
  static bool Query(string query,Action<ManagementObject> visit,string scope=@"root\cimv2"){
   try{
@@ -57,17 +91,17 @@ internal sealed class DeviceInventory {
   return false;
  }
  static string Join(params string[] parts){return String.Join(" ",parts.Where(p=>!String.IsNullOrWhiteSpace(p)));}
- static string Clean(object value){
+ internal static string Clean(object value){
   var text=Convert.ToString(value).Trim().Trim('\0').Trim();
   if(text.Any(Char.IsControl))return "";
   switch(text.ToLowerInvariant()){
-   case "unknown":case "default string":case "not specified":case "not available":case "none":case "n/a":
+   case "unknown":case "default string":case "not specified":case "not available":case "none":case "n/a":case "undefined":case "not provided":case "empty":
    case "to be filled by o.e.m.":case "to be filled by oem":case "system manufacturer":
    case "base board manufacturer":case "0000":case "ffff":return "";
    default:return text;
   }
  }
- // SMBIOS Type 17. ConfiguredClockSpeed reports the configured DDR transfer rate.
+ // SMBIOS Type 17 memory technology.
  static string MemoryType(uint type){
   switch(type){
    case 18:return "DDR";case 19:return "DDR2";case 24:return "DDR3";case 26:return "DDR4";case 34:return "DDR5";

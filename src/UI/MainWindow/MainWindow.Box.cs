@@ -27,7 +27,7 @@ public partial class MainWindow {
    return CommandResult.Success("已打开"+(page>=0?PageLabels[page]:"本机 · "+LocalLabels[section])+"。");
   });
   RegisterHardwareCommands();RegisterLightingCommands();RegisterFanCommands();
-  RegisterTools();RegisterScenes();RegisterUpdateCommands();
+  RegisterTools();RegisterScenes();RegisterUpdateCommands();RegisterDiagnostics();
  }
  void OpenBoxPage(string name){Run("app.page",new CommandArgs().Set("name",name));}
  void BuildBoxShell(FrameworkElement wall){
@@ -89,7 +89,7 @@ public partial class MainWindow {
  bool PageEnabled(string id){
   if(id=="home"||id=="settings")return true;
   string value=LoadSetting("nav."+id);
-  if(id=="local"&&value==null)return LocalIds.Any(key=>LoadSetting("nav."+key)!="off");
+  if(id=="local"&&value==null)return LocalIds.Take(3).Any(key=>LoadSetting("nav."+key)!="off");
   return value!="off";
  }
  void RefreshNavigation(){
@@ -105,6 +105,7 @@ public partial class MainWindow {
    switch(key){
     case "home":page=BuildHome();break;
     case "hardware":page=BuildHardwarePage();break;
+    case "diagnostics":page=BuildDiagnosticHub();break;
     case "lighting":page=BuildLightingPage();break;
     case "fans":page=BuildFansPage();break;
     case "tools":page=BuildTools();break;
@@ -114,6 +115,7 @@ public partial class MainWindow {
    view=section<0?page:PageScroll(page);
    views.Add(key,view);
   }
+  if(activePage=="diagnostics")CloseDiagnostic();
   if(key=="settings")previousPage=activePage??"home";
   activePage=key;
   workspace.Content=section<0?view:ShowLocalSection(section,view);
@@ -143,7 +145,7 @@ public partial class MainWindow {
  }
  internal void ShutdownBox(){
   if(boxStopped)return;boxStopped=true;
-  foreach(Action stop in new Action[]{StopFans,StopAutomation,StopLighting,StopHardware,SensorLink.Stop}){
+  foreach(Action stop in new Action[]{CloseDiagnostic,()=>StopGameRecording(),StopFans,StopAutomation,StopLighting,StopHardware,SensorLink.Stop}){
    try{stop();}catch(Exception e){TransitionLog("shutdown: "+e.Message);}
   }
  }

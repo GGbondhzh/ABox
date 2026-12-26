@@ -11,7 +11,8 @@ internal sealed class GpuFanSample {
  public double? Rpm,Percent;
 }
 internal sealed class GpuSample {
- public string Name;
+ public string Name,Driver,Pci,Source;
+ public long? Luid;
  public double? Utilization,Celsius,Watts;
  public ulong? MemoryUsedBytes,MemoryTotalBytes;
  public List<GpuFanSample> Fans=new List<GpuFanSample>();
@@ -19,6 +20,7 @@ internal sealed class GpuSample {
 internal sealed class DiskSample {
  public int Index;
  public string Name;
+ internal string Identity;
  public ulong TotalBytes;
  public double? Celsius;
 }
@@ -34,6 +36,7 @@ internal sealed class HardwareSample {
  public ulong? MemoryTotalBytes,MemoryAvailableBytes;
  public double? MemoryPercent;
  public List<GpuSample> Gpus=new List<GpuSample>();
+ internal List<GpuSample> StaticGpus;
  public List<DiskSample> Disks=new List<DiskSample>();
  public List<VolumeSample> Volumes=new List<VolumeSample>();
 }
@@ -54,8 +57,9 @@ internal sealed class SystemSensors {
  const byte DeviceTemperatureProperty=52;
  ulong idle,kernel,user;
  DateTime previous,inventoryTime;
+ volatile bool inventoryDirty;
  string boardName,cpuName;
- List<string> displayNames=new List<string>();
+ List<GpuSample> adapters=new List<GpuSample>();
  List<DiskSample> disks=new List<DiskSample>();
 
  internal static double? DecodeDiskTemperature(byte[] bytes,int length){
@@ -68,7 +72,7 @@ internal sealed class SystemSensors {
   }
   return null;
  }
- static double? DiskTemperature(int index){
+ internal static double? DiskTemperature(int index){
   using(var file=CreateFile(@"\\.\PhysicalDrive"+index,0,3,IntPtr.Zero,3,0,IntPtr.Zero)){
    if(file.IsInvalid)return null;
    var query=new byte[12];query[0]=DeviceTemperatureProperty;
@@ -89,16 +93,34 @@ internal sealed class SystemSensors {
   cpuName=Convert.ToString(Microsoft.Win32.Registry.GetValue(
    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0","ProcessorNameString","")).Trim();
   Query("SELECT Product FROM Win32_BaseBoard",row=>boardName=Convert.ToString(row["Product"]).Trim());
-  displayNames.Clear();
-  Query("SELECT Name FROM Win32_VideoController",row=>displayNames.Add(Convert.ToString(row["Name"]).Trim()));
-  disks.Clear();
-  Query("SELECT Index,Model,Size FROM Win32_DiskDrive",delegate(ManagementObject row){
-   if(row["Index"]!=null&&Convert.ToUInt32(row["Index"])<Int32.MaxValue)
-    disks.Add(new DiskSample{Index=Convert.ToInt32(row["Index"]),Name=Convert.ToString(row["Model"]).Trim(),TotalBytes=Convert.ToUInt64(row["Size"])});
-  });
-  disks.Sort((a,b)=>a.Index.CompareTo(b.Index));
+  var drivers=new List<GpuSample>();
+  Query("SELECT Name,DriverVersion,PNPDeviceID FROM Win32_VideoController",row=>drivers.Add(new GpuSample{
+   Name=Convert.ToString(row["Name"]).Trim(),Driver=Convert.ToString(row["DriverVersion"]).Trim(),
+   Pci=GraphicsInventory.Pci(Convert.ToString(row["PNPDeviceID"])),Source="WMI"}));
+  adapters=GraphicsInventory.Read(drivers);
+  disks=ReadDisks();
   inventoryTime=DateTime.UtcNow;
  }
+ internal static List<DiskSample> ReadDisks(){
+  var result=new List<DiskSample>();
+  Query("SELECT Index,Model,Size,PNPDeviceID FROM Win32_DiskDrive",delegate(ManagementObject row){
+   string id=Convert.ToString(row["PNPDeviceID"]).Trim(),key=null;
+   if(id.Length>0)using(var hash=System.Security.Cryptography.SHA256.Create())
+    key=BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(id.ToUpperInvariant()))).Replace("-","");
+   if(row["Index"]!=null&&Convert.ToUInt32(row["Index"])<Int32.MaxValue)
+    result.Add(new DiskSample{Index=Convert.ToInt32(row["Index"]),Identity=key,Name=Convert.ToString(row["Model"]).Trim(),TotalBytes=Convert.ToUInt64(row["Size"])});
+  });
+  result.Sort((a,b)=>a.Index.CompareTo(b.Index));
+  return result;
+ }
+ // For a static sheet do not start board services, vendor polling or the CPU baseline.
+ internal static HardwareSample ReadInventory(){
+  var source=new SystemSensors();
+  source.RefreshInventory();
+  return new HardwareSample{CpuName=source.cpuName,BoardName=source.boardName,LogicalProcessors=Environment.ProcessorCount,
+   Gpus=source.adapters,Disks=source.disks,CapturedUtc=source.inventoryTime.ToString("o")};
+ }
+ internal void Invalidate(){inventoryDirty=true;}
  static void ReadVolumes(HardwareSample sample){
   foreach(var drive in DriveInfo.GetDrives()){
    try{
@@ -125,7 +147,7 @@ internal sealed class SystemSensors {
  }
  internal HardwareSample Read(){
   BoardTelemetry.Read(); // Start optional WMI discovery alongside the other sensors.
-  if((DateTime.UtcNow-inventoryTime).TotalMinutes>=1)RefreshInventory();
+  if(inventoryDirty||(DateTime.UtcNow-inventoryTime).TotalMinutes>=1){inventoryDirty=false;RefreshInventory();}
   var sample=new HardwareSample{CpuName=cpuName,BoardName=boardName,LogicalProcessors=Environment.ProcessorCount};
   sample.CpuPercent=CpuLoad();
   var memory=new MemoryInfo{length=(uint)Marshal.SizeOf(typeof(MemoryInfo))};
@@ -133,12 +155,11 @@ internal sealed class SystemSensors {
    sample.MemoryTotalBytes=memory.total;sample.MemoryAvailableBytes=memory.available;
    sample.MemoryPercent=Math.Round(100.0*(memory.total-memory.available)/memory.total,1);
   }
-  sample.Gpus=NvidiaSensors.Read();
-  foreach(var name in displayNames)
-   if(!sample.Gpus.Exists(g=>String.Equals(name,g.Name,StringComparison.OrdinalIgnoreCase)))
-    sample.Gpus.Add(new GpuSample{Name=name});
+  // Keep the configuration independent of vendor telemetry and its view of usable VRAM.
+  sample.StaticGpus=adapters;
+  sample.Gpus=GraphicsInventory.Live(adapters,NvidiaSensors.Read());
   foreach(var disk in disks)
-   sample.Disks.Add(new DiskSample{Index=disk.Index,Name=disk.Name,TotalBytes=disk.TotalBytes,Celsius=DiskTemperature(disk.Index)});
+   sample.Disks.Add(new DiskSample{Index=disk.Index,Identity=disk.Identity,Name=disk.Name,TotalBytes=disk.TotalBytes,Celsius=DiskTemperature(disk.Index)});
   ReadVolumes(sample);
   BoardTelemetry.WaitForSample();
   var board=BoardTelemetry.Read();

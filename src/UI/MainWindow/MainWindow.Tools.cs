@@ -69,7 +69,7 @@ public partial class MainWindow {
   }
   launch.Children.Add(links);page.Children.Add(BoxCard(launch));
   if(!testMode)RefreshMonitors();
-  return PageLayout("系统工具",PageScroll(page));
+  return PageLayout("系统工具",PageScroll(page),null,BoxButton("本地工具与版本",()=>OpenDiagnostic("F14")));
  }
  FrameworkElement BrightnessRow(MonitorControl.Reading item){
   var row=new DockPanel();

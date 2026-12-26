@@ -71,9 +71,19 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `MainWindow.Box.cs` 维护侧栏与页面缓存，首页和其他工具页首次打开时创建。启动页使用 `startPage` 设置，关闭首页读数会将 `home.metrics` 设为 `off`。导航显示偏好保存在 `nav.<页面名>`。旧配置未设置 `nav.local` 时，原三个入口只要有一个可见就显示“本机”。
 
-`MainWindow.Local.cs` 为“本机”提供固定的分段工具栏。侧栏和托盘通过 `local` 进入本次运行中上一次查看的分区，默认 `hardware`。首页快捷操作和旧命令可直接选择 `hardware`、`lighting`、`fans`。三个分区各自缓存视图和滚动位置，`activePage` 始终记录实际显示的分区，便于从设置返回和按需采样。主板监控入口集中在“设置 → 启动与监控”。设置可见时订阅 `SensorLink.StateChanged`，在连接、首次读数、失败或停止时更新状态。
+`MainWindow.Local.cs` 为“本机”提供固定的分段工具栏。侧栏和托盘通过 `local` 进入本次运行中上一次查看的分区，默认 `hardware`。也可直接选择 `hardware`、`lighting`、`fans`、`diagnostics`。四个分区各自缓存视图和滚动位置，`activePage` 始终记录实际显示的分区，便于从设置返回和按需采样。主板监控入口集中在“设置 → 启动与监控”。设置可见时订阅 `SensorLink.StateChanged`，在连接、首次读数、失败或停止时更新状态。
 
 窗口隐藏、最小化或切走页面时，`RefreshPageActivity` 停止无关的页面采样并释放首页封面。壁纸播放、已启用的灯光联动和风扇保护各自管理生命周期。正常退出时 `ShutdownBox` 依次请求释放风扇、停止自动化、恢复灯光并取消监控订阅。
+
+### 诊断目录与数据边界
+
+`MainWindow.Diagnostics.cs` 缓存目录，每次进入详情页新建 `DiagnosticPage`。通过 `OnLeave` 释放事件订阅、输入、计时器、目录监听和后台任务，离开详情后回到目录。`GameRecorder` 独立订阅 `HardwareSampler`，每 2 秒请求一次数据。以进程创建时间与 PID 确认身份，按单调时间计算相邻有效点的梯形积分，超过 4 秒的区间不计入均值。日志没有结束行时标记为进行中或意外中断。
+
+`src/Features/Diagnostics/Sources.json` 是静态版本资料，由 `build.ps1` 内嵌为 `ABox.Sources.json`。编号 F01–F19 关联具体文件，每条记录保留相对路径、独立文件版本和产品版本、架构、长度及完整 SHA-256。编号不能代替完整哈希。新增参考版本时保留旧样本和证据归属，先核实指纹、字段和验收条件。资料中的相对路径只供查看。产品不读取开发机调研目录，不分发对应工具。
+
+设备配置由 `DeviceSnapshot` 以允许公开的规格生成文本和 PNG，本地快照另含字段来源与时间、设备标识摘要。文件索引按所选根目录建立，先监听再扫描，积压事件按最终路径重放，日志游标只在会话内有效。进程消耗按 PID 和创建时间去重，WebView2 只统计播放器持有的环境。视频设备声明能力和播放器呈现统计分开处理。
+
+工具和测试历史以单独 JSON 文件保存。测试报告导入限制为 8 MiB，配置限制为 256 KiB，XML 禁用 DTD 和外部实体。DiskSpd 比较要求相同引擎指纹、目标文件和完整配置。FurMark 按版本、渲染器、场景、图形接口、分辨率、全屏、抗锯齿和时长分组。稳定性记录模板为 `[ABox Stability 1]`，起止时间使用带时区的 ISO 8601，只有完整的程序、核心 DLL、配置指纹和测试条件才可比较。工具路径、游戏日志、快捷方式参数和导入结果不经来源查询命令返回。
 
 ### 桌面安装和更新
 
@@ -92,7 +102,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | 数据 | 来源与解释 |
 |---|---|
 | CPU、内存 | `GetSystemTimes` 两次计数之差计算整体处理器繁忙比例。`GlobalMemoryStatusEx` 返回 Windows 可用的物理内存总量和剩余量。 |
-| 显卡 | WMI 枚举型号。系统目录下可用的 NVIDIA NVML 提供负载、温度、功耗、显存及各风扇通道的驱动报告值。RPM 和百分比分别读取，不能由百分比推算实转，也不能用驱动值排除物理堵转。 |
+| 显卡 | DXGI 按 LUID 枚举，按可核实的 PCI 位置关联 WMI 驱动，无法确认时分列。系统目录下可用的 NVIDIA NVML 提供负载、温度、功耗、显存及各风扇通道的驱动报告值。RPM 和百分比分别读取，不能由百分比推算实转，也不能用驱动值排除物理堵转。 |
 | 硬盘 | WMI 枚举物理盘。`IOCTL_STORAGE_QUERY_PROPERTY` 查询 `StorageDeviceTemperatureProperty`，每盘取首个有效温度。首页展示可读磁盘中的最高温。固定卷的可用和总容量单独读取。 |
 | 主板、处理器温度、转速 | `BoardTelemetry` 优先使用当前风扇会话，其次是用户启用的只读助手，默认只查询已有 LibreHardwareMonitor（LHM）WMI 数据。 |
 
@@ -145,7 +155,9 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 |---|---|---|
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
 | `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。 |
-| `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|settings\|hardware\|lighting\|fans` | 显示窗口并切换页面。`local` 打开本机，最后三个值直达本机对应分区 |
+| `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|settings\|hardware\|lighting\|fans\|diagnostics` | 显示窗口并切换页面。`local` 打开本机，最后四个值直达本机对应分区 |
+| `diagnostics.open` | `id=F01..F19` | 打开对应详情，不启动验屏、音频、输入或负载测试 |
+| `diagnostics.sources` | `[id=F01..F19]` | 列出诊断目录，指定编号时返回离线参考版本、样本指纹和上游资料 |
 | `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
 | `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |
 | `hardware.history` | | 最近 31 次采样的使用率及温度摘要 |

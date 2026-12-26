@@ -1,0 +1,91 @@
+﻿using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Forms=System.Windows.Forms;
+
+namespace AWall {
+public partial class MainWindow {
+ void BuildScreenTest(DiagnosticPage p){
+  p.Note("选定屏幕和图案后开始。方向键切换图案，Esc 或右键退出。按物理像素绘制，不更改分辨率、色彩或壁纸。");
+  var display=MediaChoice(p,"目标屏幕");var pattern=MediaChoice(p,"初始图案");
+  pattern.ItemsSource=ScreenPatterns.Names;pattern.SelectedIndex=0;
+  var result=p.Note("运动图案测量应用绘制和桌面合成的间隔。面板响应、坏点和漏光需目视判断。");
+  Forms.Screen[] screens=null;
+  Action refresh=delegate{
+   screens=Forms.Screen.AllScreens.OrderBy(s=>s.DeviceName).ToArray();
+   display.Items.Clear();
+   foreach(var screen in screens){
+    var bounds=screen.Bounds;
+    uint hz=ScreenPatterns.RefreshRate(screen.DeviceName);
+    display.Items.Add(screen.DeviceName.Replace(@"\\.\DISPLAY","屏幕 ")+(screen.Primary?" · 主屏":"")+"   "+bounds.Width+" × "+bounds.Height+"   ("+bounds.X+", "+bounds.Y+")   "+
+     (hz==0?"刷新率未知":hz+" Hz"));
+   }
+   if(display.Items.Count>0)display.SelectedIndex=0;
+  };
+  refresh();
+  ScreenPatterns test=null;
+  p.AddAction("全屏验屏",delegate{
+   if(testMode||test!=null||display.SelectedIndex<0||pattern.SelectedIndex<0)return;
+   var selected=screens[display.SelectedIndex];
+   if(!Forms.Screen.AllScreens.Any(s=>s.DeviceName==selected.DeviceName&&s.Bounds==selected.Bounds)){
+    refresh();result.Text="布局已变化，请重新选择屏幕。";return;
+   }
+   using(var view=new ScreenPatterns(selected,pattern.SelectedIndex)){
+    test=view;
+    try{view.ShowDialog();result.Text=view.Result();}
+    finally{test=null;refresh();}
+   }
+  });
+  p.AddAction("刷新屏幕",refresh);
+  p.Body.Children.Add(BoxDivider());
+  p.Note("使用选定设备播放半秒 440 Hz 低振幅短音。请先确认音量合适，耳听判断方向。不会更改系统音量、静音或默认设备。");
+  var output=MediaChoice(p,"音频输出设备");
+  var status=p.Note("正在读取 WASAPI 输出…");
+  var buttons=new WrapPanel();p.Body.Children.Add(buttons);
+  Button left=null,right=null;
+  CancellationTokenSource current=null;
+  Action cancel=delegate{if(current!=null)current.Cancel();};
+  Action changed=delegate{
+   cancel();
+   var device=output.SelectedItem as StereoProbe.Endpoint;
+   left.IsEnabled=right.IsEnabled=device!=null&&device.Reason==null;
+   status.Text=device==null?"没有可用的音频输出。":device.Reason??"请选择要测试的声道。";
+  };
+  Func<int,Task> play=async delegate(int side){
+   if(testMode)return;
+   var device=output.SelectedItem as StereoProbe.Endpoint;
+   if(device==null||device.Reason!=null)return;
+   cancel();var token=current=new CancellationTokenSource();
+   string label=side==0?"左":"右";
+   status.Text="正在播放"+label+"声道…";
+   try{
+    await Task.Run(()=>StereoProbe.Play(device.Id,side,token.Token));
+    if(p.Active&&current==token&&!token.IsCancellationRequested)status.Text=label+"声道短音已发送。请听辨实际方向。";
+   }catch(OperationCanceledException){}
+   catch(Exception e){if(p.Active&&current==token&&!token.IsCancellationRequested)status.Text=e.GetBaseException().Message;}
+   finally{if(current==token)current=null;token.Dispose();}
+  };
+  left=BoxButton("左声道",async delegate{await play(0);});
+  right=BoxButton("右声道",async delegate{await play(1);});
+  buttons.Children.Add(left);buttons.Children.Add(right);
+  buttons.Children.Add(BoxButton("停止",delegate{cancel();status.Text="已停止。";}));
+  Button reload=null;
+  Action enumerate=async delegate{
+   cancel();reload.IsEnabled=left.IsEnabled=right.IsEnabled=false;output.ItemsSource=null;
+   status.Text="正在读取 WASAPI 输出…";
+   try{
+    var items=await Task.Run(()=>StereoProbe.Enumerate());
+    if(!p.Active)return;
+    output.ItemsSource=items;output.SelectedIndex=items.Length==0?-1:0;changed();
+   }catch(Exception e){if(p.Active)status.Text="无法读取输出设备 · "+e.GetBaseException().Message;}
+   finally{reload.IsEnabled=true;}
+  };
+  reload=BoxButton("刷新输出设备",enumerate);buttons.Children.Add(reload);
+  output.SelectionChanged+=delegate{changed();};enumerate();
+  p.OnLeave(delegate{cancel();if(test!=null&&!test.IsDisposed)test.Close();});
+ }
+}
+}

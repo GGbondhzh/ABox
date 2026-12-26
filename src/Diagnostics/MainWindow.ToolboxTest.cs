@@ -81,12 +81,55 @@ public partial class MainWindow {
      log.AppendLine("OK "+file);
     }
    }
+   window.TestDiagnosticViews(panel,dir,log,probe);
    log.AppendLine("PASS "+window.commands.List().Count+" commands");
    return 0;
   }catch(Exception e){log.AppendLine(e.ToString());return 1;}
   finally{
    File.WriteAllText(Path.Combine(dir,"test.txt"),log.ToString());
    if(window!=null)window.Exit();else app.Shutdown();
+  }
+ }
+ void TestDiagnosticViews(FrameworkElement panel,string dir,StringBuilder log,bool probe){
+  var catalog=DiagnosticCatalog.Current;
+  if(catalog.features.Length!=19||catalog.samples.Length!=124||
+   catalog.samples.Any(s=>s.sha256.Length!=64||!s.sha256.StartsWith(s.id.Substring(1),StringComparison.OrdinalIgnoreCase))||
+   commands.Execute("diagnostics.open",new CommandArgs().Set("id","F00")).Ok)
+   throw new InvalidOperationException("Invalid diagnostic catalog");
+  for(int i=1;i<=19;i++){
+   string id="F"+i.ToString("00");var args=new CommandArgs().Set("id",id);
+   var feature=catalog.features.Single(f=>f.id==id);
+   var sources=commands.Execute("diagnostics.sources",args);
+   if(!sources.Ok||feature.samples.Length==0||catalog.Sources(feature).Any(s=>!catalog.Describe(feature).Contains(s.sha256)))
+    throw new InvalidOperationException("Missing sources "+id);
+   var result=commands.Execute("diagnostics.open",args);
+   if(!result.Ok||selectedDiagnostic==null||selectedDiagnostic.Body.Children.Count<2)
+    throw new InvalidOperationException(id+" "+result.Message);
+   if(probe&&new[]{1,2,4,9,13}.Contains(i)){
+    var status=(System.Windows.Controls.TextBlock)selectedDiagnostic.Body.Children[1];
+    var frame=new DispatcherFrame();
+    var elapsed=System.Diagnostics.Stopwatch.StartNew();
+    var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+    timer.Tick+=delegate{if(!status.Text.StartsWith("正在读取设备")||elapsed.ElapsedMilliseconds>12000)frame.Continue=false;};
+    timer.Start();try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+    if(status.Text.StartsWith("读取设备失败")||status.Text.StartsWith("正在读取设备"))
+     throw new InvalidOperationException(id+" "+status.Text);
+   }
+   panel.Measure(new Size(960,580));panel.Arrange(new Rect(0,0,960,580));panel.UpdateLayout();
+   Dispatcher.Invoke(DispatcherPriority.Loaded,new Action(delegate{}));panel.UpdateLayout();
+   if(selectedDiagnostic.Body.ActualWidth<400)throw new InvalidOperationException("Layout missing "+id);
+   SaveToolboxFrame(panel,960,580,Path.Combine(dir,id+".png"));
+   if(i==4){
+    var content=(System.Windows.Controls.StackPanel)diagnosticHost.Content;
+    var header=(System.Windows.Controls.DockPanel)content.Children[0];
+    ((System.Windows.Controls.Button)header.Children[1]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    panel.UpdateLayout();
+    if(content.Children[1].Visibility!=Visibility.Visible)throw new InvalidOperationException("Source card did not open");
+    SaveToolboxFrame(panel,960,580,Path.Combine(dir,"version.png"));
+   }
+   var page=selectedDiagnostic;CloseDiagnostic();
+   if(page.Active||diagnosticHost.Content!=diagnosticList)throw new InvalidOperationException("Cannot leave "+id);
+   log.AppendLine("OK "+id+" "+feature.title+" + "+feature.samples.Length+" sources");
   }
  }
  static void SaveToolboxFrame(FrameworkElement panel,int width,int height,string path){

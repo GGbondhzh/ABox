@@ -180,8 +180,35 @@ public sealed class MfVideoPlayer : IDisposable {
  public Task<string> Stats(){
   return Call(delegate{
    double d=engine.GetDuration(),t=engine.GetCurrentTime();
-   return new JavaScriptSerializer().Serialize(new Dictionary<string,object>{{"backend","native"},{"paused",paused},{"mediaPaused",engine.IsPaused()},{"time",double.IsNaN(t)?0:t},{"duration",double.IsNaN(d)||double.IsInfinity(d)?0:d},{"width",(int)videoW},{"height",(int)videoH},{"loop",engine.GetLoop()},{"ended",engine.IsEnded()}});
+   var data=new Dictionary<string,object>{{"backend","native"},{"paused",paused},{"mediaPaused",engine.IsPaused()},{"time",double.IsNaN(t)?0:t},{"duration",double.IsNaN(d)||double.IsInfinity(d)?0:d},{"width",(int)videoW},{"height",(int)videoH},{"loop",engine.GetLoop()},{"ended",engine.IsEnded()}};
+   ReadStatistics(data);
+   return new JavaScriptSerializer().Serialize(data);
   });
+ }
+ [StructLayout(LayoutKind.Explicit,Size=24)]
+ struct Statistic {
+  [FieldOffset(0)]public ushort Type;
+  [FieldOffset(8)]public uint Count;
+  [FieldOffset(8)]public float Rate;
+ }
+ [DllImport("ole32.dll")]static extern int PropVariantClear(ref Statistic value);
+ [UnmanagedFunctionPointer(CallingConvention.StdCall)]delegate int ReadStat(IntPtr self,uint id,out Statistic value);
+ // Query only on the engine's owner thread. Missing counters stay absent, never zero-filled.
+ void ReadStatistics(Dictionary<string,object> data){
+  var iid=new Guid("83015ead-b1e6-40d0-a98a-37145ffe1ad1");
+  IntPtr unknown=Marshal.GetIUnknownForObject(engine),ext=IntPtr.Zero;
+  try{
+   if(Marshal.QueryInterface(unknown,ref iid,out ext)<0)return;
+   var read=Fn<ReadStat>(ext,46); // IMFMediaEngineEx.GetStatistics after SetSourceFromByteStream
+   foreach(uint id in new uint[]{0,1,4}){
+    Statistic value;
+    if(read(ext,id,out value)<0)continue;
+    try{
+     if(id==4&&value.Type==4&&value.Rate>=0&&!float.IsInfinity(value.Rate))data["fps"]=value.Rate;
+     else if(id<2&&value.Type==19)data[id==0?"rendered":"dropped"]=value.Count;
+    }finally{PropVariantClear(ref value);}
+   }
+  }finally{if(ext!=IntPtr.Zero)Marshal.Release(ext);Marshal.Release(unknown);}
  }
 
  void Run(){

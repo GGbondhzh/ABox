@@ -408,6 +408,61 @@ public static class Theme {
    <DataTrigger Binding='{Binding Badge}' Value='IMG'><Setter TargetName='badge' Property='Background' Value='{DynamicResource ImageBack}'/><Setter TargetName='badgeText' Property='Foreground' Value='{DynamicResource ImageFore}'/></DataTrigger>
   </DataTemplate.Triggers>
  </DataTemplate>
+ <Style x:Key='DiagnosticChoice' TargetType='ComboBox'>
+  <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+  <Setter Property='MinHeight' Value='34'/>
+  <Setter Property='ItemContainerStyle'>
+   <Setter.Value>
+    <Style TargetType='ComboBoxItem'>
+     <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+     <Setter Property='Template'>
+      <Setter.Value>
+       <ControlTemplate TargetType='ComboBoxItem'>
+        <Border x:Name='entry' Background='Transparent' CornerRadius='5' Padding='10,7'>
+         <ContentPresenter/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property='IsSelected' Value='True'><Setter TargetName='entry' Property='Background' Value='{DynamicResource Selected}'/></Trigger>
+         <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='entry' Property='Background' Value='{DynamicResource Hover}'/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Setter.Value>
+  </Setter>
+  <Setter Property='Template'>
+   <Setter.Value>
+    <ControlTemplate TargetType='ComboBox'>
+     <Grid>
+      <ToggleButton Cursor='Hand' Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}'>
+       <ToggleButton.Template>
+        <ControlTemplate TargetType='ToggleButton'>
+         <Border x:Name='face' Background='{DynamicResource FieldBack}' BorderBrush='{DynamicResource Line}' BorderThickness='1' CornerRadius='8'>
+          <TextBlock HorizontalAlignment='Right' Margin='12,0' FontFamily='{StaticResource IconFont}' FontSize='12' VerticalAlignment='Center' Foreground='{DynamicResource Muted}' Text='&#xE70D;'/>
+         </Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='face' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </ToggleButton.Template>
+      </ToggleButton>
+      <ContentPresenter Content='{TemplateBinding SelectionBoxItem}' IsHitTestVisible='False' VerticalAlignment='Center' Margin='11,5,36,5' ClipToBounds='True'/>
+      <Popup x:Name='PART_Popup' Placement='Bottom' IsOpen='{TemplateBinding IsDropDownOpen}' AllowsTransparency='True' Focusable='False'>
+       <Border MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}' MaxHeight='300' Background='{DynamicResource MenuBack}' BorderBrush='{DynamicResource MenuLine}' BorderThickness='1' CornerRadius='9' Padding='4'>
+        <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
+         <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/>
+        </ScrollViewer>
+       </Border>
+      </Popup>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.5'/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
  <Style x:Key='SearchBox' TargetType='TextBox'>
   <Setter Property='Foreground' Value='{DynamicResource Text}'/>
   <Setter Property='CaretBrush' Value='{DynamicResource Text}'/>

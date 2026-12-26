@@ -9,6 +9,7 @@ $files = @(
     'src\Platform\Hardware\SensorPacket.cs'
     'src\Platform\Hardware\SensorLink.cs'
     'src\Platform\Hardware\NvidiaSensors.cs'
+    'src\Platform\Hardware\GraphicsInventory.cs'
     'src\Platform\Hardware\SystemSensors.cs'
     'src\Features\Hardware\HardwareSampler.cs'
 )

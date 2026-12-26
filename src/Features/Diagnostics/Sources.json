@@ -1,0 +1,1586 @@
+{
+  "date": "2026-12-27",
+  "bundle": "图吧工具箱 2026.08",
+  "features": [
+    {
+      "id": "F01",
+      "title": "整机配置单与多显卡识别",
+      "group": "本机",
+      "samples": [
+        "SBD8C639531",
+        "SF363908A37",
+        "S6CB0EF2968",
+        "S007377D2C9",
+        "S9629AC84AD"
+      ],
+      "grade": "接口线索",
+      "evidence": "CPU-Z 的文件资源为 2, 2, 0, 2，cpuz.ini 第 2 行写 2.2.0.2，另列 DMI、SMBus、SPD、Sensor 开关。文件偏移 0x36E110 有 HTML 报告标题，0x3A8440、0x3A84B0、0x3A8518 出现 Win32_PhysicalMemory、BIOS、BaseBoard 类名。GPU-Z 2.70.0.0 的延迟导入表解析不完整，无法据此确认传感器读取算法。图吧 data 目录的说明证实硬件名称有单独的数据表。",
+      "refs": {
+        "CPU-Z 产品资料": "https://www.cpuid.com/softwares/cpu-z.html?lang=en",
+        "DXGI 适配器标识": "https://learn.microsoft.com/en-us/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1",
+        "进程显存口径": "https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo"
+      },
+      "check": "两张同名显卡应有两行。禁用主板服务后仍能导出基础参数，缺读数的位置显示未知。"
+    },
+    {
+      "id": "F02",
+      "title": "内存插槽、容量与速率",
+      "group": "本机",
+      "samples": [
+        "SB552AFF6D3",
+        "SBBA7D97784",
+        "S45ACFC119B"
+      ],
+      "grade": "源码对照",
+      "evidence": "ZenTimings 1.39.487+0a6d074 与 ZenStates-Core 1.90.550+999cdb6 的哈希分别与同包 CHECKSUMS.txt 第 3、19 行一致。REA 读到 EXE 0x06000138 ReadMemoryModulesInfo 调用 GetMemoryConfig 和 get_Modules。DLL 0x06000647 ReadModulesInfo 在 IL+05 访问 SMBios.get_MemoryDevices。另一条路径从 EXE 0x0600013c 经 DLL 0x06000643、0x06000642 到 0x060005a2 读取时序。下列提交与方法吻合，界面仓库的生成文件仍标 1.39.486，不能宣称逐字节同构。",
+      "refs": {
+        "界面提交 0a6d074": "https://github.com/irusanov/ZenTimings/blob/0a6d07403f6ab562ef9b503e2ed50816acdddb29/WPF/MainWindow.xaml.cs#L346-L353",
+        "时序入口": "https://github.com/irusanov/ZenTimings/blob/0a6d07403f6ab562ef9b503e2ed50816acdddb29/WPF/MainWindow.xaml.cs#L568-L573",
+        "核心提交 999cdb6": "https://github.com/irusanov/ZenStates-Core/blob/999cdb6dec5ccb6dcde37a02ad1d6d878cb55cbf/DRAM/MemoryConfig.cs#L266-L290",
+        "Windows 内存字段": "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory"
+      },
+      "check": "同料号两条各 16 GiB 应合计 32 GiB。缺失配置速度时不得用标称速度代替，更不能把它标作实时 MCLK 或 SPD 实测。"
+    },
+    {
+      "id": "F03",
+      "title": "游戏监控报告与曲线对比",
+      "group": "本机",
+      "samples": [
+        "SB022C6D2E8",
+        "S6B67372D41",
+        "S47C18254CE",
+        "S6A60E6A1F8"
+      ],
+      "grade": "独立设计",
+      "evidence": "HWiNFO64 8.50-6020 的普通导入只见 28 项。厂商历史可核对记录功能，内部平均算法无法由这份导入表判断。以下统计规则由 ABox 自行定义。HardwareSampler.cs 当前仅保留 31 个点，下次采样结束时，若距上次完成已达 8 秒，就先清空旧队列；MainWindow.Hardware.cs 在页面隐藏时会撤销订阅并停掉页面计时器。",
+      "refs": {
+        "HWiNFO 版本历史": "https://www.hwinfo.com/version-history/"
+      },
+      "check": "周期 2 秒，样本 (1,−4) (3,4) (7,8) (12,120) (13,空) (14,0) (16,8)。16 秒内有效 8 秒，均值 4，峰值 120，覆盖率 50%。"
+    },
+    {
+      "id": "F04",
+      "title": "NVMe 健康与盘符对应",
+      "group": "存储",
+      "samples": [
+        "S66508998C0",
+        "SF1BB771F07"
+      ],
+      "grade": "源码对照",
+      "evidence": "64 位 9.7.2.0 与 32 位 9.2.3.0 是两个基线。64 位 DeviceIoControl 的 IAT RVA 为 0xE8600。调用点 RVA 0x6ACCB、0x6AD11 之前可见 0x2D1400，失败路径调整查询子值并重试，随后复制 512 字节。与下方 AtaSmart.cpp 的 NVMe 日志页读取对应。32 位样本没有据此认定为同一实现。",
+      "refs": {
+        "CrystalDiskInfo 9.7.2 · 86813a9": "https://github.com/hiyohiyo/CrystalDiskInfo/blob/86813a9c111af5563cce50a4f2ef06959ea622c7/AtaSmart.cpp#L8865-L8898",
+        "NVMe 健康字段": "https://learn.microsoft.com/en-us/windows/win32/api/nvme/ns-nvme-nvme_health_info_log",
+        "卷与盘对应": "https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-ioctl_volume_get_volume_disk_extents"
+      },
+      "check": "511 或 513 字节拒收。写入单位为 1 显示约 512,000 B，0 视作未报告。寿命 101 仍为 101%。温度 0 或 65535 留空是本示例的显示策略。"
+    },
+    {
+      "id": "F05",
+      "title": "磁盘占用与壁纸库分析",
+      "group": "存储",
+      "samples": [
+        "S7220813174",
+        "S192176A0FF"
+      ],
+      "grade": "调用证据",
+      "evidence": "WizTree 4.31.0.0 文件偏移 0x456C94 出现 $MFT；RVA 0x44898F、0x457355 分别经跳板调用 NTFS 卷信息与文件区段查询。厂商说明确认其 NTFS 路径直接利用 MFT。SpaceSniffer 2.2.0.27 的 RVA 0x55E7E、0x5DB1、0x5BF79 可对应目录枚举、压缩占用查询与目录变化通知。以下实现从普通目录枚举起步。",
+      "refs": {
+        "WizTree 扫描与硬链接": "https://diskanalyzer.com/",
+        "SpaceSniffer 功能": "https://www.uderzo.it/main_products/space_sniffer/"
+      },
+      "check": "同一文件两个硬链接只计一次物理占用。稀疏文件的逻辑长度与实际占用分列，目录循环不挂起。只提供定位和查看。"
+    },
+    {
+      "id": "F06",
+      "title": "文件搜索与增量索引",
+      "group": "存储",
+      "samples": [
+        "SF191F75699"
+      ],
+      "grade": "调用证据",
+      "evidence": "Everything 1.4.1.1032 的 DeviceIoControl 调用点 RVA 0xD84FB、0xB337A 分别准备控制码 0x900F4 和 0x900BB，对应查询与读取 USN 日志。文件偏移 0x1B78D0 起可见日志记录异常文本。数据结构、排名和完整索引算法未由这些调用确定。",
+      "refs": {
+        "Everything 索引": "https://www.voidtools.com/support/everything/indexes/",
+        "Everything SDK": "https://www.voidtools.com/support/everything/sdk/",
+        "USN 查询": "https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_query_usn_journal",
+        "USN 读取": "https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal"
+      },
+      "check": "扫描期间重命名、删除或创建文件后不重复显示。日志换代、网络盘离线或未安装 Everything 不影响本地素材库。"
+    },
+    {
+      "id": "F07",
+      "title": "磁盘测速结果与测试条件",
+      "group": "存储",
+      "samples": [
+        "SE5C724CA7A",
+        "SFF292A1420",
+        "S7281BF6DA6",
+        "S50791B41BC",
+        "SF8AD287626"
+      ],
+      "grade": "源码对照",
+      "evidence": "DiskMark64 9.0.1.0 的 RVA 0x325E、0x3287、0x32CC、0x3321 可见 CreateFileMappingW、MapViewOfFile、CreateProcessW、GetExitCodeProcess。两个 DiskSpd 子程序内都有 CrystalDiskMark%08X 共享名。常规版文件版本 2.2.0，Legacy 文件版本缺失，内嵌 XML 标识 2.0.15。上游 DiskBench.cpp 预写文件，第 0 轮预热，随后分别取最高吞吐与最低延迟。",
+      "refs": {
+        "执行与计分 · bf00fa6": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskBench.cpp#L898-L926",
+        "临时文件": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskBench.cpp#L626-L729",
+        "下拉框索引": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskMarkDlg.cpp#L544-L582",
+        "DiskSpd 参数": "https://github.com/microsoft/diskspd/wiki/Command-line-and-parameters",
+        "DiskSpd XML 输出": "https://github.com/microsoft/diskspd/blob/master/XmlResultParser/XmlResultParser.cpp"
+      },
+      "check": "同一轮的低延迟和最高吞吐不能拼成一次实测。TestCount=0 与 TestSize=0 是 UI 索引，不代表零次或零写入。"
+    },
+    {
+      "id": "F08",
+      "title": "视频硬解能力与壁纸实测",
+      "group": "显示与外设",
+      "samples": [
+        "SEEA024BFA7",
+        "SA782FEA999"
+      ],
+      "grade": "独立设计",
+      "evidence": "DXVA Checker 4.8.0.0 中，REA 枚举 6,848 个 MethodDef 和 11 个 P/Invoke。0x060000a6 到 a8 包含 LoadLibraryEx、LoadLibrary、GetProcAddress 的调用。名称可读性有限，未还原其内部解码链。应用厂商也说明设备声明支持不能保证每个分辨率都能正常解码。以下采用 Windows 公开接口。",
+      "refs": {
+        "DXVA Checker 作者说明": "https://bluesky-soft.com/en/DXVAChecker.html",
+        "格式检查": "https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11videodevice-checkvideodecoderformat",
+        "配置数": "https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11videodevice-getvideodecoderconfigcount",
+        "播放器统计": "https://learn.microsoft.com/en-us/windows/win32/api/mfmediaengine/ne-mfmediaengine-mf_media_engine_statistic"
+      },
+      "check": "模拟原生首帧失败并切换后端，报告须保留首个错误。即使存在支持的 profile，也不得自动填入“正在硬解”。"
+    },
+    {
+      "id": "F09",
+      "title": "显示器识别与色度解析",
+      "group": "显示与外设",
+      "samples": [
+        "S10DB69981E"
+      ],
+      "grade": "调用证据",
+      "evidence": "monitorinfo 2.2.1.0 的 0x06000076–78 经 SetupDi 和注册表取 EDID。GetMonitorColorInfo 0x06000064 的 IL_0006、001F、0038、0051 四段都取第 25 字节并与 3 相与，未先移位，再分别拼接高位并除以 1023。该路径按三角形面积比例推算色域，不能等同标准覆盖率。独立实现按 EDID 位序分别取低两位。",
+      "refs": {
+        "EDID 参考实现 0.2.0": "https://chromium.googlesource.com/external/gitlab.freedesktop.org/emersion/libdisplay-info/%2B/refs/tags/upstream/0.2.0/edid.c",
+        "显示器色度字段": "https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorcolorcharacteristics"
+      },
+      "check": "构造字节 25=0x1B、26=0xE4，高位均为 100。放大 1024 倍的结果应依次为 400、401、402、403、403、402、401、400。损坏校验和时返回空。"
+    },
+    {
+      "id": "F10",
+      "title": "多屏验屏与左右声道测试",
+      "group": "显示与外设",
+      "samples": [
+        "SAD7B21582F",
+        "S200BBDE112",
+        "S074DB0CFAF",
+        "S007377D2C9"
+      ],
+      "grade": "入口证据",
+      "evidence": "三个批处理各只有一条网页启动命令，分别指向 screen.bmcx.com、testufo.com 与 pcbox.tech。记录的是入口脚本的哈希，网页随时可能变化。不能把网页算法归到图吧主程序，也不能排除主程序另有内置验屏。",
+      "refs": {
+        "Windows 音频客户端": "https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nn-audioclient-iaudioclient"
+      },
+      "check": "两屏不同 DPI 时，网格不跨屏且整像素对齐。切换音频设备时立即停音，静音状态保持原样。"
+    },
+    {
+      "id": "F11",
+      "title": "鼠标事件速率与异常连击",
+      "group": "显示与外设",
+      "samples": [
+        "SA54BD9F3C7",
+        "S7E29537DD4",
+        "S0F82D7A6CA"
+      ],
+      "grade": "源码对照",
+      "evidence": "MouseTester 1.5.0.0 的 0x06000059 注册 Raw Input，WndProc 0x06000015 进入 0x0600005b，筛选 WM_INPUT 0xFF、两次 GetRawInputData 并取设备和位移，以 ElapsedTicks × 1000 / Frequency 换算毫秒。0x06000044 用 1000 / 相邻毫秒差绘图。dobragab 分支的下列提交与版本和代码高度吻合，无法确认完全同一构建。另一个文件名标 V2.0 的点击器，PE 仅 1.0.0.0，0x06000003 对三键分开计数到 999。",
+      "refs": {
+        "采集 · a2458da": "https://github.com/dobragab/MouseTester/blob/a2458dafce8d3eb3240b8731d20540f197c5a2b0/MouseTester/MouseTester/RawMouse.cs#L165-L187",
+        "频率计算": "https://github.com/dobragab/MouseTester/blob/a2458dafce8d3eb3240b8731d20540f197c5a2b0/MouseTester/MouseTester/MousePlot.cs#L432-L444",
+        "程序集版本": "https://github.com/dobragab/MouseTester/blob/a2458dafce8d3eb3240b8731d20540f197c5a2b0/MouseTester/MouseTester/Properties/AssemblyInfo.cs#L35-L36",
+        "Raw Input 说明": "https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input"
+      },
+      "check": "20、20、22 三个 tick 在 1000 Hz 时钟下，窗口值为 1000 次/秒，同刻瞬时值留空。双鼠标交替输入不应串设备。"
+    },
+    {
+      "id": "F12",
+      "title": "键盘按键与组合键",
+      "group": "显示与外设",
+      "samples": [
+        "S18683F3008",
+        "S074DB0CFAF"
+      ],
+      "grade": "调用证据",
+      "evidence": "Keyboard Test Utility 1.0.1 的文件偏移 0x67A84 和 0x67D1A 可见 GetKeyboardState 调用，还导入 GetKeyState 和 GetAsyncKeyState。无法由此断定其全部去重方法。图吧的外设中心是单独的网页入口。",
+      "refs": {
+        "Windows Raw Input": "https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input"
+      },
+      "check": "长按只算一次首次按下，左右 Ctrl 可区分。切走窗口后不继续捕获，切回时无卡键。"
+    },
+    {
+      "id": "F13",
+      "title": "电池健康与损耗",
+      "group": "本机",
+      "samples": [
+        "S8DFFB52B68"
+      ],
+      "grade": "调用证据",
+      "evidence": "BatteryInfoView 1.25 的 DeviceIoControl IAT RVA 为 0xD0A4。文件偏移 0xFAE 载入该函数，0xFCE、0xFFA、0x1131 附近出现查询 tag、信息与状态的控制码 0x294040、0x294044、0x29404C。",
+      "refs": {
+        "NirSoft 产品说明": "https://www.nirsoft.net/utils/battery_information_view.html",
+        "电池枚举": "https://learn.microsoft.com/en-us/windows/win32/power/enumerating-battery-devices",
+        "容量定义": "https://learn.microsoft.com/en-us/windows/win32/power/battery-information-str"
+      },
+      "check": "满充 40,000、设计 50,000 得 80%。更换后若报告 101% 保留原值并提示，未知字段不填 0%。"
+    },
+    {
+      "id": "F14",
+      "title": "工具目录与版本追溯",
+      "group": "系统与测试",
+      "samples": [
+        "S007377D2C9",
+        "SFE7F7444EB",
+        "S9629AC84AD",
+        "S1CB25C37C0"
+      ],
+      "grade": "入口证据",
+      "evidence": "图吧 2026.08 的主程序 PE 版本为 4.3.3.2。List 和 data 的说明文件分别注明工具目录与硬件标识数据库；List 下有 11 组同名 .edb 与 .EDT。主程序只解析到 16 个普通导入项，包括动态加载函数。未还原其数据库编码或内置检测流程。专业版可拖放的资料来自历史更新说明，不能直接认定本机安装了专业版。",
+      "refs": {
+        "图吧官网": "https://www.tbtool.cn/",
+        "历史更新整理": "https://tb.saop.cc/update/"
+      },
+      "check": "替换成同名文件后能看见新旧哈希，旧的 RVA 和元数据 token 不自动套给新版。无版本资源时依靠哈希定位。"
+    },
+    {
+      "id": "F15",
+      "title": "进程资源与壁纸开销",
+      "group": "系统与测试",
+      "samples": [
+        "S8158DC0569",
+        "S106BF12335"
+      ],
+      "grade": "接口线索",
+      "evidence": "Process Explorer 17.06 的 x64 样本可见 NtQuerySystemInformation 与 CreateToolhelp32Snapshot 导入跳板 RVA 0xDFA19、0xDFA6D，文件偏移 0x1611A0 有前者名称。导入跳板只说明接口存在，未还原其进程树刷新或 CPU 归一化逻辑。",
+      "refs": {
+        "Process Explorer 官方页": "https://learn.microsoft.com/en-us/sysinternals/downloads/process-explorer",
+        "进程时间": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes"
+      },
+      "check": "两个实例共享一个进程只累加一次。相同 PID 重新出现时重新建立基线。"
+    },
+    {
+      "id": "F16",
+      "title": "应用清单与显卡驱动快照",
+      "group": "系统与测试",
+      "samples": [
+        "S1CDE4D0AA4",
+        "SCAAD54D874",
+        "S8F1885B760"
+      ],
+      "grade": "调用证据",
+      "evidence": "Geek Uninstaller 1.5.3.170 的 RVA 0x952E8、0x418E1 分别引用 RegEnumKeyExW、RegQueryValueExW，偏移 0x208374 出现按卸载信息寻找安装位置的符号。DDU 18.1.5.5 解析出 2,093 个方法，0x06000169 GetDevices 在 IL+44、CC、170 分别调用 SetupDiGetClassDevs、SetupDiEnumDeviceInfo、GetDeviceID，0x06000176 取硬件 ID。此处只核对设备清单。",
+      "refs": {
+        "卸载项字段": "https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key",
+        "Geek 官方页": "https://geekuninstaller.com/",
+        "DDU 官方页": "https://www.wagnardsoft.com/display-driver-uninstaller-DDU-"
+      },
+      "check": "同名不同架构保留两条。应用缺少版本字段不丢记录；没有驱动快照基线时不声称升级或回滚。"
+    },
+    {
+      "id": "F17",
+      "title": "内存与 CPU 稳定性记录",
+      "group": "系统与测试",
+      "samples": [
+        "S240F653535",
+        "S25E072FE5A",
+        "S37729067A1",
+        "S8523DDC01A",
+        "SE28A68AC36"
+      ],
+      "grade": "入口证据",
+      "evidence": "TM5.exe 和 TM5.dll 同为 0.13.1。EXE 的 GetPrivateProfileStringA、GlobalMemoryStatusEx 的 IAT RVA 为 0x60B8、0x6090，文件偏移 0x5D87 有 Test Sequence。Default @ serj.cfg 写 Cycles=3，窗口 1024 和预留 256；DDR5 Ryzen3D 配置写 Cycles=0，具体语义待核。Prime95 文件版本 30, 19, 1, 0 与产品版本 30, 19, 0, 0 不同，文件偏移 0x1A17358 和 0x1A17368 有 TortureMem、TortureTime。",
+      "refs": {
+        "TestMem5 0.13.1": "https://github.com/CoolCmd/TestMem5/releases/tag/v0.13.1",
+        "Prime95 官方页": "https://www.mersenne.org/download/",
+        "TestMem5 英文日志样例（格式参考）": "https://github.com/integralfx/MemTestHelper/issues/91"
+      },
+      "check": "同版程序换配置后历史记录分开比较。未找到错误字段时显示未知，不能凭退出、温度正常或短时无报错给出稳定认证。"
+    },
+    {
+      "id": "F18",
+      "title": "GPU 跑分与散热记录",
+      "group": "系统与测试",
+      "samples": [
+        "SC145A3DA7F",
+        "SD587E00608",
+        "SB7CDE19123",
+        "S89BAD99773",
+        "S78E0619189",
+        "SC0CF03E8C4"
+      ],
+      "grade": "调用证据",
+      "evidence": "FurMark 2 的 GUI 和 settings.lua 显示 2.10.2.0，命令行 furmark.exe 为 0.0.0.0。同目录 gpumagick_sdk_x64.dll 提供 add_demo 和 run_demo，IAT RVA 为 0x28278 与 0x28298，调用点可见 RVA 0xACAB 与 0xC59B。start_benchmark.bat 第 11 行为 GL、1920×1080、10 秒。另有一份 1.39.3.0 的经典版，绝不能凭同名合并。",
+      "refs": {
+        "FurMark 产品资料": "https://www.geeks3d.com/furmark/"
+      },
+      "check": "更换分辨率后不直接给出同比百分比。缺失帧率或温度时保持空值。只读取了同包 CSV 列名，不在报告收录本机成绩。"
+    },
+    {
+      "id": "F19",
+      "title": "启动盘与外部工具的版本识别",
+      "group": "系统与测试",
+      "samples": [
+        "S84C8A437F8",
+        "SAA194A077F",
+        "SC459F07605",
+        "S01C3040FF6",
+        "S95F21D49B9"
+      ],
+      "grade": "入口证据",
+      "evidence": "Rufus 文件版本 4.15.2396，REA 的导入解析为部分完成。Ventoy2Disk.exe 文件版本为 1.1.0.3，但同包 ventoy/version 明确写 1.1.16。两处分别记录，避免把启动程序的资源版本误认成部署镜像版本。镜像仅留指纹，未解析内部版本。",
+      "refs": {
+        "Rufus 4.15": "https://github.com/pbatard/rufus/releases/tag/v4.15",
+        "Ventoy 1.1.16": "https://github.com/ventoy/Ventoy/releases/tag/v1.1.16"
+      },
+      "check": "只替换镜像时，即使 EXE 没变也要提示档案变化。缺少 version 文件时不从 PE 数字猜发布号。"
+    }
+  ],
+  "samples": [
+    {
+      "id": "S007377D2C9",
+      "rel": "图吧工具箱2026.exe",
+      "name": "图吧工具箱",
+      "file": "4.3.3.2",
+      "product": "4.3.3.2",
+      "arch": "x86",
+      "len": 514560,
+      "sha256": "007377d2c9d6a4b176d3029d68f8b89d1109994db6d2686f32605b2303e72ae9"
+    },
+    {
+      "id": "S8DFFB52B68",
+      "rel": "tools\\其他工具\\BatteryInfoView\\BatteryInfoView.exe",
+      "name": "BatteryInfoView",
+      "file": "1.25",
+      "product": "1.25",
+      "arch": "x86",
+      "len": 79872,
+      "sha256": "8dffb52b6826067ed8b56f549cbe53f4f5908e21582a54a9172ecfbad90afe37"
+    },
+    {
+      "id": "S09F3023554",
+      "rel": "tools\\其他工具\\bluescreenview\\BlueScreenViewx64.exe",
+      "name": "BlueScreenView",
+      "file": "1.55",
+      "product": "1.55",
+      "arch": "amd64",
+      "len": 146528,
+      "sha256": "09f3023554be864f31d80f2e7e7c7e824d79a69ddf84f1f02a433e85e866282c"
+    },
+    {
+      "id": "SF5F52EC9C3",
+      "rel": "tools\\其他工具\\bluescreenview\\BlueScreenViewx86.exe",
+      "name": "BlueScreenView",
+      "file": "1.55",
+      "product": "1.55",
+      "arch": "x86",
+      "len": 61024,
+      "sha256": "f5f52ec9c38e7123507fe362ba0a0cd0e3ac17b820813ec3bf435fa3a8135ed0"
+    },
+    {
+      "id": "S0B12FE576D",
+      "rel": "tools\\其他工具\\DesktopOK\\DesktopOK.exe",
+      "name": "DesktopOK",
+      "file": "9, 9, 5, 0",
+      "product": "9, 9, 5, 0",
+      "arch": "x86",
+      "len": 753904,
+      "sha256": "0b12fe576df1f6cfb47f722e95f8123de9fc5f9ff58390ddae31f4e3178f1fa5"
+    },
+    {
+      "id": "S83F322C14B",
+      "rel": "tools\\其他工具\\DirectX_Repair\\DirectX Repair.exe",
+      "name": "DirectX Repair",
+      "file": "4.4.0.36953",
+      "product": "4.4.0.36953",
+      "arch": "x86",
+      "len": 1013760,
+      "sha256": "83f322c14b23b30e2d7afe8f0330bd3980b20068e7f453f5f13d23d74de7ed54"
+    },
+    {
+      "id": "S7B1FD9251B",
+      "rel": "tools\\其他工具\\Dism++\\Dism++ARM64.exe",
+      "name": "Dism++",
+      "file": "10.1.1002.1",
+      "product": "10.1.1002.1",
+      "arch": "arm64",
+      "len": 1157120,
+      "sha256": "7b1fd9251b519cf1568851a5137bfcf015353021cb32a4f4cd1101e983cee1c5"
+    },
+    {
+      "id": "S16BBDB3391",
+      "rel": "tools\\其他工具\\Dism++\\Dism++x64.exe",
+      "name": "Dism++",
+      "file": "10.1.1002.1",
+      "product": "10.1.1002.1",
+      "arch": "amd64",
+      "len": 1071616,
+      "sha256": "16bbdb339173d25b4332b377da96e80809aabfe6739cf35d5e70484f08cfdc42"
+    },
+    {
+      "id": "S251BEC28FD",
+      "rel": "tools\\其他工具\\Dism++\\Dism++x86.exe",
+      "name": "Dism++",
+      "file": "10.1.1002.1",
+      "product": "10.1.1002.1",
+      "arch": "x86",
+      "len": 749568,
+      "sha256": "251bec28fdf5328b6ff97c729e1dd4d7f50092ac2a6ea000d975e4f8436e992b"
+    },
+    {
+      "id": "SF191F75699",
+      "rel": "tools\\其他工具\\Everything\\everything.exe",
+      "name": "Everything",
+      "file": "1.4.1.1032",
+      "product": "1.4.1.1032",
+      "arch": "amd64",
+      "len": 2272424,
+      "sha256": "f191f756996a14a11e5445fa7103d302efd510cf2fbf920e6c0c8ed51d512e36"
+    },
+    {
+      "id": "S1CDE4D0AA4",
+      "rel": "tools\\其他工具\\Geek Uninstaller\\Geek Uninstaller.exe",
+      "name": "Geek-Uninstaller",
+      "file": "1.5.3.170",
+      "product": "1.5.3.170",
+      "arch": "x86",
+      "len": 7534984,
+      "sha256": "1cde4d0aa4141500ca8603e0ff61164bcc92641fb41bf62be044f561082d0405"
+    },
+    {
+      "id": "SF22C4545C1",
+      "rel": "tools\\其他工具\\gifcam\\GifCam.exe",
+      "name": "GifCam",
+      "file": "6.5.0.0",
+      "product": "6.5.0.0",
+      "arch": "x86",
+      "len": 1662464,
+      "sha256": "f22c4545c1ce8f3f741b45f1f559bb7c7e4baec7289727842a93be104538fa4a"
+    },
+    {
+      "id": "S106BF12335",
+      "rel": "tools\\其他工具\\procexp\\procexp.exe",
+      "name": "Process Explorer",
+      "file": "17.06",
+      "product": "17.06",
+      "arch": "x86",
+      "len": 4531120,
+      "sha256": "106bf123359d03963b1df1011fb8560aaf1c5e811de775dce1d8a53758a69102"
+    },
+    {
+      "id": "S8158DC0569",
+      "rel": "tools\\其他工具\\procexp\\procexp64.exe",
+      "name": "Process Explorer",
+      "file": "17.06",
+      "product": "17.06",
+      "arch": "amd64",
+      "len": 2381232,
+      "sha256": "8158dc0569972c10056f507cf9e72f4946600ce163c4c659a610480585cd4935"
+    },
+    {
+      "id": "S84C8A437F8",
+      "rel": "tools\\其他工具\\rufus\\rufus.exe",
+      "name": "Rufus",
+      "file": "4.15.2396",
+      "product": "4.15.2396",
+      "arch": "amd64",
+      "len": 1989992,
+      "sha256": "84c8a437f8af89257524478489e5c85f1edf25f761d299e2bcde46ac0afbe106"
+    },
+    {
+      "id": "S2F084B7DD2",
+      "rel": "tools\\其他工具\\ULTRAISO\\ULTRAISO.exe",
+      "name": "UltraISO Premium",
+      "file": "9.6.1.3016",
+      "product": "V9.61",
+      "arch": "x86",
+      "len": 1277688,
+      "sha256": "2f084b7dd26aa161829fa6ff4cd075a77d1d757c8cc473914e20fa06fe5bc0f6"
+    },
+    {
+      "id": "SAA194A077F",
+      "rel": "tools\\其他工具\\ventoy\\Ventoy2Disk.exe",
+      "name": "Ventoy",
+      "file": "1.1.0.3",
+      "product": "1.1.0.3",
+      "arch": "x86",
+      "len": 603648,
+      "sha256": "aa194a077ff8b57db01ce51cf492201f708e66d89535e80df2748eb13f86b951"
+    },
+    {
+      "id": "S192C66ADEE",
+      "rel": "tools\\其他工具\\ventoy\\VentoyPlugson.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 373248,
+      "sha256": "192c66adeede58f871f5200bb7afd0579ce2dc1a42425342a1d0c645769b32d3"
+    },
+    {
+      "id": "SFCFAA10AF5",
+      "rel": "tools\\其他工具\\ventoy\\VentoyVlnk.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 151552,
+      "sha256": "fcfaa10af53eebef4a986b002006a7acf7af9c2465caed7e37edab9626bcfc4d"
+    },
+    {
+      "id": "SBB6FAE8EA7",
+      "rel": "tools\\其他工具\\WinDbg\\windbg.exe",
+      "name": "Debugging Tools for Windows(R)",
+      "file": "6.12.0002.633 (debuggers(dbg).100201-1211)",
+      "product": "6.12.0002.633",
+      "arch": "amd64",
+      "len": 642320,
+      "sha256": "bb6fae8ea7c8f762e301b863b5f408443def2513ab8698b1ccec31ac983a8908"
+    },
+    {
+      "id": "SF8405CCB00",
+      "rel": "tools\\内存工具\\memtest\\memtest.exe",
+      "name": "memTest 应用标准",
+      "file": "1, 0, 0, 1",
+      "product": "3.8",
+      "arch": "x86",
+      "len": 24576,
+      "sha256": "f8405ccb006c7667be35ba1eb66cfa5400db8bc8895cc582eb43e641e38e5d82"
+    },
+    {
+      "id": "SE0E3E405F9",
+      "rel": "tools\\内存工具\\memtest64\\MemTest64.exe",
+      "name": "Memory Testing Software",
+      "file": "1.0.0.0",
+      "product": "1.0.0.0",
+      "arch": "amd64",
+      "len": 3253544,
+      "sha256": "e0e3e405f90a44fedef0ccc0b428c65e753d39df7963c3c23fe3ae77d36971f9"
+    },
+    {
+      "id": "S2BACC4B442",
+      "rel": "tools\\内存工具\\memtestpro\\memtestpro.exe",
+      "name": "",
+      "file": "8, 5, 8, 0",
+      "product": "",
+      "arch": "x86",
+      "len": 22016,
+      "sha256": "2bacc4b44297c01f7ff1799a424a4cc8400cf5d05c94ae1ab8cefdc8a50569c4"
+    },
+    {
+      "id": "SCC01FC3D50",
+      "rel": "tools\\内存工具\\Thaiphoon\\Thaiphoon.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 4057600,
+      "sha256": "cc01fc3d50969ed97607bf5b44df56252650cea906583549bbaaeb7ee6d61fab"
+    },
+    {
+      "id": "S240F653535",
+      "rel": "tools\\内存工具\\tm5\\TM5.exe",
+      "name": "TestMem5",
+      "file": "0.13.1  https://github.com/CoolCmd/TestMem5",
+      "product": "0.13.1  https://github.com/CoolCmd/TestMem5",
+      "arch": "x86",
+      "len": 32256,
+      "sha256": "240f653535d1fbc637ccd619a1834c8ac0409e3103eb9ab760b1ac8df6652a77"
+    },
+    {
+      "id": "SB552AFF6D3",
+      "rel": "tools\\内存工具\\ZenTimings\\ZenTimings.exe",
+      "name": "ZenTimings",
+      "file": "1.39.487",
+      "product": "1.39.487+0a6d074",
+      "arch": "x86",
+      "len": 4207256,
+      "sha256": "b552aff6d3015e038d71b58cfd83addf446cf6fd8af4ce23099fe39db6f69a4e"
+    },
+    {
+      "id": "SF2AFD46904",
+      "rel": "tools\\内存工具\\魔方内存盘\\ramdisk.exe",
+      "name": "魔方内存盘",
+      "file": "1.0.9.0",
+      "product": "1.0.9.0",
+      "arch": "x86",
+      "len": 508824,
+      "sha256": "f2afd4690499d7a011f48b7ae5d9209c18aa92e081f73f36a69b0770881ffd10"
+    },
+    {
+      "id": "SCC0FAE5FDE",
+      "rel": "tools\\处理器工具\\C2CLatency\\C2CLatency.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "amd64",
+      "len": 197632,
+      "sha256": "cc0fae5fde195fa04e87bf8316655cc2e0218dd37af37425a72f5202c913060e"
+    },
+    {
+      "id": "S6A60E6A1F8",
+      "rel": "tools\\处理器工具\\CoreTemp\\Core Temp x64.exe",
+      "name": "Core Temp",
+      "file": "1.20.1.150",
+      "product": "1.20.1.150",
+      "arch": "amd64",
+      "len": 1996816,
+      "sha256": "6a60e6a1f88c7cd09535388a295bea1dc7306c027e9e49344d6c5bd603fae912"
+    },
+    {
+      "id": "S9A8A1E35FD",
+      "rel": "tools\\处理器工具\\CoreTemp\\Core Temp x86.exe",
+      "name": "Core Temp",
+      "file": "1.20.1.150",
+      "product": "1.20.1.150",
+      "arch": "x86",
+      "len": 1656848,
+      "sha256": "9a8a1e35fd7e84b7b0f894ccb461fb72fcfec8b26b46c85f2d6a67b77ac96314"
+    },
+    {
+      "id": "SB931D33246",
+      "rel": "tools\\处理器工具\\CPUZ\\cpuz_x32.exe",
+      "name": "CPU-Z Application",
+      "file": "2, 2, 0, 2",
+      "product": "2, 2, 0, 2",
+      "arch": "x86",
+      "len": 5761768,
+      "sha256": "b931d33246ad1f67ca04686bc4355e08a5a8a07c6d993df78e7192b97b129cd7"
+    },
+    {
+      "id": "SBD8C639531",
+      "rel": "tools\\处理器工具\\CPUZ\\cpuz_x64.exe",
+      "name": "CPU-Z Application",
+      "file": "2, 2, 0, 2",
+      "product": "2, 2, 0, 2",
+      "arch": "amd64",
+      "len": 7262440,
+      "sha256": "bd8c639531c459f604c17931f7312f827bff94f9ff0ee45e20fd600a4a9feafa"
+    },
+    {
+      "id": "SBBF3640852",
+      "rel": "tools\\处理器工具\\LinX\\LinX.exe",
+      "name": "",
+      "file": "0.6.5.0",
+      "product": "0.6.5.0",
+      "arch": "x86",
+      "len": 1755648,
+      "sha256": "bbf3640852aff1ad76d25ea673b53dceda314ec21959773be4e3f3d040cf1768"
+    },
+    {
+      "id": "SE28A68AC36",
+      "rel": "tools\\处理器工具\\Prime95\\prime95.exe",
+      "name": "PRIME95 Application",
+      "file": "30, 19, 1, 0",
+      "product": "30, 19, 0, 0",
+      "arch": "amd64",
+      "len": 29266944,
+      "sha256": "e28a68ac36dda0e29cb86d62032d9ffbe37862e926a5e905cd3b20a02cb48289"
+    },
+    {
+      "id": "SA675719B51",
+      "rel": "tools\\处理器工具\\superpi\\Superpi.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 105352,
+      "sha256": "a675719b51d5295c4984187ecf9e956d3812928db77c7e2a0e5d8fc6ec34a308"
+    },
+    {
+      "id": "SD1F9A5CE9A",
+      "rel": "tools\\处理器工具\\wPrime\\wPrime.exe",
+      "name": "wPrime Benchmark v2.10",
+      "file": "2.00.0010",
+      "product": "2.00.0010",
+      "arch": "x86",
+      "len": 2699264,
+      "sha256": "d1f9a5ce9a54b46dbd4b686cade8d48deb7aff049cba8188429223188c1235a9"
+    },
+    {
+      "id": "SCE1069814E",
+      "rel": "tools\\处理器工具\\XIANGQI\\xiangqi.exe",
+      "name": "Fritz Chess Benchmark",
+      "file": "4, 3, 2, 0",
+      "product": "4, 3, 2, 0",
+      "arch": "x86",
+      "len": 930708,
+      "sha256": "ce1069814ec1d4f6a3ed9742c000a40940e0e5777ea9b745e2b93b298298acf1"
+    },
+    {
+      "id": "SB2B4D88EC8",
+      "rel": "tools\\外设工具\\AresonMouseTest\\鼠标测试软件AresonMouseTestProgram.exe",
+      "name": "Mouse Test 2007 Application",
+      "file": "1, 0, 0, 1",
+      "product": "1, 0, 0, 1",
+      "arch": "x86",
+      "len": 208896,
+      "sha256": "b2b4d88ec897048ec67209eb1391c1f556d44f5b75e5073315539f0c669c6a19"
+    },
+    {
+      "id": "S18683F3008",
+      "rel": "tools\\外设工具\\Keyboard Test Utility\\Keyboard Test Utility.exe",
+      "name": "Keyboard Test Utility",
+      "file": "1.0.1",
+      "product": "1.0.1",
+      "arch": "x86",
+      "len": 1976320,
+      "sha256": "18683f3008de2fc76dd4bc751dde3fbc9ed7aca37525497b5558b94b9b997ebb"
+    },
+    {
+      "id": "S717FEAE04B",
+      "rel": "tools\\外设工具\\KeyTweak\\KeyTweak.exe",
+      "name": "KeyTweak",
+      "file": "2.03",
+      "product": "2.03",
+      "arch": "x86",
+      "len": 221184,
+      "sha256": "717feae04bf55cc1e1877b650ced41a989fec1a927171f86e2d5f3a7f02040bb"
+    },
+    {
+      "id": "S7E29537DD4",
+      "rel": "tools\\外设工具\\MOUSERATE\\MOUSERATE.EXE",
+      "name": "mouse rate checker",
+      "file": "1.1b",
+      "product": "1.1b",
+      "arch": "x86",
+      "len": 19968,
+      "sha256": "7e29537dd4c2ab599c903ea4b0f55499a85d258f69e229f9becffd75e018bdaa"
+    },
+    {
+      "id": "SA54BD9F3C7",
+      "rel": "tools\\外设工具\\MouseTester\\MouseTester.exe",
+      "name": "MouseTester",
+      "file": "1.5.0.0",
+      "product": "1.5.0.0",
+      "arch": "x86",
+      "len": 57344,
+      "sha256": "a54bd9f3c7a97894cd29fd29a5ff9029c309b9de160ae5fc70070d34af8b96f7"
+    },
+    {
+      "id": "S0F82D7A6CA",
+      "rel": "tools\\外设工具\\鼠标单机变双击测试器\\鼠标单击变双击测试器V2.0.exe",
+      "name": "ShuBiaoJiShuQi",
+      "file": "1.0.0.0",
+      "product": "1.0.0.0",
+      "arch": "x86",
+      "len": 583168,
+      "sha256": "0f82d7a6caacca6c59cd5500f4b1fa4c624a90855e35f8a75ebee7455bbd18fc"
+    },
+    {
+      "id": "SCAAD54D874",
+      "rel": "tools\\显卡工具\\DDU\\Display Driver Uninstaller.exe",
+      "name": "Display Driver Uninstaller",
+      "file": "18.1.5.5",
+      "product": "18.1.5.5",
+      "arch": "x86",
+      "len": 1766672,
+      "sha256": "caad54d874529ff3dfa173bc38488371898ef5228cbac881cfe251f5c5a3d533"
+    },
+    {
+      "id": "SEEA024BFA7",
+      "rel": "tools\\显卡工具\\dxvachecker\\DXVAChecker.exe",
+      "name": "DXVA Checker",
+      "file": "4.8.0.0",
+      "product": "4.8.0.0",
+      "arch": "x86",
+      "len": 2306560,
+      "sha256": "eea024bfa777326c10146efcf140c99d2644aed657a3c15e77efd8652d4f2452"
+    },
+    {
+      "id": "S0EC8856E84",
+      "rel": "tools\\显卡工具\\GpuTest_Windows x64\\GpuTest.exe",
+      "name": "GPU Test",
+      "file": "0.7.0.0",
+      "product": "0.7.0.0",
+      "arch": "amd64",
+      "len": 370176,
+      "sha256": "0ec8856e8429bcc679e2ac1cbbe7ae08508fdd8f52536ad18f5fb2d1d4d6bae3"
+    },
+    {
+      "id": "SA8A809D8D5",
+      "rel": "tools\\显卡工具\\GpuTest_Windows x64\\GpuTest_GUI.exe",
+      "name": "Geeks3D GpuTest GUI Application",
+      "file": "0.7.0.0",
+      "product": "0.7.0.0",
+      "arch": "x86",
+      "len": 248320,
+      "sha256": "a8a809d8d527ccbc4fbb4411d6eb3b4296d1e3725119d2ea3777d790cd5d30a2"
+    },
+    {
+      "id": "S6CB0EF2968",
+      "rel": "tools\\显卡工具\\GPUZ\\GPU-Z.exe",
+      "name": "GPU-Z - Video card Information Utility",
+      "file": "2.70.0.0",
+      "product": "2.70.0.0",
+      "arch": "x86",
+      "len": 11642144,
+      "sha256": "6cb0ef29682452de81a9576808881685161411a1fad00938ba04131159979c29"
+    },
+    {
+      "id": "S66C1BDDA9B",
+      "rel": "tools\\显卡工具\\nvidiaInspector\\nvidiaInspector.exe",
+      "name": "NVIDIA Inspector",
+      "file": "1.9.8.1",
+      "product": "1.9.8.1",
+      "arch": "x86",
+      "len": 465408,
+      "sha256": "66c1bdda9b42bedaf484875051f4230721c418dc8c7034c620c4da7cbf4894b9"
+    },
+    {
+      "id": "S1EBD8129B3",
+      "rel": "tools\\显卡工具\\nvidiaProfileInspector\\nvidiaProfileInspector.exe",
+      "name": "nvidiaProfileInspector",
+      "file": "3.0.2.1",
+      "product": "3.0.2.1",
+      "arch": "x86",
+      "len": 1043456,
+      "sha256": "1ebd8129b3c564bf226291fb3344819fd59668066f0c5e03334a69a04a62859e"
+    },
+    {
+      "id": "S10DB69981E",
+      "rel": "tools\\显示器工具\\色域检测\\monitorinfo.exe",
+      "name": "monitorinfo",
+      "file": "2.2.1.0",
+      "product": "2.2.1.0",
+      "arch": "x86",
+      "len": 1013248,
+      "sha256": "10db69981e67a1c960835ebe89bb42153a6091537a721a859b3c6300baf0c9d9"
+    },
+    {
+      "id": "S589C0DC807",
+      "rel": "tools\\烤鸡工具\\FurMark\\cpuburner.exe",
+      "name": "CPU Burner App",
+      "file": "0.0.0.0",
+      "product": "0.0.0.0",
+      "arch": "x86",
+      "len": 90112,
+      "sha256": "589c0dc8076ae39e3c40fa091c8b91f748e34f7099c94ba5ebb4e0eeefeb9019"
+    },
+    {
+      "id": "SC0CF03E8C4",
+      "rel": "tools\\烤鸡工具\\FurMark\\FurMark.exe",
+      "name": "FurMark",
+      "file": "1.39.3.0",
+      "product": "1.39.3.0",
+      "arch": "x86",
+      "len": 3158528,
+      "sha256": "c0cf03e8c4bd05bedfa290b20ae5f8a2fcaa9ac044b22710d1a62a92bd3c774d"
+    },
+    {
+      "id": "SC1C50AAABC",
+      "rel": "tools\\烤鸡工具\\FurMark\\gpushark.exe",
+      "name": "GPUShark Application",
+      "file": "0.33.3.0",
+      "product": "0.33.3.0",
+      "arch": "x86",
+      "len": 3019776,
+      "sha256": "c1c50aaabc2882f1af6e8eb2dacd85f851317497213e02ea1131f80cd668a7cf"
+    },
+    {
+      "id": "SD587E00608",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\furmark.exe",
+      "name": "FurMark CLI",
+      "file": "0.0.0.0",
+      "product": "0.0.0.0",
+      "arch": "amd64",
+      "len": 253952,
+      "sha256": "d587e006089b5c7b44c3e3894bff116cfc186eaeed110dbed4cbfb8a359aeb62"
+    },
+    {
+      "id": "SC145A3DA7F",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\FurMark_GUI.exe",
+      "name": "FurMark(GUI)",
+      "file": "2.10.2.0",
+      "product": "2.10.2.0",
+      "arch": "amd64",
+      "len": 626176,
+      "sha256": "c145a3da7feb4fa1458efd52c541948ae63117d609030ea361b24b1a5499cae5"
+    },
+    {
+      "id": "S41AA66C7C2",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\_fm2-gui.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "amd64",
+      "len": 257536,
+      "sha256": "41aa66c7c2860798bcf6133880a7ef5f4dec07831b4cf15efa0cbec41082983a"
+    },
+    {
+      "id": "S4E7CACED7D",
+      "rel": "tools\\硬盘工具\\ASSSDBenchmark\\ASSSDBenchmark.exe",
+      "name": "AS SSD Benchmark",
+      "file": "2.0.7316.34247",
+      "product": "2.0.7316.34247",
+      "arch": "x86",
+      "len": 450560,
+      "sha256": "4e7caced7dc31493fb6b5f4917da163c6e9e61f0b16906a6e70b2a242fdcea8d"
+    },
+    {
+      "id": "SDB316C967E",
+      "rel": "tools\\硬盘工具\\ATTODISKBENCHMARK\\ATTO 磁盘基准测试.exe",
+      "name": "ATTO 磁盘基准测试",
+      "file": "4, 0, 0, 0",
+      "product": "4.0.0.0",
+      "arch": "x86",
+      "len": 5489360,
+      "sha256": "db316c967e138a53e31cbf2617828b720b121492b8f19ace76581613f440f959"
+    },
+    {
+      "id": "SF1BB771F07",
+      "rel": "tools\\硬盘工具\\CrystalDiskInfo\\DiskInfo32S.exe",
+      "name": "CrystalDiskInfo Shizuku Edition",
+      "file": "9.2.3.0",
+      "product": "9.2.3.0",
+      "arch": "x86",
+      "len": 2661872,
+      "sha256": "f1bb771f0772dbb9084641478ddadbc50220b591c6af42acd63a6e37699d7130"
+    },
+    {
+      "id": "S66508998C0",
+      "rel": "tools\\硬盘工具\\CrystalDiskInfo\\DiskInfo64S.exe",
+      "name": "CrystalDiskInfo Shizuku Edition",
+      "file": "9.7.2.0",
+      "product": "9.7.2.0",
+      "arch": "amd64",
+      "len": 2907056,
+      "sha256": "66508998c0a38da89ae1441b49ba8ec88e26fa7aae28bf5fa9db18d7e8f8cbfe"
+    },
+    {
+      "id": "SE5C724CA7A",
+      "rel": "tools\\硬盘工具\\CrystalDiskMark\\DiskMark64.exe",
+      "name": "CrystalDiskMark",
+      "file": "9.0.1.0",
+      "product": "9.0.1.0",
+      "arch": "amd64",
+      "len": 869624,
+      "sha256": "e5c724ca7a79f8f5bab2eb00d5c89c8201650efb97fd1ab37bf9a98ed3cd5b14"
+    },
+    {
+      "id": "SFF292A1420",
+      "rel": "tools\\硬盘工具\\CrystalDiskMark\\DiskMark64S.exe",
+      "name": "CrystalDiskMark Shizuku Edition",
+      "file": "9.0.1.0",
+      "product": "9.0.1.0",
+      "arch": "amd64",
+      "len": 839416,
+      "sha256": "ff292a142008d0a25cccbb7479b38a56f81ce6b65ad8a8dc274903db1f1092de"
+    },
+    {
+      "id": "S2D944F6CF2",
+      "rel": "tools\\硬盘工具\\Defraggler\\Defraggler.exe",
+      "name": "Defraggler",
+      "file": "2.22.33.995",
+      "product": "2.22.33.995",
+      "arch": "x86",
+      "len": 3945808,
+      "sha256": "2d944f6cf21c939765aaf94f9a9ddb7af75a82e4350aa8467d6b65666a110a4f"
+    },
+    {
+      "id": "S6158A02DF8",
+      "rel": "tools\\硬盘工具\\Defraggler\\df.exe",
+      "name": "Defraggler",
+      "file": "2.22.33.995",
+      "product": "2.22.33.995",
+      "arch": "x86",
+      "len": 1285456,
+      "sha256": "6158a02df84685c83e1a7e519397ca99fcf1ed3625f4c6a2605947b51fb18859"
+    },
+    {
+      "id": "S86DD2ADB74",
+      "rel": "tools\\硬盘工具\\DiskGenius\\DiskGenius.exe",
+      "name": "DiskGenius 磁盘分区及数据恢复软件",
+      "file": "5.4.6",
+      "product": "5.4.6",
+      "arch": "amd64",
+      "len": 30179560,
+      "sha256": "86dd2adb74e892fb2dfe43cf9cfaf2c74447a4c830cb80b5ed50505e9c5923c1"
+    },
+    {
+      "id": "S4F8B09D6CE",
+      "rel": "tools\\硬盘工具\\finaldata\\FdWizard.exe",
+      "name": "FinalData Application",
+      "file": "2, 5, 0, 0",
+      "product": "2, 5, 0, 0",
+      "arch": "x86",
+      "len": 9180680,
+      "sha256": "4f8b09d6cef26c662863626294eaeaa9a55e84c0ecee1f88be0976db677b8a7e"
+    },
+    {
+      "id": "SE30602F48A",
+      "rel": "tools\\硬盘工具\\finaldata\\FINALDATA.exe",
+      "name": "FINALDATA Application",
+      "file": "2, 0, 8, 1105",
+      "product": "2, 0, 8, 1105",
+      "arch": "x86",
+      "len": 2295816,
+      "sha256": "e30602f48adb75bcd90d652c9617f75c6f43b0851e7dd4da5394d2a509f08e26"
+    },
+    {
+      "id": "SA3B5FE4719",
+      "rel": "tools\\硬盘工具\\H2testw\\h2testw_1.4.exe",
+      "name": "H2testw",
+      "file": "1.0.4.0",
+      "product": "1.4",
+      "arch": "x86",
+      "len": 418816,
+      "sha256": "a3b5fe47197f99b6f449971616bfd29e6e11dd17d721fddb02ddb234bb3e5e21"
+    },
+    {
+      "id": "S6D6AEB5557",
+      "rel": "tools\\硬盘工具\\HDTune\\HDTune.exe",
+      "name": "HD Tune Pro",
+      "file": "5, 6, 0, 0",
+      "product": "5, 6, 0, 0",
+      "arch": "x86",
+      "len": 1224704,
+      "sha256": "6d6aeb5557ed14e2093340479d63298b90a0279d8971927148670f02e366a14c"
+    },
+    {
+      "id": "S8C3E1F5AA8",
+      "rel": "tools\\硬盘工具\\LLFTOOL\\LLFTOOL.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 2042880,
+      "sha256": "8c3e1f5aa8792a2e85dda40e2b23105f067b8f5e8825cdb949dda12817de4a47"
+    },
+    {
+      "id": "SE9D93681D5",
+      "rel": "tools\\硬盘工具\\mydisktest\\MyDiskTest_v298.exe",
+      "name": "MyDiskTest",
+      "file": "2.00.0098",
+      "product": "2.00.0098",
+      "arch": "x86",
+      "len": 83968,
+      "sha256": "e9d93681d59e6c91f28b7ab0de27e38e96689aa1011f724668b4dd0ad83587b3"
+    },
+    {
+      "id": "S192176A0FF",
+      "rel": "tools\\硬盘工具\\SpaceSniffer\\SpaceSniffer.exe",
+      "name": "SpaceSniffer",
+      "file": "2.2.0.27",
+      "product": "2.2.0.27",
+      "arch": "amd64",
+      "len": 8691097,
+      "sha256": "192176a0ff46d84d27885e9d38e60157bc692eaf5d1e5b75ca56b3beaa0de7a6"
+    },
+    {
+      "id": "SB558686AA3",
+      "rel": "tools\\硬盘工具\\SSDZ\\SSDZ.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 1041920,
+      "sha256": "b558686aa36f7fbf471cf58e37e67b69cb639fe4dde41a0eaef91768b3369f34"
+    },
+    {
+      "id": "S6FBB4C02E7",
+      "rel": "tools\\硬盘工具\\TxBENCH\\TxBENCH.exe",
+      "name": "TxBENCH",
+      "file": "0.98 beta",
+      "product": "0.98 beta",
+      "arch": "x86",
+      "len": 4763488,
+      "sha256": "6fbb4c02e74ecfe94c2c62b9dd687344d4d6d86561abb73418cba973e536008b"
+    },
+    {
+      "id": "S762CA39BFD",
+      "rel": "tools\\硬盘工具\\URWTEST\\urwtest_v18.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 41984,
+      "sha256": "762ca39bfdaa33a1de020100efde2ba5edc55d64c12a67a14bb96e41c2576a83"
+    },
+    {
+      "id": "SCC3EE246F2",
+      "rel": "tools\\硬盘工具\\windirstat\\windirstat.exe",
+      "name": "WinDirStat",
+      "file": "1.1.2.80 (Unicode)",
+      "product": "1.1.2.80 (Unicode)",
+      "arch": "x86",
+      "len": 651264,
+      "sha256": "cc3ee246f2710dc9ba9e2a88e3192b88f1db4caa2eefb8641642a33df04e585c"
+    },
+    {
+      "id": "S7220813174",
+      "rel": "tools\\硬盘工具\\WizTree\\WizTree.exe",
+      "name": "WizTree",
+      "file": "4.31.0.0",
+      "product": "4.31",
+      "arch": "amd64",
+      "len": 10968176,
+      "sha256": "72208131742dbaf6871f648e297a054c8ad58cd318e4391772cdf4db34989a39"
+    },
+    {
+      "id": "SB54198978B",
+      "rel": "tools\\硬盘工具\\魔方数据恢复\\魔方数据恢复.exe",
+      "name": "魔方数据恢复",
+      "file": "1.0.5.0",
+      "product": "1.0.5.0",
+      "arch": "x86",
+      "len": 282616,
+      "sha256": "b54198978b6170a695277ef0a7701e4a4a9a40c189bbad2c4614efc17f5233c5"
+    },
+    {
+      "id": "S8CD5CE4384",
+      "rel": "tools\\综合检测\\AIDA64\\aida64.exe",
+      "name": "AIDA64 Business",
+      "file": "8.30.8300",
+      "product": "8.30",
+      "arch": "amd64",
+      "len": 14376040,
+      "sha256": "8cd5ce4384125f7c36d77e86c79f5b60aa609eba5697f82a284ba14dac0c4e1e"
+    },
+    {
+      "id": "S6B67372D41",
+      "rel": "tools\\综合检测\\hwinfo\\HWiNFO32.exe",
+      "name": "Hardware Info Program for Win32 (HWiNFO® 32)",
+      "file": "8.50-6020",
+      "product": "8.50-6020",
+      "arch": "x86",
+      "len": 3416040,
+      "sha256": "6b67372d41bd84d0952a0e810da0e73b918d6a463814b8c5f15ecb1b08a0cd3a"
+    },
+    {
+      "id": "SB022C6D2E8",
+      "rel": "tools\\综合检测\\hwinfo\\HWiNFO64.exe",
+      "name": "Hardware Info Program for x64 (HWiNFO® 64)",
+      "file": "8.50-6020",
+      "product": "8.50-6020",
+      "arch": "amd64",
+      "len": 10884584,
+      "sha256": "b022c6d2e8c3e816548220ecc1022a2931864129b152bda740795a0b53721342"
+    },
+    {
+      "id": "S3ECBA52D1B",
+      "rel": "tools\\综合检测\\HWMonitor\\HWMonitor_x32.exe",
+      "name": "CPUID Hardware Monitor",
+      "file": "1, 6, 5, 0",
+      "product": "1, 6, 5, 0",
+      "arch": "x86",
+      "len": 2902008,
+      "sha256": "3ecba52d1b1ec026ff0912456434b7b5a3cae09dfb7bfbb732f37e323de84997"
+    },
+    {
+      "id": "S47C18254CE",
+      "rel": "tools\\综合检测\\HWMonitor\\HWMonitor_x64.exe",
+      "name": "CPUID Hardware Monitor",
+      "file": "1, 6, 5, 0",
+      "product": "1, 6, 5, 0",
+      "arch": "amd64",
+      "len": 3581432,
+      "sha256": "47c18254ce92d8561d982c6f1cc35657a39fc0bdd3eee3873624d77ec7207d44"
+    },
+    {
+      "id": "S5E009CDFC2",
+      "rel": "tools\\综合检测\\RWEverything\\Rw.exe",
+      "name": "RW-Everything",
+      "file": "1.7.0.0",
+      "product": "1.0.0.0",
+      "arch": "amd64",
+      "len": 12587935,
+      "sha256": "5e009cdfc283d7f0d3dd777d40bcd23ecd78d8d7e93fc9cedcfb6d9dbe0b7701"
+    },
+    {
+      "id": "S2083748663",
+      "rel": "tools\\综合检测\\speccy\\Speccy.exe",
+      "name": "Speccy",
+      "file": "1.32.0.803",
+      "product": "1.32.0.803",
+      "arch": "x86",
+      "len": 5768792,
+      "sha256": "2083748663ac541d75b416db1236a69d53446269cca7ee5aad63c477fc9554de"
+    },
+    {
+      "id": "S5465297F50",
+      "rel": "tools\\综合检测\\speccy\\Speccy64.exe",
+      "name": "Speccy",
+      "file": "1.32.0.803",
+      "product": "1.32.0.803",
+      "arch": "amd64",
+      "len": 7638104,
+      "sha256": "5465297f50aa45b3d19c721259f38452b533e4569e85fef7568867303a7bc3ee"
+    },
+    {
+      "id": "S3E3D0D06E6",
+      "rel": "tools\\其他工具\\ULTRAISO\\DRIVERS\\BOOTPART.EXE",
+      "name": "bootpart",
+      "file": "2.1.0.0",
+      "product": "2.1.0.0",
+      "arch": "x86",
+      "len": 22776,
+      "sha256": "3e3d0d06e61133eb46c2922e96bc2fa09fbd117a5da74ec115897bcd925ed759"
+    },
+    {
+      "id": "SAACCE3D04C",
+      "rel": "tools\\其他工具\\ULTRAISO\\DRIVERS\\ISOCMD.EXE",
+      "name": "ISOCMD",
+      "file": "3.12 built by: WinDDK",
+      "product": "3.12",
+      "arch": "x86",
+      "len": 20880,
+      "sha256": "aacce3d04cc8a8106db45e2db1ca1b218dce207805e81d694ff0fe5df2ad1663"
+    },
+    {
+      "id": "SBA01004C0A",
+      "rel": "tools\\其他工具\\ventoy\\altexe\\Ventoy2Disk_ARM.exe",
+      "name": "Ventoy",
+      "file": "1.1.0.3",
+      "product": "1.1.0.3",
+      "arch": "arm",
+      "len": 578048,
+      "sha256": "ba01004c0adfc984fc4cd5741b6d8e0bb5ec035b7897726a0f450187094b30d2"
+    },
+    {
+      "id": "SEA3A20B97A",
+      "rel": "tools\\其他工具\\ventoy\\altexe\\Ventoy2Disk_ARM64.exe",
+      "name": "Ventoy",
+      "file": "1.1.0.3",
+      "product": "1.1.0.3",
+      "arch": "arm64",
+      "len": 638976,
+      "sha256": "ea3a20b97ae44a42b4d6b6a79f7999b0ddc8837cfe6e3aa5203c5cd0fa75c8ec"
+    },
+    {
+      "id": "SC459F07605",
+      "rel": "tools\\其他工具\\ventoy\\altexe\\Ventoy2Disk_X64.exe",
+      "name": "Ventoy",
+      "file": "1.1.0.3",
+      "product": "1.1.0.3",
+      "arch": "amd64",
+      "len": 648192,
+      "sha256": "c459f07605e3e727cbaa7829d3118db6a03f035647ec0e6d7aa470ce46497288"
+    },
+    {
+      "id": "SB238272053",
+      "rel": "tools\\其他工具\\ventoy\\altexe\\VentoyPlugson_X64.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "amd64",
+      "len": 461312,
+      "sha256": "b238272053496f66c06fa570730459e432c8ec62a72eed2971d113459ae2e114"
+    },
+    {
+      "id": "S7E712C01F2",
+      "rel": "tools\\处理器工具\\LinX\\32-bit\\linpack_xeon32.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 2364824,
+      "sha256": "7e712c01f2ecb75ef70c873c8abd81657288203db881b08da1a5e43bf3d6782e"
+    },
+    {
+      "id": "S1C7B04F8E6",
+      "rel": "tools\\处理器工具\\LinX\\64-bit\\linpack_xeon64.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "amd64",
+      "len": 4075416,
+      "sha256": "1c7b04f8e6051e4a9a2cc13342624a235077f7a8f2aac0c42241f6d205577369"
+    },
+    {
+      "id": "S7ADFFE8831",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\gpushark\\gpushark_x64.exe",
+      "name": "gpushark",
+      "file": "2.10.0.0",
+      "product": "2.10.0.0",
+      "arch": "amd64",
+      "len": 1240576,
+      "sha256": "7adffe88312ab47c5d716889aa4e16f6bb3f9cd6265f2fd3c612656daeae5b86"
+    },
+    {
+      "id": "SABBB2BD38F",
+      "rel": "tools\\硬盘工具\\CrystalDiskInfo\\CdiResource\\AlertMail.exe",
+      "name": "AlertMail",
+      "file": "2.0.0.0",
+      "product": "2.0.0.0",
+      "arch": "x86",
+      "len": 83208,
+      "sha256": "abbb2bd38f8e5cfd1fca428e27de421b77beb09f7bb8fdb7d91018a6bce7b098"
+    },
+    {
+      "id": "SAAAE342E4C",
+      "rel": "tools\\硬盘工具\\CrystalDiskInfo\\CdiResource\\AlertMail4.exe",
+      "name": "AlertMail",
+      "file": "2.0.0.0",
+      "product": "2.0.0.0",
+      "arch": "x86",
+      "len": 83208,
+      "sha256": "aaae342e4c84a3540a1220b9ed6d8ed215ab71c05df862349c1980bc044f7f77"
+    },
+    {
+      "id": "S0E4EE8B550",
+      "rel": "tools\\硬盘工具\\CrystalDiskInfo\\CdiResource\\AlertMail48.exe",
+      "name": "AlertMail",
+      "file": "2.3.0.0",
+      "product": "2.3.0.0",
+      "arch": "x86",
+      "len": 77848,
+      "sha256": "0e4ee8b55078581ebf642e51690049de857200f48d35073cd5f852868ac8cfd9"
+    },
+    {
+      "id": "S309F3ECCB0",
+      "rel": "tools\\其他工具\\Dism++\\Config\\amd64\\bcdboot.exe",
+      "name": "Microsoft® Windows® Operating System",
+      "file": "10.0.10586.0 (th2_release.151029-1700)",
+      "product": "10.0.10586.0",
+      "arch": "amd64",
+      "len": 192704,
+      "sha256": "309f3eccb0093cc6cc98f858bd3ce67b00bb810728ffb177b7bd287fb3c92b97"
+    },
+    {
+      "id": "S0B85157E00",
+      "rel": "tools\\其他工具\\Dism++\\Config\\x86\\bcdboot.exe",
+      "name": "Microsoft® Windows® Operating System",
+      "file": "10.0.10586.0 (th2_release.151029-1700)",
+      "product": "10.0.10586.0",
+      "arch": "x86",
+      "len": 161984,
+      "sha256": "0b85157e004ee59cfe054ad5bda6d8a9c3e3270d002befb07cddc6acb7497388"
+    },
+    {
+      "id": "SD8D8D30847",
+      "rel": "tools\\硬盘工具\\CrystalDiskInfo\\CdiResource\\opus\\opusdec.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "x86",
+      "len": 178688,
+      "sha256": "d8d8d30847b200f2ce1059726d3874469887e452af3133518eafdf2b2692f260"
+    },
+    {
+      "id": "S7281BF6DA6",
+      "rel": "tools\\硬盘工具\\CrystalDiskMark\\CdmResource\\DiskSpd\\DiskSpd64.exe",
+      "name": "Windows (R) Win 7 DDK driver",
+      "file": "2.2.0",
+      "product": "2.2.0",
+      "arch": "amd64",
+      "len": 756472,
+      "sha256": "7281bf6da6c03797016eddf2e8aaec4c644ae893d403d57a030b7e2e14b61079"
+    },
+    {
+      "id": "S50791B41BC",
+      "rel": "tools\\硬盘工具\\CrystalDiskMark\\CdmResource\\DiskSpd\\DiskSpd64L.exe",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "amd64",
+      "len": 350264,
+      "sha256": "50791b41bc4bc2c3c8ca19d1a604e83972a76279a4d5f84c9c0963364fe936c7"
+    },
+    {
+      "id": "SFE7F7444EB",
+      "rel": "更新内容.txt",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 14156,
+      "sha256": "fe7f7444ebf9e3e412116bff1ba92f1ed46197ae4a5ef223d75cb7ba9eecda6c"
+    },
+    {
+      "id": "S9629AC84AD",
+      "rel": "data\\文件夹说明.txt",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 232,
+      "sha256": "9629ac84ad4a14375b110d45995f54888719d46dd361c2073c3970299d87d829"
+    },
+    {
+      "id": "S1CB25C37C0",
+      "rel": "List\\文件夹说明.txt",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 34,
+      "sha256": "1cb25c37c0f11c1d7580323d9ca979cd347a53bbdb221b447d044386dc67f498"
+    },
+    {
+      "id": "SF363908A37",
+      "rel": "tools\\处理器工具\\CPUZ\\cpuz.ini",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 610,
+      "sha256": "f363908a37daf7eb1f07d8b166f982653b6f7561f97e8602d2fec202fb53b67a"
+    },
+    {
+      "id": "SBBA7D97784",
+      "rel": "tools\\内存工具\\ZenTimings\\ZenStates-Core.dll",
+      "name": "ZenStates.Core",
+      "file": "1.90.550",
+      "product": "1.90.550+999cdb6",
+      "arch": "",
+      "len": 508056,
+      "sha256": "bba7d977845d60bd34484cd5203cf3f0385b7d85cd9398eee566b090dfb4dc36"
+    },
+    {
+      "id": "S25E072FE5A",
+      "rel": "tools\\内存工具\\tm5\\TM5.dll",
+      "name": "TestMem5",
+      "file": "0.13.1  https://github.com/CoolCmd/TestMem5",
+      "product": "0.13.1  https://github.com/CoolCmd/TestMem5",
+      "arch": "",
+      "len": 56832,
+      "sha256": "25e072fe5a1e9b13bb026e35fd6b042a50974ad58b9d04b2f84348373f6eeed5"
+    },
+    {
+      "id": "S37729067A1",
+      "rel": "tools\\内存工具\\tm5\\bin\\Default @ serj.cfg",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 1635,
+      "sha256": "37729067a1387dc3928bc993d017b17ff72cdd4cf5e5267afe3f7b1015da45e6"
+    },
+    {
+      "id": "S8523DDC01A",
+      "rel": "tools\\内存工具\\tm5\\bin\\DDR5 Ryzen3D @ anta777.cfg",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 3381,
+      "sha256": "8523ddc01aba68d405b2561571e89a876a9abcd3ea127b26464e782cb9676fd4"
+    },
+    {
+      "id": "SF8AD287626",
+      "rel": "tools\\硬盘工具\\CrystalDiskMark\\DiskMark64.ini",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 138,
+      "sha256": "f8ad28762638d9044b7d6113b3d7497865aee9089e7458a50555b57565383d32"
+    },
+    {
+      "id": "SB7CDE19123",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\settings.lua",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 1059,
+      "sha256": "b7cde191239b7a8080c2c4dd8edd67a3e597c3a10e52b6f15717c10896732772"
+    },
+    {
+      "id": "S89BAD99773",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\start_benchmark.bat",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 772,
+      "sha256": "89bad99773f5be6ee976cdad74fb67c8a0d66afcd641968fd4a5632a0bda2e7e"
+    },
+    {
+      "id": "S78E0619189",
+      "rel": "tools\\烤鸡工具\\FurMark_win64\\gpumagick_sdk_x64.dll",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 868352,
+      "sha256": "78e0619189964ad63f4df7e1ab1933a173bc05f743e1f056c7e43e362d475384"
+    },
+    {
+      "id": "S074DB0CFAF",
+      "rel": "tools\\外设工具\\在线外设测试中心\\在线外设测试中心.bat",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 29,
+      "sha256": "074db0cfaf9cb8293f151bd9672bf4f0ece83821fe68b09f5e7165d1fcbaa2f4"
+    },
+    {
+      "id": "SAD7B21582F",
+      "rel": "tools\\显示器工具\\在线屏幕测试\\在线屏幕测试.bat",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 38,
+      "sha256": "ad7b21582fcc2607ae7706a704dbb5f2fef2321632e9cb3f9f0012bc1b42e75d"
+    },
+    {
+      "id": "S200BBDE112",
+      "rel": "tools\\显示器工具\\UFO测试\\Start.bat",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 30,
+      "sha256": "200bbde1122580522b47f639d08efda3a9183bd3bc169300f42084288106aeb5"
+    },
+    {
+      "id": "S01C3040FF6",
+      "rel": "tools\\其他工具\\ventoy\\ventoy\\version",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 7,
+      "sha256": "01c3040ff6760ca73f8ec00e52f9d6a8fded536fd330c547cb3f373ccbed6f78"
+    },
+    {
+      "id": "SA782FEA999",
+      "rel": "tools\\显卡工具\\dxvachecker\\module.dat",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 672754,
+      "sha256": "a782fea999df90eaba1a20a0e95a23e7e059a4ded85c5f12709ab51a1dd02fda"
+    },
+    {
+      "id": "S8F1885B760",
+      "rel": "tools\\显卡工具\\DDU\\Readme.txt",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 1009,
+      "sha256": "8f1885b7603d1e2cb6d231774b83c6ad622a7b7cf87de835a68951084833a517"
+    },
+    {
+      "id": "S95F21D49B9",
+      "rel": "tools\\其他工具\\ventoy\\ventoy\\ventoy.disk.img.xz",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 13406072,
+      "sha256": "95f21d49b9fc94621bd6374f850ecccb0ef0c58b7959fa9ade4ae66071cd8b76"
+    },
+    {
+      "id": "S45ACFC119B",
+      "rel": "tools\\内存工具\\ZenTimings\\CHECKSUMS.txt",
+      "name": "",
+      "file": "",
+      "product": "",
+      "arch": "",
+      "len": 689,
+      "sha256": "45acfc119b711caa58080b6842c5914ad17399ba0062b272f9d57990cd86fd4d"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -25,6 +26,26 @@ public partial class MainWindow {
  bool inventoryBusy;
  DeviceConfiguration configuration;
  readonly List<HardwareMetric> hardwareMetrics=new List<HardwareMetric>();
+ DispatcherTimer deviceChangeTimer;
+ event Action DevicesChanged;
+ IntPtr InventoryMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
+  if(message==0x007E||message==0x0219){ // WM_DISPLAYCHANGE / WM_DEVICECHANGE
+   if(deviceChangeTimer==null){
+    deviceChangeTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+    deviceChangeTimer.Tick+=delegate{
+     deviceChangeTimer.Stop();
+     if(boxStopped)return;
+     if(inventoryBusy){deviceChangeTimer.Start();return;}
+     inventoryUpdated=default(DateTime);
+     HardwareSampler.InvalidateInventory();
+     if(hardwareVisible&&activePage=="hardware")LoadInventory();
+     if(DevicesChanged!=null)DevicesChanged();
+    };
+   }
+   deviceChangeTimer.Stop();deviceChangeTimer.Start();
+  }
+  return IntPtr.Zero;
+ }
 
  // Extra WMI queries run only when this pane is shown, outside the two-second sampler.
  async void LoadInventory(){
@@ -44,6 +65,7 @@ public partial class MainWindow {
  }
 
  void RegisterHardwareCommands(){
+  SourceInitialized+=delegate{HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(InventoryMessage);};
   commands.Register("hardware.status","hardware.status","读取处理器、内存、显卡、磁盘和风扇状态",a=>HardwareSampler.Status("status"));
   commands.Register("hardware.temperature","hardware.temperature","读取可用的硬件温度，单位为摄氏度",a=>HardwareSampler.Status("temperature"));
   commands.Register("hardware.history","hardware.history","读取最近 31 次硬件采样",a=>HardwareSampler.Status("history"));
@@ -69,7 +91,7 @@ public partial class MainWindow {
   HardwareSampler.Request();
   RenderHardware();
  }
- void StopHardware(){HardwareVisible(false);}
+ void StopHardware(){HardwareVisible(false);if(deviceChangeTimer!=null)deviceChangeTimer.Stop();}
  void HardwareChanged(){
   if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{
    if(hardwareVisible)RenderHardware();
@@ -167,6 +189,9 @@ public partial class MainWindow {
   copyDevices=BoxButton("复制配置单",CopyDevices);
   copyDevices.Style=TryFindResource("PlainButton") as Style;Fg(copyDevices,"Accent");
   DockPanel.SetDock(copyDevices,Dock.Right);actions.Children.Add(copyDevices);
+  var snapshots=BoxButton("导出与对比",()=>OpenDiagnostic("F01"));
+  snapshots.Style=TryFindResource("PlainButton") as Style;Fg(snapshots,"Accent");
+  DockPanel.SetDock(snapshots,Dock.Right);actions.Children.Add(snapshots);
   var title=BoxHeading("设备");title.Margin=new Thickness(0,0,14,0);actions.Children.Add(title);
   deviceSystem=BoxText("",12,"Muted");actions.Children.Add(deviceSystem);
   devices=new HardwareTable(this,actions,true);
@@ -262,8 +287,8 @@ public partial class MainWindow {
   readings.Row("内存","已用 "+HardwareSampler.GiB(s.MemoryTotalBytes-s.MemoryAvailableBytes)+"   ·   可用 "+
    HardwareSampler.GiB(s.MemoryAvailableBytes),"共 "+HardwareSampler.GiB(s.MemoryTotalBytes));
   foreach(var gpu in s.Gpus){
-   string details=gpu.Name;
-   if(gpu.Celsius.HasValue||gpu.Utilization.HasValue||gpu.MemoryTotalBytes.HasValue||gpu.Watts.HasValue)
+   string details=gpu.Name+(gpu.Pci==null?"":"   ·   PCI "+gpu.Pci);
+   if(gpu.Celsius.HasValue||gpu.Utilization.HasValue||gpu.MemoryUsedBytes.HasValue||gpu.Watts.HasValue)
     details+="   ·   "+HardwareSampler.Value(gpu.Watts," W")+"   ·   显存 "+
      HardwareSampler.GiB(gpu.MemoryUsedBytes)+" / "+HardwareSampler.GiB(gpu.MemoryTotalBytes);
    else details+="   ·   暂无传感器读数";

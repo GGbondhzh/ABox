@@ -15,6 +15,7 @@ internal static class HardwareSampler {
  static bool busy;
  static string error;
  public static event Action Changed;
+ public static void InvalidateInventory(){sensors.Invalidate();}
  public static string LastError {get{lock(gate)return error;}}
  static bool Fresh(int seconds){
   double age=(DateTime.UtcNow-completed).TotalSeconds;

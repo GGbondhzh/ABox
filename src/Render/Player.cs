@@ -117,6 +117,13 @@ public sealed class Player : IDisposable {
  public IntPtr Handle {get {return Host.Hwnd;}}
  public IntPtr ParentHandle {get {return Host.ParentHandle;}}
  public bool NeedsPointer {get {return core!=null&&Ready&&item!=null&&item.Type!="video";}}
+ // UI thread only. The player owns this environment slot, which may serve several monitors.
+ // The native video path is in-process. Never attribute unrelated msedgewebview2 processes.
+ internal int[] RenderProcessIds() {
+  if(!disposed&&core!=null&&envSlot!=null&&envSlot.Task.Status==TaskStatus.RanToCompletion)
+   try{return envSlot.Task.Result.GetProcessInfos().Select(p=>p.ProcessId).ToArray();}catch{}
+  return new int[0];
+ }
  public event Action<string> Report;   // status text
  public event Action<Player> Broken;   // failed after it was ready
 
@@ -149,10 +156,18 @@ public sealed class Player : IDisposable {
  }
 
  // ---- Loading
+ internal VideoRun VideoRun {get;private set;}
+ internal Task<string> ObserveVideo(){
+  // Observing a paused page must not resume the WebView or cancel the occlusion timer.
+  if(!Ready||disposed||suspended||VideoRun==null)return Task.FromResult("null");
+  if(video!=null)return video.Stats();
+  return core==null?Task.FromResult("null"):core.ExecuteScriptAsync("window.awallStats&&window.awallStats()");
+ }
  // Shows `next` on this surface; completes once its first frame is presented, throws when it cannot load.
  public async Task Load(Item next){
   if(disposed)throw new ObjectDisposedException("Player");
   bool showing=Ready;
+  VideoRun=next.Type=="video"?new VideoRun():null;
   item=next;log=LogPath(next);Ready=Failed=false;LastError="";warnings.Clear();appliedPause=null;
   try{
    if(next.Type=="video"&&VideoBackend!="webview2"){
@@ -163,14 +178,16 @@ public sealed class Player : IDisposable {
      if(disposed)throw new ObjectDisposedException("Player");
      video.Pause(paused==true); // may still be paused from a browser that was parked over it
      CloseWeb();
-     Loaded("MP4 首帧已就绪（原生硬件解码）。");return;
-    }catch(Exception e){if(disposed)throw;Write("NATIVE-MF fallback to WebView2: "+e.Message);}
+     VideoRun.FirstFrame("Media Foundation");
+     Loaded("MP4 首帧已就绪（Media Foundation）。");return;
+    }catch(Exception e){if(disposed)throw;VideoRun.Failed(e.Message);Write("NATIVE-MF fallback to WebView2: "+e.Message);}
    }
    cover=showing?Freeze():null;
    parked=video!=null;if(parked){video.Pause(true);PlaceWeb();}
    await LoadWeb(next);
    if(parked){parked=false;PlaceWeb();}
    CloseVideo();
+   if(VideoRun!=null)VideoRun.FirstFrame("WebView2");
    if(page=="index")try{core.PostWebMessageAsJson("{\"type\":\"reveal\"}");}catch{}
    Loaded(Kind(next)+" 首帧已就绪"+(warnings.Count>0?"；诊断警告 "+warnings.Count+" 条。":"。"));
   }catch(Exception e){
@@ -347,6 +364,7 @@ public sealed class Player : IDisposable {
 
  // ---- Playback, occlusion, properties, pointer
  public async void Pause(bool value){
+  if(paused!=value&&VideoRun!=null)VideoRun.Segment++;
   paused=value;
   if(video!=null){video.Pause(value);return;}
   if(disposed||!Ready||core==null||pauseBusy)return;

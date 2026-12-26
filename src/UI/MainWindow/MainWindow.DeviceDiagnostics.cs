@@ -1,0 +1,113 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace AWall {
+public partial class MainWindow {
+ void BuildDeviceDiagnostics(DiagnosticPage p,string id){
+  var statusLine=p.Note("正在读取设备…");
+  var result=new StackPanel();p.Body.Children.Add(result);
+  var diff=p.Output("");diff.Visibility=Visibility.Collapsed;
+  var details=p.Output("");details.Visibility=Visibility.Collapsed;
+  DiagnosticReadings data=null;
+  var actions=new List<Button>();
+  bool pending=false,busy=false;
+  Action refresh=null;
+  refresh=async delegate{
+   if(!p.Active)return;
+   if(busy){pending=true;return;}
+   busy=true;
+   foreach(var action in actions)action.IsEnabled=false;
+   result.Children.Clear();details.Visibility=diff.Visibility=Visibility.Collapsed;
+   statusLine.Text="正在读取设备…";
+   try{
+    data=await Task.Run(()=>DiagnosticReadings.Read(id));
+    if(!p.Active)return;
+    statusLine.Text=data.Time.ToString("yyyy-MM-dd HH:mm:ss")+"   ·   "+data.Hint;
+    if(data.Snapshot!=null){
+     result.Children.Add(DiagnosticText(data.Snapshot.Sheet));
+     details.Text=data.Snapshot.Details();
+    }
+    foreach(var section in data.Sections){
+     if(result.Children.Count>0)result.Children.Add(BoxDivider());
+     var table=new HardwareTable(this,BoxHeading(section.Title),true);
+     foreach(var row in section.Rows)table.Row(row.Key,row.Value);
+     table.Finish();result.Children.Add(table);
+    }
+    foreach(var action in actions)action.IsEnabled=true;
+   }catch(Exception e){
+    if(p.Active){statusLine.Text="读取设备失败。"+e.GetBaseException().Message;actions[0].IsEnabled=true;}
+   }finally{
+    busy=false;
+    if(pending){pending=false;refresh();}
+   }
+  };
+  actions.Add(p.AddAction("刷新",refresh));
+  actions.Add(p.AddAction(id=="F01"?"复制配置单":"复制结果",delegate{
+   Clipboard.SetText(data.ToString());SetStatus("已复制到剪贴板。");
+  }));
+  if(id=="F01"){
+   actions.Add(p.AddAction("导出文本",()=>ExportDevices(data.Snapshot,"txt")));
+   actions.Add(p.AddAction("导出长图",()=>ExportDevices(data.Snapshot,"png")));
+   actions.Add(p.AddAction("另存快照",()=>ExportDevices(data.Snapshot,"abox-device")));
+   actions.Add(p.AddAction("对比快照",async delegate{
+    var dialog=new OpenFileDialog{Title="选择之前保存的配置快照",Filter="ABox 配置快照|*.abox-device",CheckFileExists=true};
+    if(dialog.ShowDialog(this)!=true)return;
+    var current=data.Snapshot;
+    try{
+     string path=dialog.FileName;
+     var text=await Task.Run(()=>current.Compare(DeviceSnapshot.Load(path)));
+     if(!p.Active||current!=data.Snapshot)return;
+     diff.Text=text;diff.Visibility=Visibility.Visible;diff.BringIntoView();
+    }catch(Exception e){if(p.Active)SetStatus("读取快照失败。"+e.GetBaseException().Message);}
+   }));
+   actions.Add(p.AddAction("字段与来源",delegate{
+    details.Visibility=details.IsVisible?Visibility.Collapsed:Visibility.Visible;
+    if(details.Visibility==Visibility.Visible)details.BringIntoView();
+   }));
+  }
+  DevicesChanged+=refresh;p.OnLeave(()=>DevicesChanged-=refresh);
+  refresh();
+ }
+ void ExportDevices(DeviceSnapshot snapshot,string kind){
+  string label=kind=="txt"?"文本":kind=="png"?"PNG 长图":"ABox 配置快照";
+  var dialog=new SaveFileDialog{Title="导出"+label,Filter=label+"|*."+kind,DefaultExt="."+kind,AddExtension=true,OverwritePrompt=kind!="abox-device",
+   FileName="ABox-配置-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"."+kind};
+  if(dialog.ShowDialog(this)!=true)return;
+  if(!String.Equals(System.IO.Path.GetExtension(dialog.FileName),"."+kind,StringComparison.OrdinalIgnoreCase)){
+   SetStatus("请保留文件扩展名 ."+kind+"。");return;
+  }
+  if(kind=="abox-device"){
+   if(File.Exists(dialog.FileName)){SetStatus("快照只允许新建，请选择其他文件名。");return;}
+   snapshot.Save(dialog.FileName);
+  }else if(kind=="txt")File.WriteAllText(dialog.FileName,snapshot.Sheet,new UTF8Encoding(true));
+  else SaveConfigurationPng(dialog.FileName,snapshot.Sheet);
+  SetStatus("已保存"+label+"。");
+ }
+ internal static void SaveConfigurationPng(string file,string text){
+  var face=new Typeface("Microsoft YaHei UI");
+  var culture=CultureInfo.GetCultureInfo("zh-CN");
+  var heading=new FormattedText("ABox    /    本机配置",culture,FlowDirection.LeftToRight,face,30,Brushes.White,1);
+  var body=new FormattedText(text,culture,FlowDirection.LeftToRight,face,21,Brushes.Black,1){MaxTextWidth=1120,LineHeight=36};
+  int height=150+(int)Math.Ceiling(body.Height);
+  if(height>16384)throw new InvalidDataException("配置单过长，请使用文本导出。");
+  var visual=new DrawingVisual();
+  using(var context=visual.RenderOpen()){
+   context.DrawRectangle(Brushes.White,null,new Rect(0,0,1200,height));
+   context.DrawRectangle(new SolidColorBrush(Color.FromRgb(36,62,101)),null,new Rect(0,0,1200,90));
+   context.DrawText(heading,new Point(40,24));context.DrawText(body,new Point(40,114));
+  }
+  var bitmap=new RenderTargetBitmap(1200,height,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);
+  var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+  using(var stream=File.Create(file))encoder.Save(stream);
+ }
+}
+}

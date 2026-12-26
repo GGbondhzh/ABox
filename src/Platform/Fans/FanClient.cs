@@ -29,6 +29,8 @@ internal sealed class FanClient {
  FanReceipt receipt;
  bool stopping;
  int channel;
+ string approvedCurve;
+ public string ActiveCurve {get{return State=="active"?"SYS_FAN"+channel+" "+approvedCurve+" %":null;}}
  public bool Busy{get{return child!=null;}}
  public string State{get{return Busy?(stopping?"stopping":receipt.Active?"active":"checking"):receipt==null?"bios":receipt.Result;}}
  public string Status{get{
@@ -54,7 +56,7 @@ internal sealed class FanClient {
   try{
    if(!proc.Start())throw new IOException("无法启动助手。");
    feedback="正在核对主板与通道…";failure="";finished=stopping=false;channel=approval.Channel;
-   receipt=new FanReceipt();child=proc;
+   approvedCurve=approval.Curve.ToString();receipt=new FanReceipt();child=proc;
    BoardTelemetry.Session(true);
    proc.BeginOutputReadLine();
    proc.StandardInput.WriteLine("CONFIRM PWM "+channel+" "+approval.Curve);
@@ -76,7 +78,11 @@ internal sealed class FanClient {
   double cpu=Double.Parse(fields[1],CultureInfo.InvariantCulture);
   double? board=fields[2]=="-"?(double?)null:Double.Parse(fields[2],CultureInfo.InvariantCulture);
   string fans="SYS_FAN"+channel+"   "+fields[3]+" RPM   ·   反馈 "+fields[4]+"%";
-  BoardTelemetry.Publish(cpu,board,fans);
+  var detail=new SensorPacket{Source="LHM · 本地助手",Core=cpu,Board=board};
+  double rpm;
+  if(Double.TryParse(fields[3],NumberStyles.Float,CultureInfo.InvariantCulture,out rpm)&&rpm>=0&&rpm<50000)
+   detail.Rpm["SYS_FAN"+channel]=(int)Math.Round(rpm);
+  BoardTelemetry.Publish(detail,fans);
   feedback=(fields[0]=="CAL"?"校准中 · 全速验证":"运行中 · 目标 "+fields[5]+"%")+"   ·   起始保护下限 "+fields[6]+"%";
  }
  public void Pulse(){

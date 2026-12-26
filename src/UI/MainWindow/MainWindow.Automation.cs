@@ -30,6 +30,7 @@ public partial class MainWindow {
    if(!preview&&testMode)return CommandResult.Fail("自检时仅可预览场景。");
    var result=rules[i].Apply(commands,current!=null,preview);
    if(!preview){
+    if(i==1)RecordGameScene(rules[i].Process);
     string note=DateTime.Now.ToString("HH:mm:ss")+"  "+SceneRule.Names[i]+"  ·  "+result.Message;
     if(sceneStatus!=null)sceneStatus.Text=note;SetStatus(note);
    }
@@ -89,6 +90,7 @@ public partial class MainWindow {
  bool HandleSceneHotkey(IntPtr id){
   int i=SceneTriggers.Index(id);
   if(i<0||i>=rules.Length||!boundKeys[i]||boxStopped)return false;
+  if(testingKeyboard)return true; // A chord under test must never run a saved scene.
   ApplySceneFromUi(SceneRule.Ids[i]);return true;
  }
  FrameworkElement BuildAutomation(){

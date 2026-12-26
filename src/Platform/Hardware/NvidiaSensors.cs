@@ -15,6 +15,8 @@ internal static class NvidiaSensors {
  [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetCount_v2(out uint count);
  [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetHandleByIndex_v2(uint index,out IntPtr handle);
  [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetName(IntPtr handle,StringBuilder name,uint length);
+ [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetLuid(IntPtr handle,[Out]byte[] luid,out uint nodeMask);
+ [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetPciInfo_v3(IntPtr handle,[Out]byte[] pci);
  [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetTemperature(IntPtr handle,uint sensor,out uint temperature);
  [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetPowerUsage(IntPtr handle,out uint milliwatts);
  [DllImport(Dll),DefaultDllImportSearchPaths(DllImportSearchPath.System32)] static extern int nvmlDeviceGetUtilizationRates(IntPtr handle,out Utilization utilization);
@@ -51,7 +53,19 @@ internal static class NvidiaSensors {
     IntPtr h;
     if(nvmlDeviceGetHandleByIndex_v2(i,out h)!=0)continue;
     var name=new StringBuilder(128);
-    var gpu=new GpuSample{Name=nvmlDeviceGetName(h,name,128)==0?name.ToString():"NVIDIA GPU "+i};
+    var gpu=new GpuSample{Name=nvmlDeviceGetName(h,name,128)==0?name.ToString():"NVIDIA GPU "+i,Source="NVML"};
+    try{
+     var luid=new byte[8];uint nodeMask;
+     if(nvmlDeviceGetLuid(h,luid,out nodeMask)==0)gpu.Luid=BitConverter.ToInt64(luid,0);
+    }catch(EntryPointNotFoundException){}
+    if(!gpu.Luid.HasValue)try{
+     var pci=new byte[68]; // nvmlPciInfo_t.busId begins at offset 36
+     if(nvmlDeviceGetPciInfo_v3(h,pci)==0){
+      string id=Encoding.ASCII.GetString(pci,36,32).TrimEnd('\0').ToUpperInvariant();
+      if(System.Text.RegularExpressions.Regex.IsMatch(id,@"^0{4,8}:[0-9A-F]{2}:[0-9A-F]{2}\.[0-7]$"))
+       gpu.Pci=id.Substring(id.IndexOf(':')+1);
+     }
+    }catch(EntryPointNotFoundException){}
     uint value;
     if(nvmlDeviceGetTemperature(h,0,out value)==0&&value<200)gpu.Celsius=value;
     if(nvmlDeviceGetPowerUsage(h,out value)==0)gpu.Watts=Math.Round(value/1000.0,1);
