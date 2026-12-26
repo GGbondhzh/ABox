@@ -6,105 +6,178 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 
 namespace AWall {
 public partial class MainWindow {
  LightingSession lights;
- TextBlock lightInfo,lightMessage;
- Button lightEnable,lightRelease,lightDetect,lightApply,lightOff,lightMode,lightZone,lightBrightness;
+ TextBlock lightInfo,lightMessage,lightPercent,lightCaption;
+ Button lightEnable,lightRelease,lightDetect,lightApply,lightOff,lightZone;
+ ListBox lightMode;
+ Slider lightBrightness;
  CheckBox lightFollow,lightLock;
  TextBox lightHex;
  Border lightPreview;
+ readonly Dictionary<int,Border> lightSwatches=new Dictionary<int,Border>();
  int lightZoneIndex,lightModeId=2,lightLevel=5,lightRevision;
  string lightLastFile,lightDevice="尚未检测";
  bool lightScanning,lightStopping;
  bool LightsEnabled {get{return lights!=null && lights.Enabled;}}
+ bool LightsReady {get{return LightsEnabled && !lights.NeedsRecovery && !lights.Suspended;}}
 
  FrameworkElement BuildLightingPage() {
-  var page=BoxPage("灯光","按主板接口控制机箱风扇、灯带和水冷灯效。");
+  var page=new StackPanel();
   var device=new StackPanel();
   var head=new DockPanel();
-  var actions=new StackPanel{Orientation=Orientation.Horizontal};
+  var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
   DockPanel.SetDock(actions,Dock.Right);
   head.Children.Add(actions);
   lightDetect=BoxButton("重新检测",ScanLights);
-  lightEnable=BoxButton("启用本次控制",ToggleLights,true);
+  lightEnable=BoxButton("启用本次控制",ToggleLights);
   lightRelease=BoxButton("仅释放",delegate{ReleaseLights(false);});
   lightRelease.ToolTip="不发送任何指令，保留当前灯效并停止控制。";
+  lightDetect.Margin=lightRelease.Margin=new Thickness(8,0,10,0);
+  lightEnable.Margin=new Thickness(0);
   actions.Children.Add(lightDetect);actions.Children.Add(lightRelease);actions.Children.Add(lightEnable);
   var label=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-  label.Children.Add(BoxText("主板灯控  ·  实验性功能",15,"Text",true));
-  lightInfo=BoxText("",12,"Muted");lightInfo.TextWrapping=TextWrapping.Wrap;label.Children.Add(lightInfo);
+  var title=new StackPanel{Orientation=Orientation.Horizontal};
+  title.Children.Add(BoxText("主板灯控",16,"Text",true));
+  var note=BoxText("实验性功能",12,"Muted");note.Margin=new Thickness(10,1,0,0);
+  title.Children.Add(note);label.Children.Add(title);
+  lightInfo=BoxText("",13,"Muted");lightInfo.Margin=new Thickness(0,3,0,0);label.Children.Add(lightInfo);
   head.Children.Add(label);
   device.Children.Add(head);
-  lightMessage=BoxText("默认只读。启用前请退出其他灯控软件，正常退出时会尝试恢复原灯效。",12,"Muted");
-  lightMessage.TextWrapping=TextWrapping.Wrap;lightMessage.Margin=new Thickness(0,10,0,0);
+  lightMessage=BoxText("检测只读取主板信息。启用前请退出其他灯控软件，正常退出时会尝试恢复原灯效。",12,"Muted");
+  lightMessage.Margin=new Thickness(0,10,0,0);
   device.Children.Add(lightMessage);
   page.Children.Add(BoxCard(device));
+  page.Children.Add(BoxCard(BuildLightEditor()));
 
-  var editor=new StackPanel();
-  var options=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
-  lightZone=PopupButton(delegate{return MsiLightReport.Zones.Select((name,i)=>new MenuChoice(name,lightZoneIndex==i,delegate{lightZoneIndex=i;UpdateLights();})).ToList();});
-  lightMode=PopupButton(delegate{return new List<MenuChoice>{
-   new MenuChoice("常亮",lightModeId==2,delegate{lightModeId=2;UpdateLights();}),
-   new MenuChoice("呼吸",lightModeId==4,delegate{lightModeId=4;UpdateLights();})};});
-  lightBrightness=PopupButton(delegate{return Enumerable.Range(1,5).Select(i=>new MenuChoice(i*20+"%",i==lightLevel,delegate{lightLevel=i;UpdateLights();})).ToList();});
-  LightingOption(options,"灯区",lightZone);
-  LightingOption(options,"效果",lightMode);
-  LightingOption(options,"亮度",lightBrightness);
-  editor.Children.Add(options);
-
-  var colors=new WrapPanel{Margin=new Thickness(0,16,0,14)};
-  lightPreview=new Border{Width=52,Height=34,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,0,9,0)};
-  colors.Children.Add(lightPreview);
-  lightHex=new TextBox{Width=92,MaxLength=7,Height=32,VerticalContentAlignment=VerticalAlignment.Center,
-   Background=Brushes.Transparent,BorderThickness=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Center};
-  lightHex.SetResourceReference(TextBox.ForegroundProperty,"Text");
-  lightHex.SetResourceReference(TextBox.CaretBrushProperty,"Text");
-  var hexFrame=new Border{Child=lightHex,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(7),Margin=new Thickness(0,0,18,0)};
-  hexFrame.SetResourceReference(Border.BorderBrushProperty,"Line");hexFrame.SetResourceReference(Border.BackgroundProperty,"InputBack");
-  AutomationProperties.SetName(lightHex,"十六进制颜色");
-  lightHex.TextChanged+=delegate{
-   int rgb;
-   lightPreview.Background=MsiLightReport.ParseColor(lightHex.Text,out rgb)?LightingBrush(rgb):Brushes.Transparent;
-  };
-  lightHex.Text="#FF8800";colors.Children.Add(hexFrame);
-  foreach(int value in new[]{0xFF555A,0xFF8800,0xFFCC49,0x40C882,0x00BDD3,0x4585FF,0x9455FF,0xF257A4,0xFFF0D7,0xFFFFFF}) {
-   string hex="#"+value.ToString("X6");
-   var chip=new Border{Background=LightingBrush(value),Width=25,Height=25,CornerRadius=new CornerRadius(13),BorderThickness=new Thickness(1)};
-   chip.SetResourceReference(Border.BorderBrushProperty,"Line");
-   var swatch=new Button{Content=chip,ToolTip=hex,Style=TryFindResource("PlainButton") as Style,Padding=new Thickness(3),MinWidth=32,MinHeight=32,Margin=new Thickness(0,0,3,0)};
-   AutomationProperties.SetName(swatch,"选择 "+hex);
-   swatch.Click+=delegate{lightHex.Text=hex;};
-   colors.Children.Add(swatch);
-  }
-  editor.Children.Add(colors);
-  var buttons=new WrapPanel();
-  lightApply=BoxButton("应用灯效",delegate{Run("lighting.color",new CommandArgs().Set("color",lightHex.Text)
-   .Set("zone",lightZoneIndex.ToString()).Set("mode",lightModeId==4?"breath":"solid").Set("brightness",lightLevel.ToString()));},true);
-  lightOff=BoxButton("关闭所选灯区",delegate{Run("lighting.off",new CommandArgs().Set("zone",lightZoneIndex.ToString()));});
-  buttons.Children.Add(lightApply);buttons.Children.Add(lightOff);
-  editor.Children.Add(buttons);
-  page.Children.Add(BoxCard(editor));
   lightFollow=new CheckBox{Style=TryFindResource("Switch") as Style};
   lightLock=new CheckBox{Style=TryFindResource("Switch") as Style};
   lightFollow.Click+=delegate{lightRevision++;lightLastFile=null;LightingWallpaperChanged();};
-  page.Children.Add(Group("本次联动",Footnote("主板接口需要连接支持同步的灯具。多个风扇共用一个分线器时，会一起变化。"),
-   Row("跟随壁纸主色","主屏切换壁纸时为所选接口取色一次。手动改色或关灯后停止跟随。",lightFollow),
-   Row("Windows 锁屏时关灯","暂停所有主板灯区，解锁后恢复锁屏前的灯效。",lightLock)));
+  var links=new StackPanel();
+  links.Children.Add(BoxHeading("本次联动"));
+  var follow=Row("跟随壁纸主色","主屏切换壁纸时更新所选接口。手动改色或关灯会停止跟随。",lightFollow);
+  var onLock=Row("锁屏时关灯","锁定 Windows 时关闭全部接口的灯光，解锁后恢复。",lightLock);
+  follow.Margin=onLock.Margin=new Thickness(0);
+  links.Children.Add(follow);links.Children.Add(BoxDivider());links.Children.Add(onLock);
+  page.Children.Add(BoxCard(links));
   SystemEvents.SessionSwitch+=LightSessionSwitch;
   UpdateLights();
   return page;
  }
- static Brush LightingBrush(int value){return new SolidColorBrush(Color.FromRgb((byte)(value>>16),(byte)(value>>8),(byte)value));}
- void LightingOption(Panel parent,string text,Button button) {
-  var pair=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,16,4)};
-  var label=BoxText(text,13,"Muted");label.VerticalAlignment=VerticalAlignment.Center;label.Margin=new Thickness(0,0,8,0);
-  AutomationProperties.SetName(button,text);
-  pair.Children.Add(label);pair.Children.Add(button);parent.Children.Add(pair);
+
+ FrameworkElement BuildLightEditor() {
+  var editor=new DockPanel();
+  var preview=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,32,0)};
+  var ring=new Grid{Width=144,Height=144};
+  ring.Children.Add(new Border{CornerRadius=new CornerRadius(72),Background=Theme.Hex("#19191D")});
+  lightPreview=new Border{CornerRadius=new CornerRadius(72)};
+  ring.Children.Add(lightPreview);
+  lightCaption=new TextBlock{Foreground=Brushes.White,FontSize=14,FontWeight=FontWeights.SemiBold,
+   HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+  ring.Children.Add(lightCaption);
+  preview.Children.Add(ring);
+  lightHex=new TextBox{MaxLength=7,Height=32,Width=112,TextAlignment=TextAlignment.Center,
+   Style=TryFindResource("Field") as Style,Margin=new Thickness(0,12,0,0)};
+  AutomationProperties.SetName(lightHex,"十六进制颜色");
+  lightHex.Text="#FF8800";
+  preview.Children.Add(lightHex);
+  editor.Children.Add(preview);
+
+  var controls=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+  editor.Children.Add(controls);
+  var options=new UniformGrid{Columns=2};
+  lightZone=PopupButton(delegate{return MsiLightReport.Zones.Select((name,i)=>new MenuChoice(name,lightZoneIndex==i,delegate{lightZoneIndex=i;UpdateLights();})).ToList();});
+  lightZone.Margin=new Thickness(0,0,24,0);
+  lightZone.MinHeight=32;
+  lightZone.ToolTip="需连接支持同步的灯具。共用分线器的灯具会一起变化。";
+  lightMode=BoxSegments(new[]{"常亮","呼吸"},0,i=>{lightModeId=i==1?4:2;UpdateLightPreview();});
+  options.Children.Add(LightingOption("接口",lightZone));
+  options.Children.Add(LightingOption("效果",lightMode));
+  controls.Children.Add(options);
+
+  var colors=new UniformGrid{Rows=1,Margin=new Thickness(0,12,0,12)};
+  var palette=new[]{0xFF555A,0xFF8800,0xFFCC49,0x40C882,0x00BDD3,0x4585FF,0x9455FF,0xF257A4,0xFFF0D7,0xFFFFFF};
+  var names=new[]{"珊瑚红","橙色","金黄","薄荷绿","湖蓝","蓝色","紫色","粉色","暖白","白色"};
+  for(int i=0;i<palette.Length;i++) {
+   int value=palette[i];
+   string hex="#"+value.ToString("X6"),name=names[i]+" "+hex;
+   var chip=new Border{Background=new SolidColorBrush(LightingColor(value)),CornerRadius=new CornerRadius(13),BorderThickness=new Thickness(1)};
+   chip.SetResourceReference(Border.BorderBrushProperty,"Line");
+   var outline=new Border{Child=chip,Width=34,Height=34,CornerRadius=new CornerRadius(17),Padding=new Thickness(2),BorderThickness=new Thickness(2)};
+   lightSwatches.Add(value,outline);
+   var swatch=new Button{Content=outline,ToolTip=name,Style=TryFindResource("PlainButton") as Style,Padding=new Thickness(2)};
+   AutomationProperties.SetName(swatch,"选择"+name);
+   swatch.Click+=delegate{lightHex.Text=hex;};
+   colors.Children.Add(swatch);
+  }
+  controls.Children.Add(LightingOption("颜色",colors));
+  var level=new DockPanel();
+  lightPercent=BoxText("",13,"Text",true);
+  lightPercent.Width=52;lightPercent.TextAlignment=TextAlignment.Right;
+  DockPanel.SetDock(lightPercent,Dock.Right);level.Children.Add(lightPercent);
+  lightBrightness=new Slider{Minimum=1,Maximum=5,Value=lightLevel,TickFrequency=1,SmallChange=1,LargeChange=1,
+   IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center,Style=TryFindResource("ValueSlider") as Style};
+  AutomationProperties.SetName(lightBrightness,"亮度档位");
+  level.Children.Add(lightBrightness);
+  controls.Children.Add(LightingOption("亮度",level));
+  controls.Children.Add(BoxDivider());
+  var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+  lightApply=BoxButton("应用灯效",delegate{Run("lighting.color",new CommandArgs().Set("color",lightHex.Text)
+   .Set("zone",lightZoneIndex.ToString()).Set("mode",lightModeId==4?"breath":"solid").Set("brightness",lightLevel.ToString()));});
+  lightOff=BoxButton("关闭所选灯光",delegate{Run("lighting.off",new CommandArgs().Set("zone",lightZoneIndex.ToString()));});
+  lightOff.Margin=new Thickness(0,0,10,0);lightApply.Margin=new Thickness(0);
+  buttons.Children.Add(lightOff);buttons.Children.Add(lightApply);
+  controls.Children.Add(buttons);
+  lightBrightness.ValueChanged+=delegate{lightLevel=(int)Math.Round(lightBrightness.Value);UpdateLightPreview();};
+  lightHex.TextChanged+=delegate{UpdateLightPreview();};
+  lightPreview.IsVisibleChanged+=delegate{UpdateLightPreview();};
+  return editor;
+ }
+ DockPanel LightingOption(string text,FrameworkElement control) {
+  var row=new DockPanel();
+  var label=BoxText(text);label.Width=48;
+  row.Children.Add(label);row.Children.Add(control);
+  AutomationProperties.SetName(control,text);
+  return row;
+ }
+ static Color LightingColor(int value){return Color.FromRgb((byte)(value>>16),(byte)(value>>8),(byte)value);}
+ // The ring only previews the draft. A change to the editor never sends a report.
+ void UpdateLightPreview() {
+  if(lightApply==null)return;
+  int rgb;
+  bool valid=MsiLightReport.ParseColor(lightHex.Text,out rgb);
+  lightApply.IsEnabled=valid && LightsReady;
+  lightHex.SetResourceReference(TextBox.ForegroundProperty,valid?"Text":"DangerFore");
+  lightCaption.Text=valid?(lightModeId==4?"呼吸预览":"常亮预览"):"输入六位色值";
+  lightPercent.Text=lightLevel*20+"%";
+  AutomationProperties.SetItemStatus(lightBrightness,lightPercent.Text);
+  foreach(var swatch in lightSwatches){
+   if(valid && swatch.Key==rgb)swatch.Value.SetResourceReference(Border.BorderBrushProperty,"Text");
+   else swatch.Value.BorderBrush=Brushes.Transparent;
+  }
+  Color color=LightingColor(rgb),clear=Color.FromArgb(0,color.R,color.G,color.B);
+  var glow=new RadialGradientBrush();
+  Color halo=Color.FromArgb(90,color.R,color.G,color.B);
+  glow.GradientStops.Add(new GradientStop(clear,0.55));
+  glow.GradientStops.Add(new GradientStop(halo,0.71));
+  glow.GradientStops.Add(new GradientStop(color,0.75));
+  glow.GradientStops.Add(new GradientStop(color,0.85));
+  glow.GradientStops.Add(new GradientStop(halo,0.89));
+  glow.GradientStops.Add(new GradientStop(clear,1));
+  lightPreview.Background=glow;
+  double power=valid?lightLevel/5.0:0;
+  lightPreview.Opacity=power;
+  var pulse=valid && lightModeId==4 && lightPreview.IsVisible && SystemParameters.ClientAreaAnimation
+   ?new DoubleAnimation(power,power*0.2,TimeSpan.FromSeconds(1.6)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever}
+   :null;
+  lightPreview.BeginAnimation(OpacityProperty,pulse);
  }
  void UpdateLights() {
   if(lightInfo==null)return;
@@ -115,12 +188,15 @@ public partial class MainWindow {
   lightDetect.IsEnabled=!lightScanning;
   lightEnable.IsEnabled=!testMode && lights!=null && !lightScanning;
   lightEnable.Content=enabled?"恢复并停用":"启用本次控制";
-  bool ready=enabled && !lights.NeedsRecovery;
-  lightApply.IsEnabled=lightOff.IsEnabled=lightLock.IsEnabled=lightFollow.IsEnabled=ready;
-  lightLock.Opacity=lightFollow.Opacity=ready?1:0.45;
+  bool ready=LightsReady;
+  lightEnable.Style=TryFindResource(ready?"SoftButton":"PrimaryButton") as Style;
+  lightApply.Style=TryFindResource(ready?"PrimaryButton":"SoftButton") as Style;
+  lightOff.IsEnabled=lightLock.IsEnabled=lightFollow.IsEnabled=ready;
   SetPopupText(lightZone,MsiLightReport.Zones[lightZoneIndex]);
-  SetPopupText(lightMode,lightModeId==4?"呼吸":"常亮");
-  SetPopupText(lightBrightness,lightLevel*20+"%");
+  AutomationProperties.SetName(lightZone,"灯光接口 "+MsiLightReport.Zones[lightZoneIndex]);
+  lightMode.SelectedIndex=lightModeId==4?1:0;
+  lightBrightness.Value=lightLevel;
+  UpdateLightPreview();
  }
  void LightingVisible(bool on){if(on && lights==null && lightInfo!=null)ScanLights();}
  async void ScanLights() {
@@ -173,7 +249,8 @@ public partial class MainWindow {
     } else if(e.Reason==SessionSwitchReason.SessionUnlock && lights.Suspended){
      lights.Unlock();LightingWallpaperChanged();
     }
-   } catch(Exception err){lightMessage.Text=err.Message;UpdateLights();}
+   } catch(Exception err){lightMessage.Text=err.Message;}
+   finally{UpdateLights();}
   }));
  }
  async void LightingWallpaperChanged() {
@@ -211,7 +288,7 @@ public partial class MainWindow {
   commands.Register("lighting.restore","lighting.restore","恢复启用前的主板灯效并停用控制",a=>ReleaseLights(true));
  }
  CommandResult ApplyLightingCommand(CommandArgs args,bool off) {
-  if(!LightsEnabled || testMode || lightStopping)return CommandResult.Fail("请先在灯光页启用本次控制。");
+  if(!LightsEnabled || testMode || lightStopping)return CommandResult.Fail("请先在“本机”的“灯光”中启用本次控制。");
   int zone=0,level=5,rgb=0;
   string effect=args.Get("mode")??"solid";
   if(args.Has("zone") && (!int.TryParse(args.Get("zone"),out zone) || zone<0 || zone>4))

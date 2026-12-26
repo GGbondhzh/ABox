@@ -38,7 +38,9 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 ## 启动与使用
 
-构建后双击 `ABox.cmd` 或运行 `bin/ABox.exe`。原 `AWall.cmd` 和 `bin/AWall.exe` 共用同一个实例。设置里的“工具箱”可选择启动时显示首页或壁纸页、关闭首页硬件采样、隐藏不常用的导航项。隐藏入口不会停止已在运行的功能。
+构建后双击 `ABox.cmd` 或运行 `bin/ABox.exe`。原 `AWall.cmd` 和 `bin/AWall.exe` 共用同一个实例。侧栏和托盘的“本机”集中提供硬件监控、灯光和风扇。首次打开显示硬件监控，之后在本次运行中会回到上次查看的分区。可点击顶部分段按钮或在按钮上按左右方向键切换。
+
+设置里的“工具箱”可选择启动时显示首页或壁纸页、关闭首页硬件采样、隐藏不常用的导航项。“本机”统一控制这三个分区的侧栏入口。隐藏入口不会停止已在运行的功能。
 
 ### 启动与监控
 
@@ -64,9 +66,9 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 | 页面 | 使用方法 |
 | --- | --- |
 | 首页 | 查看 CPU、内存、GPU 使用率和最高磁盘温度，控制当前壁纸，运行已保存的场景。 |
-| 硬件监控 | 查看最近 31 个采样点、显卡功耗和转速、磁盘温度及分区空间。连接主板传感器后显示 CPU 温度、主板温度和风扇转速。没有读数时显示 `—`。 |
-| 灯光 | 先只读检测主板。退出其他灯控程序后，在界面启用本次控制，再选择接口、颜色、亮度和常亮或呼吸效果。可跟随主屏壁纸取色，或在 Windows 锁屏时关灯。 |
-| 风扇 | 预览静音、均衡、性能三种曲线，或拖动控制点自定义。模拟温度、保存曲线和切换预设都不会接管风扇。 |
+| 本机 → 硬件监控 | 查看最近 31 个采样点、显卡功耗和转速、磁盘温度及分区空间。连接主板传感器后显示 CPU 温度、主板温度和风扇转速。没有读数时显示 `—`。 |
+| 本机 → 灯光 | 选择接口、色板或十六进制色值、亮度和常亮或呼吸效果，圆环实时预览。只读检测通过并退出其他灯控程序后，启用本次控制，再点“应用灯效”。可跟随主屏壁纸取色，或在 Windows 锁屏时关灯。 |
+| 本机 → 风扇 | 预览静音、均衡、性能三种曲线，或拖动各温度对应的占空比滑块自定义。模拟温度、保存曲线和切换预设都不会接管风扇。 |
 | 系统工具 | 检测支持 DDC/CI 的显示器，调整亮度后点击应用。拖入文件计算和比对 SHA-256，也可打开任务管理器、资源监视器等 8 个 Windows 工具。 |
 | 自动化 | 编辑日常、游戏、观影、专注四个场景。可组合壁纸、桌面图标、灯光、风扇预览或释放、显示器亮度。每天定时、切入应用和全局快捷键默认关闭，启用后仅在程序运行时生效。 |
 
@@ -76,9 +78,9 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 首次构建后用 Windows PowerShell 执行一次 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Restore-Lhm.ps1`。脚本将固定版本的 LibreHardwareMonitor 和依赖还原到 `bin\lhm`，无需安装 MSI Center。使用其他构建目录时传入相同的 `-OutputDirectory`。加 `-VerifyOnly` 可离线核对库文件。
 
-1. 可在[启动与监控](#启动与监控)中启用自动连接，或在“硬件监控”和“风扇”页点“连接主板传感器”。手动连接及 `.\bin\ABox.exe --connect-sensors` 优先使用已安装的只读服务。未安装服务时，手动连接会弹出 `ABox.Sensors.exe` 的临时授权提示，普通启动仅查询已有数据源。
+1. 可在[启动与监控](#启动与监控)中启用自动连接，或在“本机”的硬件监控或风扇分区，点“主板传感器”旁的“连接”。手动连接及 `.\bin\ABox.exe --connect-sensors` 优先使用已安装的只读服务。未安装服务时，手动连接会弹出 `ABox.Sensors.exe` 的临时授权提示，普通启动仅查询已有数据源。
 2. 查看 CPU 温度旁的来源、主板温度和风扇转速。风扇页另列零转速通道和有转速通道的占空比。0 RPM 可能表示停转、未连接或主板未反馈。转速和占空比不能用来判定接线或 BIOS 调速模式。
-3. 点“断开只读连接”只断开本次连接，保留下次启动的偏好。退出 ABox 后，服务会结束本次监控。临时 HAWK 驱动随最后一个使用者退出而释放。
+3. 连接后，两个分区只显示监控状态。自动监控可在“设置 → 启动与监控”中关闭。若只手动开启了本次监控，从托盘退出 ABox 即可结束。临时 HAWK 驱动随最后一个使用者退出而释放。
 
 风扇实控和传感器读取使用独立助手。只读连接期间禁止校准。实控仍需具备控制权限、退出冲突的监控及调速程序，并确认选中的 `SYS_FAN1–4` 只连接一把四针机箱风扇、BIOS 已设为 PWM。不要选择水泵、CPU 风扇、分线器或接线不明的接口。校准会短时全速运行。退出时即使收到交还请求的反馈，也应核对实际转速。详见[风扇会话](docs/ARCHITECTURE.md#风扇会话)。
 
@@ -101,6 +103,7 @@ ABox 运行时，可通过 `bin/ABoxCmd.exe` 或兼容入口 `bin/AWallCmd.exe` 
 ```powershell
 .\bin\ABoxCmd.exe help
 .\bin\ABoxCmd.exe hardware.status --json
+.\bin\ABoxCmd.exe app.page name=local
 .\bin\ABoxCmd.exe app.page name=lighting
 .\bin\ABoxCmd.exe fan.status
 .\bin\ABoxCmd.exe scene.apply name=gaming preview=on
@@ -138,7 +141,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - `tools/Test-SensorPacket.ps1` 离线验证温度来源、零转速和数据往返。`.\bin\ABox.Sensors.exe --verify-library` 使用助手内嵌的依赖清单核对本地库，不申请管理员权限或打开设备。
 - `tools/Test-LightingSession.ps1` 默认只读。加 `-Apply -Zone 1` 会真实修改 JARGB 1，让它低亮常亮 1.2 秒后恢复并核对原始报告。`-Zone 0` 作用于全部四个接口。写入前备份到 `test-artifacts/abox/`，遇到其他软件改灯时停止覆盖。控制器回读不代表灯具实际发光。
 - 修改图标后运行 `assets/Draw-ABoxIcon.ps1` 重新生成 `assets/ABox.ico`。
-- 运行 `Start-Process .\bin\ABox.exe -ArgumentList '--test-abox' -Wait` 离屏检查八个页面的浅色和深色界面，结果位于 `test-artifacts/abox/`。将参数改为 `'--test-abox --probe-devices'` 可同时只读检测灯控和显示器，不写入硬件。
+- 运行 `Start-Process .\bin\ABox.exe -ArgumentList '--test-abox' -Wait` 离屏检查六个一级入口、本机分区跳转、返回设置前的页面，以及八个视图的浅色和深色界面。结果位于 `test-artifacts/abox/`。将参数改为 `'--test-abox --probe-devices'` 可同时只读检测灯控和显示器，不写入硬件。
 - 在 Windows PowerShell 下分别运行 `tools/Test-Hardware.ps1`、`tools/Test-Lighting.ps1`、`tools/Test-Fans.ps1`、`tools/Test-Scenes.ps1` 验证采样、灯效报文、风扇安全限制和场景。前两项可加 `-ReadOnlyProbe` 只读探测本机设备。
 
 退出其他 ABox 或 AWall 实例后，从项目根目录运行所需的壁纸自检。自检会实际播放壁纸，结果写入 `%LOCALAPPDATA%\AWall`。

@@ -69,7 +69,11 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 首页和后台任务
 
-`MainWindow.Box.cs` 维护页面缓存，首页和其他工具页首次打开时创建。启动页使用 `startPage` 设置，关闭首页读数会将 `home.metrics` 设为 `off`。隐藏导航项只改 `nav.<页面名>` 设置。窗口隐藏、最小化或切走页面时，`RefreshPageActivity` 停止无关的页面采样并释放首页封面。壁纸播放、已启用的灯光联动和风扇保护各自管理生命周期。正常退出时 `ShutdownBox` 依次请求释放风扇、停止自动化、恢复灯光并取消监控订阅。
+`MainWindow.Box.cs` 维护侧栏与页面缓存，首页和其他工具页首次打开时创建。启动页使用 `startPage` 设置，关闭首页读数会将 `home.metrics` 设为 `off`。导航显示偏好保存在 `nav.<页面名>`。旧配置未设置 `nav.local` 时，原三个入口只要有一个可见就显示“本机”。
+
+`MainWindow.Local.cs` 为“本机”提供固定的分段工具栏。侧栏和托盘通过 `local` 进入本次运行中上一次查看的分区，默认 `hardware`。首页快捷操作和旧命令可直接选择 `hardware`、`lighting`、`fans`。三个分区各自缓存视图和滚动位置，`activePage` 始终记录实际显示的分区，便于从设置返回和按需采样。硬件监控和风扇共用主板传感器连接状态，连接成功后隐藏连接按钮。
+
+窗口隐藏、最小化或切走页面时，`RefreshPageActivity` 停止无关的页面采样并释放首页封面。壁纸播放、已启用的灯光联动和风扇保护各自管理生命周期。正常退出时 `ShutdownBox` 依次请求释放风扇、停止自动化、恢复灯光并取消监控订阅。
 
 ### 桌面安装和更新
 
@@ -94,7 +98,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 只读传感器助手
 
-登录自启沿用当前用户 Run 键中的 `AWall` 兼容项，启动参数为 `--autostart`。桌面版会修复同一源码目录里的旧入口。手动和登录启动共用一次 `MainWindow.Startup`。已安装当前账户的只读服务且 `sensors.auto` 未设为 `off` 时，启动后调用 `SensorLink.StartService()`。从托盘唤回、切换页面或手动断开都不会再次触发自动连接。测试、命令查询和普通启动不会发起 UAC。
+登录自启沿用当前用户 Run 键中的 `AWall` 兼容项，启动参数为 `--autostart`。桌面版会修复同一源码目录里的旧入口。手动和登录启动共用一次 `MainWindow.Startup`。已安装当前账户的只读服务且 `sensors.auto` 未设为 `off` 时，启动后调用 `SensorLink.StartService()`。从托盘唤回或切换分区不会再次触发自动连接。关闭自动监控开关或退出 ABox 可结束监控。测试、命令查询和普通启动不会发起 UAC。
 
 首次启用时，`ABox.SensorSetup.exe` 经 UAC 授权，将内嵌的 `ABox.Sensors.exe` 和逐一核对过的 16 个依赖复制到 `%ProgramFiles%\ABox Sensors`。安装和卸载需使用同一个本机管理员账户。该目录由管理员和 SYSTEM 管理。安装器使用 [CreateService](https://learn.microsoft.com/windows/win32/api/winsvc/nf-winsvc-createservicew) 注册手动启动的 `ABoxSensors`，以 LocalSystem 单独运行，固定程序路径和所有者 SID。普通权限的该用户只有[启动及查询状态权限](https://learn.microsoft.com/windows/win32/services/service-security-and-access-rights)。升级桌面版保留已安装服务，如需更新服务请在设置中卸载并重新开启监控。
 
@@ -139,7 +143,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 |---|---|---|
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
 | `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。 |
-| `app.page` | `name=home\|wallpaper\|hardware\|lighting\|fans\|tools\|automation\|settings` | 显示窗口并切到指定页面 |
+| `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|settings\|hardware\|lighting\|fans` | 显示窗口并切换页面。`local` 打开本机，最后三个值直达本机对应分区 |
 | `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
 | `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |
 | `hardware.history` | | 最近 31 次采样的使用率及温度摘要 |

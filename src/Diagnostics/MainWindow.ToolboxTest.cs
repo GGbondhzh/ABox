@@ -42,12 +42,14 @@ public partial class MainWindow {
    log.AppendLine("OK SHA-256 and cancellation");
    var panel=(FrameworkElement)window.Content;
    HardwareSampler.WaitForCommand("hardware.status");
+   window.TestLocalNavigation();
+   log.AppendLine("OK local navigation, direct routes, cached panes and settings return");
    foreach(bool compact in new[]{false,true}){
     window.darkNow=compact;
     window.Resources.MergedDictionaries[0]=Theme.Palette(compact,false);
     ((System.Windows.Controls.Panel)panel).Background=(Brush)window.FindResource("WindowBg");
     int width=compact?960:1120,height=compact?580:710;
-    foreach(string key in PageIds){
+    foreach(string key in PageIds.Where(id=>id!="local").Concat(LocalIds)){
      window.GoToPage(key);
      if(probe&&!compact&&(key=="lighting"||key=="tools"))window.ProbeView(key,log);
      window.RefreshHomeWallpaper();window.RenderHardware();
@@ -56,6 +58,8 @@ public partial class MainWindow {
      window.Dispatcher.Invoke(DispatcherPriority.Loaded,new Action(delegate{}));
      panel.UpdateLayout();
      if(window.activePage!=key||window.workspace.ActualWidth<=0)throw new InvalidOperationException("Invalid view "+key);
+     if(LocalIds.Contains(key)&&(window.localContent.ActualWidth<=0||window.localTabs.SelectedIndex!=Array.IndexOf(LocalIds,key)))
+      throw new InvalidOperationException("Missing local pane "+key);
      if(key=="home"&&(window.homeTitle.ActualWidth<=0||window.homeCards.ActualWidth<=0))
       throw new InvalidOperationException("Missing dashboard");
      var frame=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
@@ -73,6 +77,33 @@ public partial class MainWindow {
    File.WriteAllText(Path.Combine(dir,"test.txt"),log.ToString());
    if(window!=null)window.Exit();else app.Shutdown();
   }
+ }
+ void TestLocalNavigation(){
+  if(!navigation.ContainsKey("local")||LocalIds.Any(navigation.ContainsKey))
+   throw new InvalidOperationException("Expected a single local sidebar entry");
+  foreach(string style in new[]{"Segments","ValueSlider","Switch","Field"})
+   if(!(TryFindResource(style) is Style))throw new InvalidOperationException("Missing style "+style);
+  Func<string,bool> open=name=>commands.Execute("app.page",new CommandArgs().Set("name",name)).Ok;
+  if(!open("local")||activePage!="hardware"||views.ContainsKey("lighting")||views.ContainsKey("fans"))
+   throw new InvalidOperationException("Local entry should open only the hardware pane");
+  var toolbar=localTabs;
+  for(int i=0;i<LocalIds.Length;i++){
+   var id=LocalIds[i];
+   if(!open(id)||activePage!=id||workspace.Content!=localPage||localContent.Content!=views[id]||toolbar.SelectedIndex!=i)
+    throw new InvalidOperationException("Direct route failed for "+id);
+   var pane=localContent.Content;
+   int next=(i+1)%LocalIds.Length;
+   toolbar.SelectedIndex=next;
+   if(activePage!=LocalIds[next]||localContent.Content!=views[LocalIds[next]])throw new InvalidOperationException("Pane switch failed");
+   toolbar.SelectedIndex=i;
+   ShowSettings(true);ShowSettings(false);
+   if(activePage!=id||localContent.Content!=pane)throw new InvalidOperationException("Lost pane on return from settings");
+   GoToPage("home");
+   if(!open("local")||activePage!=id||localTabs!=toolbar||localContent.Content!=pane)
+    throw new InvalidOperationException("Lost local selection or recreated pane");
+  }
+  if(open("nonexistent")||sensorButtons.Count!=2||LightsEnabled||fanClient.Busy||SensorLink.Active)
+   throw new InvalidOperationException("Unexpected route or device state");
  }
  // Pump the dispatcher while the same read-only operations used by the two views complete.
  void ProbeView(string key,StringBuilder log){

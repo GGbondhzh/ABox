@@ -43,7 +43,6 @@ internal sealed class FanClient {
  }
  public void Begin(FanApproval approval,bool confirmedPwm){
   if(Busy||!approval.Valid(approval.Channel,approval.Curve,confirmedPwm,false)||Missing()!="")throw new InvalidOperationException("调速助手不可用。");
-  feedback="正在核对主板与通道…";failure="";finished=stopping=false;channel=approval.Channel;
   var proc=new Process{StartInfo=new ProcessStartInfo(AppPaths.InBase("ABox.Service.exe"),"--fan-session"){
    WorkingDirectory=AppPaths.BaseDir,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
    RedirectStandardOutput=true,StandardOutputEncoding=new UTF8Encoding(false)}};
@@ -54,6 +53,7 @@ internal sealed class FanClient {
   };
   try{
    if(!proc.Start())throw new IOException("无法启动助手。");
+   feedback="正在核对主板与通道…";failure="";finished=stopping=false;channel=approval.Channel;
    receipt=new FanReceipt();child=proc;
    BoardTelemetry.Session(true);
    proc.BeginOutputReadLine();

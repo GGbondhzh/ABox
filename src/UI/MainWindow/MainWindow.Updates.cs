@@ -25,10 +25,11 @@ public partial class MainWindow {
   });
  }
  FrameworkElement BuildUpdateCard(){
-  var row=new DockPanel{Margin=new Thickness(14,12,4,12)};
+  var row=new DockPanel{Margin=new Thickness(18,12,10,12)};
   var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
   updateCheck=BoxButton("检查更新",delegate{Run("app.update.check");});
   updateInstall=BoxButton("更新并重启",InstallUpdate,true);updateInstall.Visibility=Visibility.Collapsed;
+  updateCheck.Margin=updateInstall.Margin=new Thickness(0,0,8,0);
   actions.Children.Add(updateCheck);actions.Children.Add(updateInstall);
   DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
   var labels=new StackPanel{Margin=new Thickness(0,0,12,0)};

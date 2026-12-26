@@ -36,23 +36,25 @@ public partial class MainWindow {
 
  FrameworkElement BuildUtilitiesCard() {
   var content=new StackPanel();
-  var heading=new DockPanel{Margin=new Thickness(0,0,0,10)};
-  var local=BoxText("仅在本机计算",12,"Muted");DockPanel.SetDock(local,Dock.Right);heading.Children.Add(local);
-  heading.Children.Add(BoxText("文件校验  ·  SHA-256",16,"Text",true));content.Children.Add(heading);
+  var heading=new DockPanel();
+  var local=BoxText("SHA-256   ·   仅在本机计算",12,"Muted");local.Margin=new Thickness(0,0,0,12);
+  DockPanel.SetDock(local,Dock.Right);heading.Children.Add(local);
+  heading.Children.Add(BoxHeading("文件校验"));content.Children.Add(heading);
 
   var picker=new DockPanel();
   var buttons=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-  var select=BoxButton("选择文件",SelectHashFile);
+  var select=BoxButton("选择文件…",SelectHashFile,true);
   hashCancel=BoxButton("取消",CancelHash);
   hashCancel.Margin=new Thickness(0,0,8,0);hashCancel.Visibility=Visibility.Collapsed;
   select.Margin=new Thickness(0);
   buttons.Children.Add(hashCancel);buttons.Children.Add(select);DockPanel.SetDock(buttons,Dock.Right);picker.Children.Add(buttons);
+  var fileIcon=BoxGlyph("\uE8A5",23);fileIcon.Margin=new Thickness(0,0,12,0);picker.Children.Add(fileIcon);
   var fileLabel=new StackPanel{Margin=new Thickness(0,0,10,0),VerticalAlignment=VerticalAlignment.Center};
-  hashName=BoxText("拖入一个文件，或点击右侧按钮",13,"Text",true);
+  hashName=BoxText("将文件拖到这里",13,"Text",true);
   hashName.TextTrimming=TextTrimming.CharacterEllipsis;hashName.TextWrapping=TextWrapping.NoWrap;
-  hashHint=BoxText("可与发布者提供的校验值比较。",12,"Muted");hashHint.Margin=new Thickness(0,4,0,0);
+  hashHint=BoxText("选取文件后自动计算校验值。",12,"Muted");hashHint.Margin=new Thickness(0,3,0,0);
   fileLabel.Children.Add(hashName);fileLabel.Children.Add(hashHint);picker.Children.Add(fileLabel);
-  hashDrop=new Border{CornerRadius=new CornerRadius(9),Padding=new Thickness(13),BorderThickness=new Thickness(1),Child=picker,AllowDrop=true};
+  hashDrop=new Border{CornerRadius=new CornerRadius(11),Padding=new Thickness(14,12,12,12),BorderThickness=new Thickness(1),Child=picker,AllowDrop=true};
   hashDrop.SetResourceReference(Border.BorderBrushProperty,"Line");hashDrop.SetResourceReference(Border.BackgroundProperty,"Group");
   hashDrop.PreviewDragOver+=delegate(object sender,DragEventArgs e) {
    e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
@@ -76,30 +78,26 @@ public partial class MainWindow {
   hashCopy.IsEnabled=false;hashCopy.Margin=new Thickness(9,0,0,0);
   content.Children.Add(HashRow("计算结果",hashResult,hashCopy));
   hashExpected=HashField(false);
-  hashExpected.TextChanged+=delegate{CompareHash();};
   var clear=BoxButton("清空",delegate{hashExpected.Clear();});
-  clear.Margin=new Thickness(9,0,0,0);
+  clear.IsEnabled=false;clear.Margin=new Thickness(9,0,0,0);
+  hashExpected.TextChanged+=delegate{clear.IsEnabled=hashExpected.Text.Length!=0;CompareHash();};
   content.Children.Add(HashRow("参考值",hashExpected,clear));
   hashComparison=BoxText("",12,"Muted");hashComparison.Margin=new Thickness(75,6,0,0);
   content.Children.Add(hashComparison);CompareHash();
   Closed+=delegate{CancelHash();};
-  var panel=new StackPanel();panel.Children.Add(BoxCard(content));return panel;
+  return BoxCard(content);
  }
  TextBox HashField(bool readOnly) {
-  var input=new TextBox{FontFamily=new FontFamily("Consolas"),FontSize=13,IsReadOnly=readOnly,MaxLength=256,
-   VerticalContentAlignment=VerticalAlignment.Center,Background=Brushes.Transparent,BorderThickness=new Thickness(0),
+  return new TextBox{Style=TryFindResource("Field") as Style,FontFamily=new FontFamily("Consolas"),FontSize=13,
+   IsReadOnly=readOnly,MaxLength=256,VerticalContentAlignment=VerticalAlignment.Center,
    HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,IsUndoEnabled=!readOnly,AllowDrop=false};
-  input.SetResourceReference(TextBox.ForegroundProperty,"Text");input.SetResourceReference(TextBox.CaretBrushProperty,"Text");
-  return input;
  }
  FrameworkElement HashRow(string name,TextBox field,Button button) {
   var row=new DockPanel{Margin=new Thickness(0,10,0,0)};
   var title=BoxText(name,13,"Muted");title.Width=75;row.Children.Add(title);
   DockPanel.SetDock(button,Dock.Right);row.Children.Add(button);
   AutomationProperties.SetName(field,name);
-  var frame=new Border{Child=field,Padding=new Thickness(8,3,8,3),MinHeight=32,CornerRadius=new CornerRadius(7),BorderThickness=new Thickness(1)};
-  frame.SetResourceReference(Border.BorderBrushProperty,"Line");frame.SetResourceReference(Border.BackgroundProperty,"InputBack");
-  row.Children.Add(frame);return row;
+  row.Children.Add(field);return row;
  }
  void SelectHashFile() {
   var dialog=new OpenFileDialog{Title="选择要校验的文件",Filter="所有文件|*.*",Multiselect=false,CheckFileExists=true};
@@ -116,7 +114,7 @@ public partial class MainWindow {
  }
  void CompareHash() {
   string expected=hashExpected.Text.Trim();
-  string hint="可粘贴 64 位十六进制 SHA-256 校验值，不区分大小写。",color="Muted";
+  string hint="粘贴发布者提供的校验值进行比对，不区分大小写。",color="Muted";
   if(expected.Length>0) {
    if(expected.Length!=64 || !System.Linq.Enumerable.All(expected,Uri.IsHexDigit)){hint="参考值必须为 64 位十六进制字符。";color="DangerFore";}
    else if(hashResult.Text.Length==0)hint="参考值已就绪，等待计算结果。";

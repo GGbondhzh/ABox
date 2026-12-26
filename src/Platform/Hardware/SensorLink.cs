@@ -47,7 +47,7 @@ internal sealed class SensorLink {
  static void StartLink(bool useService){
   lock(gate){
    if(current!=null){
-    if(current.service!=useService)throw new InvalidOperationException("请先断开当前传感器连接。");
+    if(current.service!=useService)throw new InvalidOperationException("主板监控已在运行，无法同时启用另一种读取方式。");
     return;
    }
    string missing=useService?null:Missing();

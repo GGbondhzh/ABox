@@ -4,53 +4,52 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace AWall {
 public partial class MainWindow {
  // A page may be detached without stopping its work (playback, lighting or fan supervision).
- static readonly string[] PageIds={"home","wallpaper","hardware","lighting","fans","tools","automation","settings"};
- static readonly string[] PageLabels={"首页","壁纸","硬件监控","灯光","风扇","系统工具","自动化","设置"};
- static readonly string[] PageIcons={"\uE80F","\uE91B","\uE9D9","\uEA80","\uE9CA","\uE90F","\uE945","\uE713"};
+ static readonly string[] PageIds={"home","wallpaper","local","tools","automation","settings"};
+ static readonly string[] PageLabels={"首页","壁纸","本机","系统工具","自动化","设置"};
+ static readonly string[] PageIcons={"\uE80F","\uE91B","\uE7F4","\uE90F","\uE945","\uE713"};
  readonly Dictionary<string,Button> navigation=new Dictionary<string,Button>();
  readonly Dictionary<string,FrameworkElement> views=new Dictionary<string,FrameworkElement>();
  readonly ContentControl workspace=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
  string activePage,previousPage="home",lastLightSource;
  bool boxStopped,showHomeMetrics=true;
  void RegisterBoxCommands(){
-  commands.Register("app.page","app.page name=home|wallpaper|hardware|lighting|fans|tools|automation|settings","打开工具箱中的页面",delegate(CommandArgs a){
+  commands.Register("app.page","app.page name="+String.Join("|",PageIds.Concat(LocalIds)),"打开工具箱页面或本机中的指定功能",delegate(CommandArgs a){
    var name=(a.Get("name")??"").ToLowerInvariant();
-   if(!PageIds.Contains(name))return CommandResult.Fail("找不到这个页面。");
-   GoToPage(name);ShowMain();return CommandResult.Success("已打开"+PageLabels[Array.IndexOf(PageIds,name)]+"。");
+   int page=Array.IndexOf(PageIds,name),section=Array.IndexOf(LocalIds,name);
+   if(page<0&&section<0)return CommandResult.Fail("找不到这个页面。");
+   GoToPage(name);if(!testMode)ShowMain();
+   return CommandResult.Success("已打开"+(page>=0?PageLabels[page]:"本机 · "+LocalLabels[section])+"。");
   });
   RegisterHardwareCommands();RegisterLightingCommands();RegisterFanCommands();
   RegisterTools();RegisterScenes();RegisterUpdateCommands();
  }
  void OpenBoxPage(string name){Run("app.page",new CommandArgs().Set("name",name));}
- void BuildBoxShell(Grid wall){
-  views.Add("wallpaper",wall);views.Add("settings",settingsPage);
+ void BuildBoxShell(FrameworkElement wall){
+  views.Add("wallpaper",wall);views.Add("settings",BuildSettings());
   var shell=new DockPanel();Content=shell;
-  var rail=new DockPanel{Width=154,Margin=new Thickness(10,0,10,14)};
+  var rail=new DockPanel{Width=150,Margin=new Thickness(12,0,12,16)};
   DockPanel.SetDock(rail,Dock.Left);shell.Children.Add(rail);
-  var brand=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(12,23,0,30)};
-  brand.Children.Add(new Image{Source=Icon,Width=33,Height=33});
-  var title=BoxText("ABox",23,"Text",true);title.Margin=new Thickness(9,0,0,0);brand.Children.Add(title);
+  var brand=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(12,23,0,25)};
+  brand.Children.Add(new Image{Source=Icon,Width=32,Height=32});
+  var title=BoxText("ABox",21,"Text",true);title.Margin=new Thickness(9,0,0,0);brand.Children.Add(title);
   DockPanel.SetDock(brand,Dock.Top);rail.Children.Add(brand);
   var column=new StackPanel();
   for(int i=0;i<PageIds.Length;i++){
    string key=PageIds[i];var row=new StackPanel{Orientation=Orientation.Horizontal};
-   var glyph=BoxGlyph(PageIcons[i],17,"Muted");row.Children.Add(glyph);
-   var label=BoxText(PageLabels[i],14);label.Margin=new Thickness(14,0,0,0);row.Children.Add(label);
+   var glyph=BoxGlyph(PageIcons[i],18);glyph.Width=22;glyph.TextAlignment=TextAlignment.Center;row.Children.Add(glyph);
+   var label=BoxText(PageLabels[i],14);label.Margin=new Thickness(11,0,0,0);row.Children.Add(label);
    var b=new Button{Content=row,Style=TryFindResource("PlainButton") as Style,HorizontalContentAlignment=HorizontalAlignment.Left,
-     Padding=new Thickness(14,0,0,0),Height=42,Margin=new Thickness(0,0,0,4)};
+     Padding=new Thickness(12,0,0,0),Height=42,Margin=new Thickness(0,0,0,3)};
    AutomationProperties.SetName(b,PageLabels[i]);b.Click+=delegate{GoToPage(key);};
    navigation.Add(key,b);
    if(key=="settings"){DockPanel.SetDock(b,Dock.Bottom);rail.Children.Add(b);}
-   else{
-    if(key=="tools"){var line=new Border{Height=1,Margin=new Thickness(12,10,12,16)};line.SetResourceReference(Border.BackgroundProperty,"Line");column.Children.Add(line);}
-    column.Children.Add(b);
-   }
+   else column.Children.Add(b);
   }
   rail.Children.Add(column);
   var content=new DockPanel{Margin=new Thickness(0,12,12,6)};shell.Children.Add(content);
@@ -58,8 +57,8 @@ public partial class MainWindow {
   DockPanel.SetDock(bottom,Dock.Bottom);content.Children.Add(bottom);
   var note=BoxGlyph("\uE946",13,"Faint");note.Margin=new Thickness(0,0,8,0);bottom.Children.Add(note);
   status.Text="就绪";status.FontSize=12;status.TextTrimming=TextTrimming.CharacterEllipsis;bottom.Children.Add(Fg(status,"Muted"));
-  var frame=new Border{CornerRadius=new CornerRadius(16),BorderThickness=new Thickness(1),Child=workspace};
-  frame.SetResourceReference(Border.BackgroundProperty,"Surface");frame.SetResourceReference(Border.BorderBrushProperty,"Line");
+  var frame=new Border{CornerRadius=new CornerRadius(20),BorderThickness=new Thickness(1),Child=workspace};
+  frame.SetResourceReference(Border.BackgroundProperty,"Workspace");frame.SetResourceReference(Border.BorderBrushProperty,"CardLine");
   content.Children.Add(frame);
   RefreshNavigation();
   GoToPage(testMode||LoadSetting("startPage")=="wallpaper"?"wallpaper":"home");
@@ -68,7 +67,7 @@ public partial class MainWindow {
  }
  FrameworkElement BuildBoxPreferences(){
   showHomeMetrics=testMode||LoadSetting("home.metrics")!="off";
-  var metrics=Fg(new CheckBox{IsChecked=showHomeMetrics},"Text");
+  var metrics=new CheckBox{IsChecked=showHomeMetrics,Style=TryFindResource("Switch") as Style};
   metrics.Click+=delegate{
    showHomeMetrics=metrics.IsChecked==true;
    SaveSetting("home.metrics",showHomeMetrics?"on":"off");
@@ -77,22 +76,29 @@ public partial class MainWindow {
   };
   var startup=SceneSelect(new[]{"首页","壁纸"},LoadSetting("startPage")=="wallpaper"?1:0,
    i=>SaveSetting("startPage",i==1?"wallpaper":"home"));
-  var toggles=new WrapPanel{Margin=new Thickness(14,12,12,6)};
+  var toggles=new WrapPanel();
   for(int i=1;i<PageIds.Length-1;i++){
    string id=PageIds[i];
-   var toggle=Fg(new CheckBox{Content=PageLabels[i],Margin=new Thickness(0,3,21,8),IsChecked=PageEnabled(id)},"Text");
+   var toggle=new CheckBox{Content=PageLabels[i],Style=TryFindResource("Switch") as Style,Margin=new Thickness(20,0,0,0),IsChecked=PageEnabled(id)};
    toggle.Click+=delegate{SaveSetting("nav."+id,toggle.IsChecked==true?"on":"off");RefreshNavigation();};
    toggles.Children.Add(toggle);
   }
-  return Group("工具箱",Footnote("勾选要显示的导航入口。隐藏入口不会停止已启动的功能，仍可通过命令行打开。"),
-   Row("启动页面",null,startup),Row("在首页显示硬件读数","关闭后，停留在首页时不再定时采样。",metrics),toggles);
+  return Group("工具箱",Footnote("隐藏侧栏入口后，已启动的功能会继续运行，也可通过命令行打开。"),
+   Row("启动页面",null,startup),Row("在首页显示硬件读数","关闭后，停留在首页时不再定时采样。",metrics),Row("侧栏显示",null,toggles));
  }
- bool PageEnabled(string id){return id=="home"||id=="settings"||LoadSetting("nav."+id)!="off";}
+ bool PageEnabled(string id){
+  if(id=="home"||id=="settings")return true;
+  string value=LoadSetting("nav."+id);
+  if(id=="local"&&value==null)return LocalIds.Any(key=>LoadSetting("nav."+key)!="off");
+  return value!="off";
+ }
  void RefreshNavigation(){
   foreach(var pair in navigation)pair.Value.Visibility=PageEnabled(pair.Key)?Visibility.Visible:Visibility.Collapsed;
  }
  void GoToPage(string key){
+  if(key=="local")key=localSection;
   if(activePage==key)return;
+  int section=Array.IndexOf(LocalIds,key);
   FrameworkElement view;
   if(!views.TryGetValue(key,out view)){
    FrameworkElement page;
@@ -105,18 +111,17 @@ public partial class MainWindow {
     case "automation":page=BuildAutomation();break;
     default:return;
    }
-   view=new ScrollViewer{Content=page,Style=TryFindResource("SlimScroll") as Style,
-    HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
-    Padding=new Thickness(26,21,26,18),Focusable=false};
+   view=section<0?page:PageScroll(page);
    views.Add(key,view);
   }
   if(key=="settings")previousPage=activePage??"home";
-  activePage=key;workspace.Content=view;
+  activePage=key;
+  workspace.Content=section<0?view:ShowLocalSection(section,view);
   foreach(var pair in navigation){
-   var b=pair.Value;bool selected=pair.Key==key;
-   if(selected)b.SetResourceReference(BackgroundProperty,"Selected");else b.Background=Brushes.Transparent;
+   var b=pair.Value;bool selected=pair.Key==(section<0?key:"local");
+   if(selected)b.SetResourceReference(BackgroundProperty,"RailSelection");else b.Background=Brushes.Transparent;
+   AutomationProperties.SetItemStatus(b,selected?"当前页面":"");
    var row=(Panel)b.Content;
-   Fg((TextBlock)row.Children[0],selected?"Accent":"Muted");
    var label=Fg((TextBlock)row.Children[1],selected?"Accent":"Text");
    label.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
   }
@@ -142,19 +147,58 @@ public partial class MainWindow {
    try{stop();}catch(Exception e){TransitionLog("shutdown: "+e.Message);}
   }
  }
- // Common WPF controls for toolbox pages. Use dynamic brushes so all open pages follow theme changes.
- StackPanel BoxPage(string title,string subtitle){
-  var p=new StackPanel();
-  p.Children.Add(BoxText(title,24,"Text",true));
-  var sub=BoxText(subtitle,13,"Muted");sub.Margin=new Thickness(0,5,0,21);p.Children.Add(sub);
-  return p;
+ // Shared desktop controls. The heading stays in view while the content scrolls.
+ FrameworkElement PageLayout(string title,FrameworkElement content,FrameworkElement center=null,FrameworkElement trailing=null){
+  var layout=new DockPanel();
+  var bar=new Grid{Margin=new Thickness(26,19,26,18),MinHeight=38};
+  DockPanel.SetDock(bar,Dock.Top);layout.Children.Add(bar);
+  var heading=BoxText(title,26,"Text",true);heading.HorizontalAlignment=HorizontalAlignment.Left;bar.Children.Add(heading);
+  if(center!=null){center.HorizontalAlignment=HorizontalAlignment.Center;bar.Children.Add(center);}
+  if(trailing!=null){trailing.HorizontalAlignment=HorizontalAlignment.Right;bar.Children.Add(trailing);}
+  layout.Children.Add(content);return layout;
+ }
+ ScrollViewer PageScroll(FrameworkElement page){
+  return new ScrollViewer{Content=page,Style=TryFindResource("SlimScroll") as Style,
+   HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+   Padding=new Thickness(26,0,26,14),Focusable=false};
+ }
+ ListBox BoxSegments(string[] labels,int selected,Action<int> changed){
+  var list=new ListBox{Style=TryFindResource("Segments") as Style,SelectionMode=SelectionMode.Single,
+   VerticalAlignment=VerticalAlignment.Center};
+  foreach(string label in labels){
+   var item=new ListBoxItem{Content=label,ToolTip=label};
+   // A Ctrl-click on the active item must not clear the selection. Only a custom fan
+   // curve can intentionally clear its preset through SelectedIndex.
+   item.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+    if(item.IsSelected&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){item.Focus();e.Handled=true;}
+   };
+   list.Items.Add(item);
+  }
+  list.SelectedIndex=selected;
+  list.SelectionChanged+=delegate{if(list.SelectedIndex>=0)changed(list.SelectedIndex);};
+  // UniformGrid has no intrinsic navigation axis. Always select on left/right, even at the ends.
+  list.PreviewKeyDown+=delegate(object sender,KeyEventArgs args){
+   if(args.Key==Key.Space&&(Keyboard.Modifiers&ModifierKeys.Control)!=0){args.Handled=true;return;}
+   if(args.Key!=Key.Left&&args.Key!=Key.Right)return;
+   int next=Math.Max(0,Math.Min(labels.Length-1,list.SelectedIndex+(args.Key==Key.Right?1:-1)));
+   list.SelectedIndex=next;((ListBoxItem)list.Items[next]).Focus();args.Handled=true;
+  };
+  return list;
  }
  Border BoxCard(UIElement content){
-  var b=new Border{Child=content,CornerRadius=new CornerRadius(12),Padding=new Thickness(14),
-   BorderThickness=new Thickness(1),Margin=new Thickness(0,0,0,12)};
-  b.SetResourceReference(Border.BackgroundProperty,"ButtonBack");b.SetResourceReference(Border.BorderBrushProperty,"Line");
-  return b;
+  var card=new Border{Child=content,CornerRadius=new CornerRadius(16),Padding=new Thickness(18,16,18,16),
+   BorderThickness=new Thickness(1),Margin=new Thickness(0,0,0,14)};
+  card.SetResourceReference(Border.BackgroundProperty,"Card");
+  card.SetResourceReference(Border.BorderBrushProperty,"CardLine");return card;
  }
+ TextBlock BoxHeading(string title){
+  var text=BoxText(title,16,"Text",true);text.Margin=new Thickness(0,0,0,12);return text;
+ }
+ Border BoxDivider(){
+  var line=new Border{Height=1,Margin=new Thickness(0,12,0,12)};
+  line.SetResourceReference(Border.BackgroundProperty,"Line");return line;
+ }
+ // Common WPF controls for toolbox pages. Use dynamic brushes so all open pages follow theme changes.
  TextBlock BoxText(string text,double size=13,string color="Text",bool bold=false){
   return Fg(new TextBlock{Text=text,FontSize=size,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center,
     FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal},color);

@@ -37,7 +37,7 @@ public partial class MainWindow {
   startupHint.Text=sensorSetupBusy?"正在等待 Windows 授权和服务配置…":
    !sensorInstalled?"首次开启监控需授权安装只读服务。以后随 ABox 启动，不接管风扇。":
    monitorSwitch.IsChecked==true?"只读服务已安装。关闭窗口后仍在托盘监控，从托盘退出可停止监控。":
-   "自动监控已关闭。需要时可在硬件监控页手动连接。";
+   "自动监控已关闭。需要时可在“本机”的硬件监控中手动连接。";
  }
  void StartMonitoring(bool manual){
   if(testMode||boxStopped||exiting||fanClient.Busy||SensorLink.Active||sensorSetupBusy)return;

@@ -13,7 +13,7 @@ public partial class MainWindow {
  readonly DispatcherTimer sceneTimer=new DispatcherTimer();
  TextBlock sceneStatus;
  StackPanel sceneEditor;
- Button[] sceneTabs=new Button[4];
+ readonly WrapPanel sceneActions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
  string lastProcess;
  bool watchProcess;
  void RegisterScenes(){
@@ -92,16 +92,17 @@ public partial class MainWindow {
   ApplySceneFromUi(SceneRule.Ids[i]);return true;
  }
  FrameworkElement BuildAutomation(){
-  var page=BoxPage("自动化","保存后可从首页、快捷键或命令行运行。自动触发只在 ABox 运行时生效。");
-  var tabs=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Columns=4,Margin=new Thickness(0,0,-8,6)};
-  for(int i=0;i<rules.Length;i++){
-   int index=i;
-   tabs.Children.Add(sceneTabs[i]=BoxButton(SceneRule.Names[i],delegate{EditScene(index);}));
-  }
-  page.Children.Add(tabs);
-  sceneEditor=new StackPanel();page.Children.Add(sceneEditor);
-  sceneStatus=BoxText("",13,"Muted");page.Children.Add(sceneStatus);
-  EditScene(0);return page;
+  var page=new DockPanel();
+  var tabs=BoxSegments(SceneRule.Names,0,EditScene);tabs.Width=360;
+  AutomationProperties.SetName(tabs,"选择场景");
+  var footer=new DockPanel{Margin=new Thickness(26,8,18,9)};
+  DockPanel.SetDock(footer,Dock.Bottom);page.Children.Add(footer);
+  DockPanel.SetDock(sceneActions,Dock.Right);footer.Children.Add(sceneActions);
+  sceneStatus=BoxText("",12,"Muted");sceneStatus.Margin=new Thickness(0,0,12,8);
+  sceneStatus.TextWrapping=TextWrapping.NoWrap;sceneStatus.TextTrimming=TextTrimming.CharacterEllipsis;
+  sceneStatus.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=sceneStatus});footer.Children.Add(sceneStatus);
+  sceneEditor=new StackPanel();page.Children.Add(PageScroll(sceneEditor));
+  EditScene(0);return PageLayout("自动化",page,tabs);
  }
  Button SceneSelect(string[] labels,int selected,Action<int> change){
   Button result=null;
@@ -112,20 +113,15 @@ public partial class MainWindow {
   SetPopupText(result,labels[index]);result.MinWidth=128;return result;
  }
  TextBox SceneField(string value,string label,double width){
-  var text=new TextBox{Text=value??"",Width=width,MaxLength=100,FontSize=13,Padding=new Thickness(8,5,8,5),VerticalContentAlignment=VerticalAlignment.Center};
-  Fg(text,"Text");text.SetResourceReference(Control.BackgroundProperty,"InputBack");text.SetResourceReference(Control.BorderBrushProperty,"ButtonLine");
+  var text=new TextBox{Text=value??"",Width=width,MaxLength=100,Style=TryFindResource("Field") as Style};
   AutomationProperties.SetName(text,label);
   return text;
  }
  void EditScene(int index){
   sceneStatus.Text="";
-  for(int i=0;i<rules.Length;i++)sceneTabs[i].Style=TryFindResource(i==index?"PrimaryButton":"SoftButton") as Style;
   sceneEditor.Children.Clear();
   var r=rules[index];
   var draft=new SceneRule{Wall=r.Wall,Icons=r.Icons,Fan=r.Fan,Light=r.Light};
-  var actions=new StackPanel();
-  actions.Children.Add(Row("壁纸",null,SceneSelect(SceneRule.WallOptions,r.Wall,v=>draft.Wall=v)));
-  actions.Children.Add(Row("桌面图标",null,SceneSelect(SceneRule.IconOptions,r.Icons,v=>draft.Icons=v)));
   var light=new StackPanel{Orientation=Orientation.Horizontal};
   var color=SceneField(r.Color,"灯光颜色",96);color.MaxLength=7;color.Margin=new Thickness(0,0,10,0);
   color.Visibility=r.Light==2?Visibility.Visible:Visibility.Collapsed;
@@ -133,29 +129,29 @@ public partial class MainWindow {
   light.Children.Add(SceneSelect(SceneRule.LightOptions,r.Light,delegate(int v){
    draft.Light=v;color.Visibility=v==2?Visibility.Visible:Visibility.Collapsed;
   }));
-  actions.Children.Add(Row("灯光","需在灯光页启用本次控制。颜色会应用到全部已启用灯区。",light));
-  actions.Children.Add(Row("风扇","预览仅选择待用曲线，不会自动接管。",SceneSelect(SceneRule.FanOptions,r.Fan,v=>draft.Fan=v)));
   var brightness=new StackPanel{Orientation=Orientation.Horizontal};
-  var enable=Fg(new CheckBox{Content="调整",IsChecked=r.Brightness.HasValue,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,12,0)},"Text");
+  var enable=new CheckBox{Style=TryFindResource("Switch") as Style,IsChecked=r.Brightness.HasValue,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(16,0,0,0)};
+  AutomationProperties.SetName(enable,"调整显示器亮度");
   var display=SceneField(r.Display.ToString(),"显示器编号",42);
   var percent=SceneField((r.Brightness??60).ToString(),"亮度百分比",56);
   display.IsEnabled=percent.IsEnabled=enable.IsChecked==true;
   enable.Click+=delegate{display.IsEnabled=percent.IsEnabled=enable.IsChecked==true;};
-  brightness.Children.Add(enable);brightness.Children.Add(BoxText("屏幕  "));brightness.Children.Add(display);
-  brightness.Children.Add(BoxText("    亮度  "));brightness.Children.Add(percent);brightness.Children.Add(BoxText("  %"));
-  actions.Children.Add(Row("显示器","编号以系统工具页的检测结果为准。",brightness));
-  var actionCard=BoxCard(actions);actionCard.Padding=new Thickness(3,2,3,2);
-  sceneEditor.Children.Add(actionCard);
-  var triggers=new StackPanel();
+  brightness.Children.Add(BoxText("屏幕  "));brightness.Children.Add(display);
+  brightness.Children.Add(BoxText("    亮度  "));brightness.Children.Add(percent);brightness.Children.Add(BoxText("  %"));brightness.Children.Add(enable);
+  sceneEditor.Children.Add(Group("场景动作",null,
+   Row("壁纸",null,SceneSelect(SceneRule.WallOptions,r.Wall,v=>draft.Wall=v)),
+   Row("桌面图标",null,SceneSelect(SceneRule.IconOptions,r.Icons,v=>draft.Icons=v)),
+   Row("灯光","先在“本机”启用灯控。场景将控制全部接口。",light),
+   Row("风扇","预览曲线不会接管风扇。",SceneSelect(SceneRule.FanOptions,r.Fan,v=>draft.Fan=v)),
+   Row("显示器","屏幕编号可在系统工具中查看。",brightness)));
   var at=SceneField(r.At,"每日执行时间",102);
   var process=SceneField(r.Process,"前台进程名",194);
-  var hotkey=Fg(new CheckBox{Content=HotkeyText(index),IsChecked=r.Hotkey},"Text");
-  triggers.Children.Add(Row("每天定时","24 小时制，例如 21:30，留空关闭。",at));
-  triggers.Children.Add(Row("切入应用","切到指定程序时运行，例如 notepad.exe，留空关闭。",process));
-  triggers.Children.Add(Row("全局快捷键",r.Hotkey&&!boundKeys[index]?"快捷键当前不可用，保存时会重试。":null,hotkey));
-  var triggerCard=BoxCard(triggers);triggerCard.Padding=new Thickness(3,2,3,2);
-  sceneEditor.Children.Add(triggerCard);
-  var buttons=new WrapPanel();
+  var hotkey=new CheckBox{IsChecked=r.Hotkey,Style=TryFindResource("Switch") as Style};
+  sceneEditor.Children.Add(Group("触发条件",Footnote("仅在 ABox 运行时自动触发。保存后也可以从首页或命令行运行。"),
+   Row("每天定时","使用 24 小时制，如 21:30。留空关闭。",at),
+   Row("切入应用","输入进程名，如 notepad.exe。留空关闭。",process),
+   Row("全局快捷键",HotkeyText(index)+(r.Hotkey&&!boundKeys[index]?"  ·  快捷键被占用，保存时会重试。":""),hotkey)));
+  sceneActions.Children.Clear();
   Func<bool> save=delegate{
    int screen,level;
    if(enable.IsChecked==true){
@@ -168,7 +164,7 @@ public partial class MainWindow {
    var error=draft.Validate();
    if(error!=null){SetStatus(error);return false;}
    bool newBinding=draft.Hotkey&&!boundKeys[index];
-   if(newBinding&&!SceneTriggers.Bind(windowHandle,index)){SetStatus("快捷键已被占用，请先取消勾选。");return false;}
+   if(newBinding&&!SceneTriggers.Bind(windowHandle,index)){SetStatus("快捷键已被占用，请先关闭快捷键。");return false;}
    try{draft.Save(index);}catch{if(newBinding)SceneTriggers.Remove(windowHandle,index);throw;}
    if(boundKeys[index]&&!draft.Hotkey)SceneTriggers.Remove(windowHandle,index);
    boundKeys[index]=draft.Hotkey;
@@ -176,10 +172,9 @@ public partial class MainWindow {
    rules[index]=draft;ResetSceneTimer();RefreshSceneLabels();EditScene(index);
    SetStatus("已保存"+SceneRule.Names[index]+"场景。");return true;
   };
-  buttons.Children.Add(BoxButton("保存场景",delegate{save();},true));
-  buttons.Children.Add(BoxButton("保存并运行",delegate{if(save())ApplySceneFromUi(SceneRule.Ids[index]);}));
-  buttons.Children.Add(BoxButton("放弃更改",delegate{EditScene(index);}));
-  sceneEditor.Children.Add(buttons);
+  sceneActions.Children.Add(BoxButton("放弃更改",delegate{EditScene(index);}));
+  sceneActions.Children.Add(BoxButton("保存并运行",delegate{if(save())ApplySceneFromUi(SceneRule.Ids[index]);}));
+  sceneActions.Children.Add(BoxButton("保存场景",delegate{save();},true));
  }
 }
 }

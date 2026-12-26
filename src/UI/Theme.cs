@@ -26,9 +26,11 @@ namespace AWall {
 public static class Theme {
  // Status colours that read well on both palettes. Green = on / playing (same as the switch track).
  public static readonly SolidColorBrush Ok=Hex("#34C759"),Warn=Hex("#FF9F0A"),Idle=Hex("#8E8E93"),Accent=Hex("#0071E3");
- // key, light, dark. Values may carry alpha (#AARRGGBB). Text colours meet 4.5:1 on Surface.
+ // key, light, dark. Values may carry alpha (#AARRGGBB).
  static readonly string[,] Base={
-  {"WindowBg","#F5F5F7","#1C1C1E"},{"Bg","#F5F5F7","#1C1C1E"},{"Surface","#FFFFFF","#2C2C2E"},{"Line","#1A000000","#24FFFFFF"},
+  {"WindowBg","#ECEEF3","#1C1C1E"},{"Line","#1A000000","#24FFFFFF"},
+  {"Workspace","#F6F7FA","#222225"},{"Card","#FFFFFF","#2E2E32"},{"CardLine","#0D000018","#0DFFFFFF"},
+  {"SegmentTrack","#1C787880","#42787880"},{"RailSelection","#FFFFFF","#19FFFFFF"},{"FieldBack","#100A1020","#16FFFFFF"},
   {"Text","#1D1D1F","#F5F5F7"},{"Muted","#55555A","#B4B4B9"},{"Faint","#6B6B70","#98989D"},
   {"PreviewBack","#0D000000","#14FFFFFF"},{"Hover","#0F000000","#17FFFFFF"},{"Selected","#260071E3","#470A84FF"},{"SelectedLine","#00000000","#00000000"},
   {"ButtonBack","#FFFFFF","#3A3A3C"},{"ButtonLine","#1F000000","#1AFFFFFF"},{"InputBack","#FFFFFF","#3A3A3C"},
@@ -36,13 +38,13 @@ public static class Theme {
   {"ScrollThumb","#33000000","#40FFFFFF"},{"ScrollThumbHover","#66000000","#73FFFFFF"},{"IconFaint","#8E8E93","#636366"},{"Overlay","#000000","#FFFFFF"},
   {"Accent","#0066D6","#4DA3FF"},{"AccentFill","#0071E3","#0071E3"},{"OnAccent","#FFFFFF","#FFFFFF"},
   {"DangerFore","#D70015","#FF6961"},{"DangerBack","#14FF3B30","#1FFF453A"},{"DangerLine","#33FF3B30","#40FF453A"},
-  {"Group","#08000000","#0DFFFFFF"},{"Capsule","#B3FFFFFF","#24FFFFFF"},{"SegmentBack","#14767680","#29767680"},{"SegmentOn","#FFFFFF","#636366"},
+  {"Group","#08000000","#0DFFFFFF"},{"SegmentOn","#FFFFFF","#636366"},
   {"MenuBack","#F7F7F8","#2C2C2E"},{"MenuLine","#1F000000","#33FFFFFF"},
   {"VideoBack","#DDF7F2","#123A40"},{"VideoFore","#0B6E61","#5EEAD4"},{"SceneBack","#ECE8FF","#2B2558"},{"SceneFore","#5B45D6","#B3A8FF"},
   {"WebBack","#EEF0F4","#252C3C"},{"WebFore","#555D6E","#8C97AD"},{"ImageBack","#FFF3D6","#3A2F14"},{"ImageFore","#8A5A00","#F5C66B"}};
  // Overrides while Acrylic is on: the window itself is the glass; controls on it turn translucent.
  static readonly string[,] Glass={
-  {"WindowBg","#14FFFFFF","#38161618"},{"Surface","#E0FFFFFF","#D92A2A2C"},{"ButtonBack","#C7FFFFFF","#1FFFFFFF"},{"InputBack","#A6FFFFFF","#1AFFFFFF"}};
+  {"WindowBg","#A6F1F3F8","#AD1C1C20"},{"ButtonBack","#C7FFFFFF","#1FFFFFFF"},{"InputBack","#A6FFFFFF","#1AFFFFFF"}};
  public static ResourceDictionary Palette(bool dark,bool glass){
   var palette=new ResourceDictionary();int column=dark?2:1;
   for(int i=0;i<Base.GetLength(0);i++)palette[Base[i,0]]=Hex(Base[i,column]);
@@ -133,8 +135,8 @@ public static class Theme {
    <Setter.Value>
     <ControlTemplate TargetType='Button'>
      <Grid SnapsToDevicePixels='True'>
-      <Border x:Name='bd' CornerRadius='8' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'/>
-      <Border x:Name='hl' CornerRadius='8' Background='{DynamicResource Overlay}' Opacity='0'/>
+      <Border x:Name='bd' CornerRadius='11' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}'/>
+      <Border x:Name='hl' CornerRadius='11' Background='{DynamicResource Overlay}' Opacity='0'/>
       <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/>
      </Grid>
      <ControlTemplate.Triggers>
@@ -197,6 +199,121 @@ public static class Theme {
      </Grid>
      <ControlTemplate.Triggers>
       <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <!-- Equal-width choices with a persistent selection and keyboard focus independent of hover. -->
+ <Style x:Key='Segments' TargetType='ListBox'>
+  <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+  <Setter Property='Focusable' Value='False'/>
+  <Setter Property='KeyboardNavigation.TabNavigation' Value='Once'/>
+  <Setter Property='ItemsPanel'>
+   <Setter.Value><ItemsPanelTemplate><UniformGrid Rows='1'/></ItemsPanelTemplate></Setter.Value>
+  </Setter>
+  <Setter Property='Template'>
+   <Setter.Value>
+    <ControlTemplate TargetType='ListBox'>
+     <Border CornerRadius='12' Padding='3' Background='{DynamicResource SegmentTrack}'>
+      <ItemsPresenter/>
+     </Border>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+  <Style.Resources>
+   <Style TargetType='ListBoxItem'>
+    <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+    <Setter Property='MinHeight' Value='30'/>
+    <Setter Property='Padding' Value='12,4'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingTight}'/>
+    <Setter Property='Template'>
+     <Setter.Value>
+      <ControlTemplate TargetType='ListBoxItem'>
+       <Grid Background='Transparent'>
+        <Border x:Name='cap' CornerRadius='9'/>
+        <ContentPresenter Margin='{TemplateBinding Padding}' VerticalAlignment='Center' HorizontalAlignment='Center'/>
+       </Grid>
+       <ControlTemplate.Triggers>
+        <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='cap' Property='Background' Value='{DynamicResource Hover}'/></Trigger>
+        <Trigger Property='IsSelected' Value='True'>
+         <Setter Property='FontWeight' Value='SemiBold'/>
+         <Setter TargetName='cap' Property='Background' Value='{DynamicResource SegmentOn}'/>
+         <Setter TargetName='cap' Property='Effect'>
+          <Setter.Value><DropShadowEffect BlurRadius='4' ShadowDepth='1' Direction='270' Opacity='0.16'/></Setter.Value>
+         </Setter>
+        </Trigger>
+        <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.48'/></Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate>
+     </Setter.Value>
+    </Setter>
+   </Style>
+  </Style.Resources>
+ </Style>
+ <Style x:Key='SliderSide' TargetType='RepeatButton'>
+  <Setter Property='Focusable' Value='False'/>
+  <Setter Property='Template'>
+   <Setter.Value>
+    <ControlTemplate TargetType='RepeatButton'>
+     <Grid Background='Transparent'><Border CornerRadius='3' Height='5' Background='{TemplateBinding Background}'/></Grid>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key='ValueSlider' TargetType='Slider'>
+  <Setter Property='MinHeight' Value='28'/>
+  <Setter Property='Foreground' Value='{DynamicResource AccentFill}'/>
+  <Setter Property='Background' Value='{DynamicResource TrackOff}'/>
+  <Setter Property='FocusVisualStyle' Value='{StaticResource FocusRingTight}'/>
+  <Setter Property='IsMoveToPointEnabled' Value='True'/>
+  <Setter Property='Template'>
+   <Setter.Value>
+    <ControlTemplate TargetType='Slider'>
+     <Track x:Name='PART_Track' Height='28' VerticalAlignment='Center'>
+      <Track.DecreaseRepeatButton>
+       <RepeatButton Style='{StaticResource SliderSide}' Background='{TemplateBinding Foreground}' Margin='0,0,-5,0' Command='Slider.DecreaseLarge'/>
+      </Track.DecreaseRepeatButton>
+      <Track.IncreaseRepeatButton>
+       <RepeatButton Style='{StaticResource SliderSide}' Background='{TemplateBinding Background}' Margin='-5,0,0,0' Command='Slider.IncreaseLarge'/>
+      </Track.IncreaseRepeatButton>
+      <Track.Thumb>
+       <Thumb Width='18' Cursor='Hand'>
+        <Thumb.Template>
+         <ControlTemplate TargetType='Thumb'>
+          <Border x:Name='handle' Height='22' CornerRadius='9' Background='{DynamicResource KnobOff}' BorderThickness='1' BorderBrush='#19000000'>
+           <Border.Effect><DropShadowEffect BlurRadius='5' ShadowDepth='1' Direction='270' Opacity='0.25'/></Border.Effect>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property='IsDragging' Value='True'><Setter TargetName='handle' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </Thumb.Template>
+       </Thumb>
+      </Track.Thumb>
+     </Track>
+     <ControlTemplate.Triggers>
+      <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key='Field' TargetType='TextBox'>
+  <Setter Property='Foreground' Value='{DynamicResource Text}'/>
+  <Setter Property='CaretBrush' Value='{DynamicResource Text}'/>
+  <Setter Property='Padding' Value='9,5'/>
+  <Setter Property='MinHeight' Value='30'/>
+  <Setter Property='Template'>
+   <Setter.Value>
+    <ControlTemplate TargetType='TextBox'>
+     <Border x:Name='field' CornerRadius='8' BorderThickness='1' BorderBrush='Transparent' Background='{DynamicResource FieldBack}'>
+      <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center'/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='field' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger>
+      <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate>
    </Setter.Value>
@@ -358,7 +475,9 @@ public static class Theme {
     <ControlTemplate TargetType='ContextMenu'>
      <Border Margin='0,4,12,14' Padding='5' CornerRadius='10' Background='{DynamicResource MenuBack}' BorderBrush='{DynamicResource MenuLine}' BorderThickness='1' MinWidth='{TemplateBinding MinWidth}'>
       <Border.Effect><DropShadowEffect BlurRadius='18' ShadowDepth='4' Direction='270' Opacity='0.22' Color='#000000'/></Border.Effect>
-      <StackPanel IsItemsHost='True' KeyboardNavigation.DirectionalNavigation='Cycle'/>
+      <ScrollViewer Style='{StaticResource SlimScroll}' Focusable='False' MaxHeight='360' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
+       <StackPanel IsItemsHost='True' KeyboardNavigation.DirectionalNavigation='Cycle'/>
+      </ScrollViewer>
      </Border>
     </ControlTemplate>
    </Setter.Value>

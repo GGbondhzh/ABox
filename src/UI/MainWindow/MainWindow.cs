@@ -30,7 +30,6 @@ public partial class MainWindow : Window {
  System.Windows.Shapes.Ellipse nowDot=new System.Windows.Shapes.Ellipse(); TextBlock pauseGlyph; Forms.ToolStripLabel trayNow; Forms.ToolStripMenuItem trayPause,trayStop; Forms.ContextMenuStrip trayMenu; string lastNow;
  string themeMode="system"; bool darkNow,glassNow; IntPtr windowHandle;
  Button propsButton,applyButton,stopButton,pauseButton,lockButton,settingsButton; PropertiesWindow propsWindow;
- FrameworkElement detailPage,settingsPage;
  CheckBox pauseCovered=new CheckBox(){IsChecked=true};
  List<Item> items=new List<Item>();
  Forms.NotifyIcon tray; bool exiting; bool testMode;
@@ -52,7 +51,7 @@ public partial class MainWindow : Window {
   var appIcon=Theme.AppIcon(); if(appIcon!=null)Icon=appIcon;
   var outer=new Grid();
   outer.ColumnDefinitions.Add(new ColumnDefinition(){Width=new GridLength(270)}); outer.ColumnDefinitions.Add(new ColumnDefinition());
-  BuildSidebar(outer); BuildMain(outer); BuildBoxShell(outer);
+  BuildSidebar(outer);BuildBoxShell(BuildWallpaperPage(outer));
   library.SelectionChanged+=delegate{ShowDetail(library.SelectedItem as Item);UpdateActionButtons();};
   KeyDown+=delegate(object s,KeyEventArgs e){if(e.Key==Key.Escape&&activePage=="settings"){ShowSettings(false);e.Handled=true;}};
   BuildTray(test); Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!exiting){e.Cancel=true;HideToTray();}};
@@ -61,13 +60,14 @@ public partial class MainWindow : Window {
   if(!test&&Program.ShowSignal!=null)System.Threading.ThreadPool.RegisterWaitForSingleObject(Program.ShowSignal,delegate{Dispatcher.BeginInvoke(new Action(ShowMain));},null,-1,false);
   SystemEvents.UserPreferenceChanged+=PreferenceChanged;
   wallpaper.Start(); overlay.Start();
+  Scan();
   if(themeError!=null)SetStatus("界面样式加载失败，已使用默认样式："+themeError);
-  Scan(); Loaded+=delegate{Startup();};
+  Loaded+=delegate{Startup();};
   UpdateNowPlaying();
  }
  // ---- Sidebar: sits directly on the glass (functional layer), like a macOS source list.
  void BuildSidebar(Grid outer){
-  var side=new DockPanel(){Margin=new Thickness(16,10,8,14)}; outer.Children.Add(side);
+  var side=new DockPanel(){Margin=new Thickness(20,0,8,18)}; outer.Children.Add(side);
   var head=new DockPanel(){Margin=new Thickness(4,0,0,10)}; DockPanel.SetDock(head,Dock.Top); side.Children.Add(head);
   var add=IconButton(head,"","添加素材",null); DockPanel.SetDock(add,Dock.Right);
   add.Click+=delegate{OpenMenu(add,new MenuChoice("导入本地文件…",false,Import),new MenuChoice("从 Wallpaper Engine 导入…",false,ImportFromWe),null,new MenuChoice("重新扫描素材库",false,delegate{Run("library.scan");}));};
@@ -79,15 +79,13 @@ public partial class MainWindow : Window {
   library.Style=TryFindResource("Library") as Style; library.ItemTemplate=TryFindResource("ItemTemplate") as DataTemplate; AutomationProperties.SetName(library,"素材库"); listHost.Children.Add(library);
   Fg(libraryEmpty,"Faint"); libraryEmpty.TextWrapping=TextWrapping.Wrap; libraryEmpty.TextAlignment=TextAlignment.Center; libraryEmpty.Margin=new Thickness(16,40,16,0); libraryEmpty.IsHitTestVisible=false; libraryEmpty.Visibility=Visibility.Collapsed; listHost.Children.Add(libraryEmpty);
  }
- // ---- Toolbar, content card (detail / settings) and status line.
- void BuildMain(Grid outer){
-  var main=new Grid(){Margin=new Thickness(8,10,16,12)}; Grid.SetColumn(main,1); outer.Children.Add(main);
-  main.RowDefinitions.Add(new RowDefinition(){Height=GridLength.Auto}); main.RowDefinitions.Add(new RowDefinition()); main.RowDefinitions.Add(new RowDefinition(){Height=GridLength.Auto});
+ FrameworkElement BuildWallpaperPage(Grid outer){
   // Toolbar: what is on the desktop now, with its controls; settings at the trailing end.
-  var toolbar=new DockPanel(){Margin=new Thickness(0,0,0,10)}; main.Children.Add(toolbar);
+  var toolbar=new DockPanel();
   settingsButton=IconButton(toolbar,"","设置",delegate{ShowSettings(true);}); DockPanel.SetDock(settingsButton,Dock.Right);
+  settingsButton.Margin=new Thickness(8,0,0,0);
   var capsule=new Border(){CornerRadius=new CornerRadius(18),BorderThickness=new Thickness(1),Padding=new Thickness(14,2,4,2),HorizontalAlignment=HorizontalAlignment.Left,MinHeight=36};
-  capsule.SetResourceReference(Border.BackgroundProperty,"Capsule"); capsule.SetResourceReference(Border.BorderBrushProperty,"Line"); toolbar.Children.Add(capsule);
+  capsule.SetResourceReference(Border.BackgroundProperty,"Card"); capsule.SetResourceReference(Border.BorderBrushProperty,"CardLine"); toolbar.Children.Add(capsule);
   var capsuleRow=new StackPanel(){Orientation=Orientation.Horizontal}; capsule.Child=capsuleRow;
   nowDot.Width=8; nowDot.Height=8; nowDot.Fill=Theme.Idle; nowDot.VerticalAlignment=VerticalAlignment.Center; nowDot.Margin=new Thickness(0,1,9,0); capsuleRow.Children.Add(nowDot);
   nowText.Text="未播放"; nowText.MaxWidth=246; nowText.TextTrimming=TextTrimming.CharacterEllipsis; nowText.VerticalAlignment=VerticalAlignment.Center; nowText.Margin=new Thickness(0,0,8,0); capsuleRow.Children.Add(nowText);
@@ -96,12 +94,9 @@ public partial class MainWindow : Window {
   lockButton=IconButton(capsuleRow,"","同步锁屏快照：把主显示器当前画面设为锁屏图片",delegate{Run("wallpaper.lock-snapshot");});
   stopButton=IconButton(capsuleRow,"","停止壁纸（并清除下次启动时恢复的布局）",delegate{Run("wallpaper.stop");});
   foreach(var b in new[]{pauseButton,lockButton,stopButton}){b.MinWidth=30;b.MinHeight=30;b.Padding=new Thickness(7,5,7,5);}
-  // Content card: the content layer, near-opaque so text and the preview stay legible over any wallpaper.
-  var card=new Border(){BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(14)}; card.SetResourceReference(Border.BackgroundProperty,"Surface"); card.SetResourceReference(Border.BorderBrushProperty,"Line"); Grid.SetRow(card,1); main.Children.Add(card);
-  var pages=new Grid(); card.Child=pages;
-  detailPage=BuildDetail(); pages.Children.Add(detailPage);
-  settingsPage=BuildSettings();
-  // The shell owns the shared status line.
+  var card=BoxCard(BuildDetail());card.Padding=new Thickness(0);
+  card.Margin=new Thickness(8,0,20,18);Grid.SetColumn(card,1);outer.Children.Add(card);
+  return PageLayout("壁纸",outer,null,toolbar);
  }
  FrameworkElement BuildDetail(){
   var right=new Grid(){Margin=new Thickness(20,20,20,12)};
@@ -116,16 +111,16 @@ public partial class MainWindow : Window {
   previewImage.CornerRadius=new CornerRadius(12); previewImage.Background=previewBrush; previewImage.Visibility=Visibility.Collapsed; previewGrid.Children.Add(previewImage);
   var info=new StackPanel(){Margin=new Thickness(2,14,2,0)}; Grid.SetRow(info,1); right.Children.Add(info);
   detailTitle.Text="未选择素材"; detailTitle.FontSize=20; detailTitle.FontWeight=FontWeights.SemiBold; detailTitle.TextTrimming=TextTrimming.CharacterEllipsis; info.Children.Add(detailTitle);
-  var metaRow=new StackPanel(){Orientation=Orientation.Horizontal,Margin=new Thickness(0,7,0,0)}; info.Children.Add(metaRow);
+  var metaRow=new DockPanel(){Margin=new Thickness(0,7,0,0)}; info.Children.Add(metaRow);
   badge.CornerRadius=new CornerRadius(4); badge.Padding=new Thickness(7,1,7,2); badge.Margin=new Thickness(0,0,10,0); badge.VerticalAlignment=VerticalAlignment.Center; badge.Visibility=Visibility.Collapsed; badge.Child=badgeText; metaRow.Children.Add(badge);
   badgeText.FontSize=11; badgeText.FontWeight=FontWeights.SemiBold;
-  Fg(detailMeta,"Muted"); detailMeta.VerticalAlignment=VerticalAlignment.Center; metaRow.Children.Add(detailMeta);
+  Fg(detailMeta,"Muted");detailMeta.TextWrapping=TextWrapping.Wrap;detailMeta.VerticalAlignment=VerticalAlignment.Center;metaRow.Children.Add(detailMeta);
   Fg(detailFile,"Faint"); detailFile.FontSize=12; detailFile.Margin=new Thickness(0,5,0,0); detailFile.TextTrimming=TextTrimming.CharacterEllipsis; info.Children.Add(detailFile);
   // "应用到": a segmented control, only shown with more than one display.
   var targets=new DockPanel(){Margin=new Thickness(2,14,2,0)}; Grid.SetRow(targets,2); right.Children.Add(targets); targetRow=targets;
   targets.Children.Add(Fg(new TextBlock(){Text="应用到",FontSize=12,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)},"Muted"));
-  var segments=new Border(){CornerRadius=new CornerRadius(8),Padding=new Thickness(2),HorizontalAlignment=HorizontalAlignment.Left}; segments.SetResourceReference(Border.BackgroundProperty,"SegmentBack"); targets.Children.Add(segments);
-  targetPanel=new StackPanel(){Orientation=Orientation.Horizontal}; segments.Child=targetPanel;
+  var segments=new Border(){CornerRadius=new CornerRadius(9),Padding=new Thickness(3),HorizontalAlignment=HorizontalAlignment.Left}; segments.SetResourceReference(Border.BackgroundProperty,"SegmentTrack"); targets.Children.Add(segments);
+  targetPanel=new WrapPanel(); segments.Child=targetPanel;
   // Actions on the selected item. Playback controls live in the toolbar capsule.
   var actions=new WrapPanel(){Margin=new Thickness(2,16,2,0)}; Grid.SetRow(actions,3); right.Children.Add(actions);
   applyButton=AddButton(actions,"","设为动态桌面",Apply,"PrimaryButton"); applyLabel=(TextBlock)((StackPanel)applyButton.Content).Children[1];
@@ -137,11 +132,8 @@ public partial class MainWindow : Window {
  }
  // ---- Settings page: grouped rows, a label on the left and its control on the right (settings.md).
  FrameworkElement BuildSettings(){
-  var scroll=new ScrollViewer(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false,Style=TryFindResource("SlimScroll") as Style};
-  var page=new StackPanel(){Margin=new Thickness(24,18,24,24)}; scroll.Content=page;
-  var head=new DockPanel(){Margin=new Thickness(0,0,0,4)}; page.Children.Add(head);
-  var done=new Button(){Content="完成",Style=TryFindResource("SoftButton") as Style,Margin=new Thickness(0),Padding=new Thickness(16,5,16,6)}; done.Click+=delegate{ShowSettings(false);}; DockPanel.SetDock(done,Dock.Right); head.Children.Add(done);
-  head.Children.Add(new TextBlock(){Text="设置",FontSize=20,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center});
+  var page=new StackPanel();
+  var done=BoxButton("完成",delegate{ShowSettings(false);},true);done.Margin=new Thickness(0);
   foreach(var sw in new[]{pauseCovered,autostartSwitch,rotationSwitch,overlaySwitch}){sw.Style=TryFindResource("Switch") as Style;sw.VerticalAlignment=VerticalAlignment.Center;}
   pauseCovered.Click+=delegate{wallpaper.SetPauseWhenCovered(pauseCovered.IsChecked==true);};
   autostartSwitch.IsChecked=Autostart.Enabled; autostartSwitch.Click+=delegate{SetAutostart(autostartSwitch.IsChecked==true);};
@@ -156,6 +148,9 @@ public partial class MainWindow : Window {
   settingsHint=new TextBlock();
   page.Children.Add(BuildUpdateCard());
   page.Children.Add(BuildStartupCard());
+  page.Children.Add(BuildBoxPreferences());
+  page.Children.Add(Group("通用",Footnote("关闭窗口后，单击托盘图标可重新打开 ABox。"),
+   Row("外观",null,themePopup)));
   page.Children.Add(Group("播放",null,
    Row("全屏应用时暂停","看视频、玩游戏时壁纸停止渲染，几乎不占资源。",pauseCovered),
    Row("MP4 播放器","原生硬解零额外进程、内存最低；不支持的编码自动改用 WebView2。",videoBackendButton),
@@ -167,41 +162,37 @@ public partial class MainWindow : Window {
   page.Children.Add(Group("桌面锁屏遮罩",Footnote("闲置达到设定时间后，用当前壁纸全屏盖住屏幕，动鼠标或按键退出。看视频、玩游戏时不会弹出。"),
    Row("桌面锁屏遮罩",null,overlaySwitch),
    Row("闲置时间",null,overlayMinutesButton)));
-  page.Children.Add(Group("通用",Footnote("关闭窗口后 ABox 会驻留在托盘，单击托盘图标可再次打开。"),
-   Row("外观",null,themePopup)));
-  page.Children.Add(BuildBoxPreferences());
   UpdateSettingsUi();
-  return scroll;
+  return PageLayout("设置",PageScroll(page),null,done);
  }
  void ShowSettings(bool show){
   GoToPage(show?"settings":previousPage);
  }
  static TextBlock Footnote(string text){return Fg(new TextBlock(){Text=text},"Faint");}
  FrameworkElement Group(string title,TextBlock footer,params FrameworkElement[] rows){
-  var box=new StackPanel(){Margin=new Thickness(0,18,0,0)};
-  box.Children.Add(Fg(new TextBlock(){Text=title,FontSize=12,FontWeight=FontWeights.SemiBold,Margin=new Thickness(12,0,0,7)},"Muted"));
-  var card=new Border(){CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(1)}; card.SetResourceReference(Border.BackgroundProperty,"Group"); card.SetResourceReference(Border.BorderBrushProperty,"Line"); box.Children.Add(card);
-  var list=new StackPanel(); card.Child=list;
+  var box=new StackPanel{Margin=new Thickness(0,0,0,20)};
+  var heading=BoxHeading(title);heading.Margin=new Thickness(3,0,0,9);box.Children.Add(heading);
+  var list=new StackPanel();var card=BoxCard(list);card.Padding=new Thickness(0,3,0,3);card.Margin=new Thickness(0);box.Children.Add(card);
   for(int i=0;i<rows.Length;i++){
-   if(i>0){var line=new Border(){Height=1,Margin=new Thickness(14,0,0,0)};line.SetResourceReference(Border.BackgroundProperty,"Line");list.Children.Add(line);}
+   if(i>0){var line=BoxDivider();line.Margin=new Thickness(18,0,18,0);list.Children.Add(line);}
    list.Children.Add(rows[i]);
   }
-  if(footer!=null){footer.FontSize=12;footer.TextWrapping=TextWrapping.Wrap;footer.Margin=new Thickness(12,7,12,0);Fg(footer,"Faint");box.Children.Add(footer);}
+  if(footer!=null){footer.FontSize=12;footer.TextWrapping=TextWrapping.Wrap;footer.Margin=new Thickness(4,7,4,0);Fg(footer,"Muted");box.Children.Add(footer);}
   return box;
  }
  static FrameworkElement Row(string title,string description,FrameworkElement control){
-  var row=new Grid(){Margin=new Thickness(14,9,12,9),MinHeight=30};
+  var row=new Grid(){Margin=new Thickness(18,9,18,9),MinHeight=30};
   row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition(){Width=GridLength.Auto});
   var text=new StackPanel(){VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,16,0)}; row.Children.Add(text);
-  text.Children.Add(new TextBlock(){Text=title,TextWrapping=TextWrapping.Wrap});
-  if(description!=null)text.Children.Add(Fg(new TextBlock(){Text=description,FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0)},"Faint"));
+  text.Children.Add(Fg(new TextBlock(){Text=title,TextWrapping=TextWrapping.Wrap},"Text"));
+  if(description!=null)text.Children.Add(Fg(new TextBlock(){Text=description,FontSize=12,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,0)},"Muted"));
   AutomationProperties.SetName(control,title);
   control.VerticalAlignment=VerticalAlignment.Center; Grid.SetColumn(control,1); row.Children.Add(control);
   return row;
  }
  // ---- Menus: pop-up buttons (every choice visible, current one checked) and the + button.
- sealed class MenuChoice {public readonly string Text;public readonly bool Checked;public readonly Action Run;public MenuChoice(string text,bool isChecked,Action run){Text=text;Checked=isChecked;Run=run;}}
- Button PopupButton(Func<List<MenuChoice>> choices){
+ internal sealed class MenuChoice {public readonly string Text;public readonly bool Checked;public readonly Action Run;public MenuChoice(string text,bool isChecked,Action run){Text=text;Checked=isChecked;Run=run;}}
+ internal Button PopupButton(Func<List<MenuChoice>> choices){
   var value=new TextBlock(){VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
   var chevron=new TextBlock(){Text="",FontSize=10,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,1,0,0)}; chevron.SetResourceReference(TextBlock.FontFamilyProperty,"IconFont"); Fg(chevron,"Muted");
   var content=new DockPanel(); DockPanel.SetDock(chevron,Dock.Right); content.Children.Add(chevron); content.Children.Add(value);
@@ -209,7 +200,7 @@ public partial class MainWindow : Window {
   b.Click+=delegate{OpenMenu(b,choices().ToArray());};
   return b;
  }
- static void SetPopupText(Button b,string text){if(b==null)return;var value=b.Tag as TextBlock;if(value!=null)value.Text=text;}
+ internal static void SetPopupText(Button b,string text){if(b==null)return;var value=b.Tag as TextBlock;if(value!=null)value.Text=text;}
  void OpenMenu(Button owner,params MenuChoice[] choices){
   var menu=new ContextMenu(){Style=TryFindResource("PopupMenu") as Style,PlacementTarget=owner,Placement=PlacementMode.Bottom,MinWidth=Math.Max(owner.ActualWidth,180)};
   foreach(var c in choices){
@@ -219,6 +210,7 @@ public partial class MainWindow : Window {
    menu.Items.Add(item);
   }
   // Attached to the button so the menu resolves the window's theme resources.
+  menu.Closed+=delegate{if(owner.ContextMenu==menu)owner.ContextMenu=null;};
   owner.ContextMenu=menu;menu.IsOpen=true;
  }
  // Runs once: from Loaded, or directly for a hidden --autostart launch (the window is first shown

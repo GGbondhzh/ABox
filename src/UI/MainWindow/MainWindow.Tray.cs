@@ -32,11 +32,11 @@ public partial class MainWindow {
   var trayOverlayNow=new Forms.ToolStripMenuItem("立即进入锁屏遮罩",null,delegate{Run("overlay.show",new CommandArgs().Set("on","on"));});
   var trayIcons=new Forms.ToolStripMenuItem("隐藏桌面图标",null,delegate{Run("desktop.icons");});
   var tools=new Forms.ToolStripMenuItem("系统工具",null,delegate{OpenBoxPage("tools");});
-  var sensors=new Forms.ToolStripMenuItem("硬件监控",null,delegate{OpenBoxPage("hardware");});
+  var local=new Forms.ToolStripMenuItem("本机",null,delegate{OpenBoxPage("local");});
   var scenes=new Forms.ToolStripMenuItem("自动化",null,delegate{OpenBoxPage("automation");});
   var quit=new Forms.ToolStripMenuItem("退出",null,delegate{Run("app.exit");});
-  foreach(var item in new Forms.ToolStripMenuItem[]{open,sensors,tools,scenes,trayPause,trayNext,trayStop,trayOverlay,trayOverlayNow,trayIcons,quit})item.Padding=new Forms.Padding(4,4,12,4);
-  trayMenu.Items.AddRange(new Forms.ToolStripItem[]{trayNow,new Forms.ToolStripSeparator(),open,sensors,tools,scenes,new Forms.ToolStripSeparator(),trayPause,trayNext,trayStop,new Forms.ToolStripSeparator(),trayOverlay,trayOverlayNow,trayIcons,new Forms.ToolStripSeparator(),quit});
+  foreach(var item in new Forms.ToolStripMenuItem[]{open,local,tools,scenes,trayPause,trayNext,trayStop,trayOverlay,trayOverlayNow,trayIcons,quit})item.Padding=new Forms.Padding(4,4,12,4);
+  trayMenu.Items.AddRange(new Forms.ToolStripItem[]{trayNow,new Forms.ToolStripSeparator(),open,local,tools,scenes,new Forms.ToolStripSeparator(),trayPause,trayNext,trayStop,new Forms.ToolStripSeparator(),trayOverlay,trayOverlayNow,trayIcons,new Forms.ToolStripSeparator(),quit});
   trayMenu.Opening+=delegate{bool active=current!=null||wallpaper.HasPlayers,paused=wallpaper.Paused;trayNow.Text=current==null?"未播放":(paused?"已暂停：":"正在播放：")+Shorten(NowTitle(),26);trayPause.Text=paused?"继续壁纸":"暂停壁纸";trayPause.Enabled=current!=null;trayNext.Enabled=current!=null&&wallpaper.RotationCandidates().Count>1;trayStop.Enabled=active;trayOverlay.Checked=overlay!=null&&overlay.Enabled;trayOverlay.Text=overlay!=null&&overlay.Enabled?"桌面锁屏遮罩（已开启 · "+IdleOverlay.Label(overlay.Minutes)+"）":"桌面锁屏遮罩（已关闭）";trayOverlayNow.Enabled=current!=null&&!wallpaper.Loading;trayIcons.Text=DesktopIcons.HiddenByAWall?"显示桌面图标":"隐藏桌面图标";};
   ApplyMenuTheme(); tray.ContextMenuStrip=trayMenu;
   tray.MouseClick+=delegate(object s,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Left)ShowMain();};
