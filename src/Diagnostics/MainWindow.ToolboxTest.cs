@@ -19,8 +19,10 @@ public partial class MainWindow {
    window=new MainWindow(true);
    window.started=true;
    bool probe=Environment.GetCommandLineArgs().Contains("--probe-devices");
-   string[] expected={"app.page","wallpaper.status","hardware.status","lighting.status","fan.status","file.hash.status","monitor.status","tool.open","scene.apply"};
+   string[] expected={"app.page","app.update.check","app.update.status","wallpaper.status","hardware.status","lighting.status","fan.status","file.hash.status","monitor.status","tool.open","scene.apply"};
    foreach(string id in expected)if(!window.commands.Has(id))throw new InvalidOperationException("Missing "+id);
+   if(window.commands.Execute("app.update.check").Ok||!window.commands.Execute("app.update.status").Ok)
+    throw new InvalidOperationException("Unexpected update action during offline test");
    if(window.commands.Execute("lighting.off").Ok||window.commands.Execute("monitor.brightness",new CommandArgs().Set("value","101")).Ok)
     throw new InvalidOperationException("Unsafe command accepted");
    foreach(string id in SceneRule.Ids){

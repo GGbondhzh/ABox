@@ -6,7 +6,8 @@
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = 'bin',
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    [switch]$CachePackages
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop' -or ![Environment]::Is64BitProcess) {
@@ -51,6 +52,7 @@ function Read-LhmAsset($Item, [byte[]]$Package) {
 
 $items = foreach ($line in ($lock -split '\r?\n')) {
     $id, $version, $prefix, $packageHash, $dllHash = $line.Split(' ')
+    if ($id -notmatch '^[a-z][a-z0-9.]+$' -or $version -notmatch '^[a-z0-9.-]+$') { throw '无效的依赖名称或版本。' }
     $package = "$id.$version.nupkg".ToLowerInvariant()
     [pscustomobject]@{
         File = Join-Path $target "$id.dll"
@@ -102,6 +104,26 @@ try {
             $item.Bytes = Read-LhmAsset $item ($item.Download.GetAwaiter().GetResult())
         }
         if ((Get-LhmDigest $item.Bytes) -cne $item.DllHash) { throw "程序集 SHA-256 不匹配。$($item.File)" }
+        # Packaging also needs the original notices. Publish only verified packages, without replacing any cache entry.
+        if ($CachePackages -and $item.Download) {
+            foreach ($dir in (Join-Path $root 'research'), $cache) {
+                if ([IO.Directory]::CreateDirectory($dir).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw "缓存目录不能是目录链接。$dir"
+                }
+            }
+            $pending = Join-Path $cache ([IO.Path]::GetRandomFileName())
+            $writer = [IO.File]::Open($pending, [IO.FileMode]::CreateNew)
+            try {
+                try { $writer.Write($item.Download.Result, 0, $item.Download.Result.Length) }
+                finally { $writer.Dispose() }
+                try { [IO.File]::Move($pending, $item.Cache) }
+                catch [IO.IOException] {
+                    # A concurrent packager can win the race. Accept its copy only after verification.
+                    if (![IO.File]::Exists($item.Cache) -or
+                        (Get-LhmDigest ([IO.File]::ReadAllBytes($item.Cache)) -Package) -cne $item.PackageHash) { throw }
+                }
+            } finally { if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) } }
+        }
     }
 } finally { $http.Dispose() }
 

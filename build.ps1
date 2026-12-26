@@ -5,6 +5,13 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $src = Join-Path $root 'src'
 $out = Join-Path $root $OutputDirectory
+$revision = 'unknown'
+$git = Join-Path $env:LOCALAPPDATA 'Programs\ABox\MinGit\cmd\git.exe'
+if (!(Test-Path -LiteralPath $git)) { $git = (Get-Command git.exe -ErrorAction SilentlyContinue).Source }
+if ($git -and (Test-Path -LiteralPath (Join-Path $root '.git'))) {
+    $sha = & $git -c "safe.directory=$($root.Replace('\','/'))" --no-optional-locks -C $root rev-parse --verify HEAD
+    if ($LASTEXITCODE -eq 0 -and $sha -cmatch '^[0-9a-f]{40}$') { $revision = $sha }
+}
 $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 New-Item -ItemType Directory -Path "$out\scene" -Force | Out-Null
 
@@ -25,6 +32,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Sensor helper build failed' }
 # Keep existing desktop shortcuts and scripts working. Both names share the original mutex and pipe.
 Copy-Item -LiteralPath "$out\ABox.exe" -Destination "$out\AWall.exe" -Force
 Copy-Item -LiteralPath "$out\ABoxCmd.exe" -Destination "$out\AWallCmd.exe" -Force
+[IO.File]::WriteAllText((Join-Path $out 'ABox.revision'), $revision, [Text.Encoding]::ASCII)
+Copy-Item -LiteralPath "$root\tools\Sync-ABoxSource.ps1", "$root\tools\Install-ABoxUpdate.ps1" -Destination $out -Force
 
 Copy-Item "$root\assets\ABox.ico", "$src\Platform\Set-LockImage.ps1", "$root\THIRD-PARTY-NOTICES.md", "$root\vendor\webview2\Microsoft.Web.WebView2.Core.dll", "$root\vendor\webview2\WebView2Loader.dll" -Destination $out -Force
 Copy-Item "$root\vendor\webview2\LICENSE.txt" "$out\WebView2-LICENSE.txt" -Force

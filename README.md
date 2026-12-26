@@ -34,11 +34,19 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 - **Agent 核实任务完成后，做一次本地提交。** 先检查暂存区，只提交本次任务的改动，并向用户报告提交哈希和验证结果。
 - **提交信息写清做了什么。** 标题概括实际变更，正文说明主要改动、验证方式和结果。
-- **收到用户对本次任务的明确验收确认后，再推送一次。** 核对目标远程分支和待推送的提交，执行 `git push`，并报告推送结果。
+- **每次任务验证通过并提交后，直接推送到远程。** 先核对目标仓库、分支和待推送的提交，正常推送后核对远程提交号并报告结果。遇到分叉时保留双方改动，禁止强制覆盖远端。
 
 ## 启动与使用
 
 构建后双击 `ABox.cmd` 或运行 `bin/ABox.exe`。原 `AWall.cmd` 和 `bin/AWall.exe` 共用同一个实例。设置里的“工具箱”可选择启动时显示首页或壁纸页、关闭首页硬件采样、隐藏不常用的导航项。隐藏入口不会停止已在运行的功能。
+
+### 桌面版与检查更新
+
+首次安装在源码根目录用 Windows PowerShell 运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Install-ABoxDesktop.ps1`。脚本生成 Windows x64 压缩包，将程序安装到 `bin-desktop/`，在当前用户桌面创建 `ABox.lnk`。再次运行可修复指向该安装的快捷方式。桌面版和开发版共用素材库、设置及托盘实例。
+
+在 **设置 → 应用更新** 点“检查更新”。进入设置也会自动检查，十分钟内不重复自动查询。ABox 以正在运行的版本号对比 [GitHub main](https://github.com/GGbondhzh/ABox/tree/main)，显示新提交数量及最近五条摘要。检查时不切换版本。点“更新并重启”才会快进本地源码、重新构建、校验并替换安装目录。升级前请结束文件校验、释放灯控和风扇控制。旧程序副本保存在 `research/abox-deploy/<任务号>/previous/`。
+
+更新使用 Git for Windows 或 `%LOCALAPPDATA%\Programs\ABox\MinGit\cmd\git.exe`，需要保留相邻的 `.git` 和源码，`origin` 须指向 `https://github.com/GGbondhzh/ABox.git`。源码有未提交的跟踪改动、分支发生分叉或目标版本改变时，会停止更新。单独解压的运行包可直接启动，在源码目录外不支持源码更新。
 
 ### 工具箱
 
@@ -114,6 +122,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 - 默认生成 `bin/ABox.exe`、`bin/ABoxCmd.exe`、`bin/ABox.Sensors.exe`、`bin/ABox.Service.exe` 和兼容入口。程序正在运行时可用 `-OutputDirectory bin-next` 生成独立构建。
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Package-ABox.ps1` 使用独立构建和依赖清单生成 `test-artifacts/release/ABox-win-x64.zip`，包含运行文件、硬件库及许可证。不会打包本机壁纸、用户配置或 Git 凭据。
 - `tools/Test-SensorPacket.ps1` 离线验证温度来源、零转速和数据往返。`.\bin\ABox.Sensors.exe --verify-library` 使用助手内嵌的依赖清单核对本地库，不申请管理员权限或打开设备。
 - `tools/Test-LightingSession.ps1` 默认只读。加 `-Apply -Zone 1` 会真实修改 JARGB 1，让它低亮常亮 1.2 秒后恢复并核对原始报告。`-Zone 0` 作用于全部四个接口。写入前备份到 `test-artifacts/abox/`，遇到其他软件改灯时停止覆盖。控制器回读不代表灯具实际发光。
 - 修改图标后运行 `assets/Draw-ABoxIcon.ps1` 重新生成 `assets/ABox.ico`。

@@ -154,6 +154,7 @@ public partial class MainWindow : Window {
   overlayMinutesButton=PopupButton(delegate{return IdleOverlay.Choices.Select(m=>new MenuChoice(IdleOverlay.Label(m),overlay.Minutes==m,delegate{overlay.SetMinutes(m);})).ToList();});
   themePopup=PopupButton(delegate{return new List<MenuChoice>{new MenuChoice("跟随系统",themeMode=="system",delegate{SetThemeMode("system");}),new MenuChoice("浅色",themeMode=="light",delegate{SetThemeMode("light");}),new MenuChoice("深色",themeMode=="dark",delegate{SetThemeMode("dark");})};});
   settingsHint=new TextBlock();
+  page.Children.Add(BuildUpdateCard());
   page.Children.Add(Group("播放",null,
    Row("全屏应用时暂停","看视频、玩游戏时壁纸停止渲染，几乎不占资源。",pauseCovered),
    Row("MP4 播放器","原生硬解零额外进程、内存最低；不支持的编码自动改用 WebView2。",videoBackendButton),

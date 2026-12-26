@@ -71,6 +71,14 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `MainWindow.Box.cs` 维护页面缓存，首页和其他工具页首次打开时创建。启动页使用 `startPage` 设置，关闭首页读数会将 `home.metrics` 设为 `off`。隐藏导航项只改 `nav.<页面名>` 设置。窗口隐藏、最小化或切走页面时，`RefreshPageActivity` 停止无关的页面采样并释放首页封面。壁纸播放、已启用的灯光联动和风扇保护各自管理生命周期。正常退出时 `ShutdownBox` 依次请求释放风扇、停止自动化、恢复灯光并取消监控订阅。
 
+### 桌面安装和更新
+
+`build.ps1` 将构建时的 Git HEAD 写到 `ABox.revision`，启动后由 `AppUpdate` 缓存。比较基准始终是该程序副本的提交号，即使工作区已经拉到新版本，也能提示更新。设置页按需异步检查，十分钟内自动去重。检查和安装互斥，手动检查允许立即刷新。
+
+1. `Sync-ABoxSource.ps1` 核对仓库根目录和 origin，只拉取官方仓库的 main。检查返回提交数量与最多五个摘要。安装时重新确认用户查看过的目标 SHA、本地 main 及工作区状态，只允许快进。
+2. `Package-ABox.ps1` 独立编译 x64 包并逐项核对文件哈希。安装脚本先暂存到 `research/abox-deploy/<任务号>/`，检查提交号、必需文件、传感器助手及其依赖。构建失败保留正在运行的版本。
+3. 用户点“更新并重启”后，`Install-ABoxUpdate.ps1` 在安装目录外等待原进程退出。应用与安装脚本核对目标、进程和就绪信号后交接。原版保留在 `previous/`，新版替换到原路径。新版无法启动或在三秒内退出时，尝试恢复并重启旧程序。源码、用户配置及素材不会随程序回滚。
+
 ### 硬件采样
 
 首页与硬件页可见时，每 2 秒向 `HardwareSampler` 请求一个快照。风扇页也能请求同一份数据。采样器合并并发请求，后台同一时间只读取一次，最近 1 秒有新结果时复用缓存。连续采样的最近 31 个快照只驻留内存，间隔超过 8 秒后重新积累。离开所有相关页面后，按需的命令查询仍可触发一次采样。
@@ -124,6 +132,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | 命令 | 参数 | 说明 |
 |---|---|---|
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
+| `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。 |
 | `app.page` | `name=home\|wallpaper\|hardware\|lighting\|fans\|tools\|automation\|settings` | 显示窗口并切到指定页面 |
 | `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
 | `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |

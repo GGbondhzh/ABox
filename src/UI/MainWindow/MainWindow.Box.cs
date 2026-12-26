@@ -25,7 +25,7 @@ public partial class MainWindow {
    GoToPage(name);ShowMain();return CommandResult.Success("已打开"+PageLabels[Array.IndexOf(PageIds,name)]+"。");
   });
   RegisterHardwareCommands();RegisterLightingCommands();RegisterFanCommands();
-  RegisterTools();RegisterScenes();
+  RegisterTools();RegisterScenes();RegisterUpdateCommands();
  }
  void OpenBoxPage(string name){Run("app.page",new CommandArgs().Set("name",name));}
  void BuildBoxShell(Grid wall){
@@ -128,6 +128,7 @@ public partial class MainWindow {
   HardwareVisible((page=="home"&&showHomeMetrics)||page=="hardware");LightingVisible(page=="lighting");FansVisible(page=="fans");
   if(page=="home")RefreshHomeWallpaper();
   else if(homeArt!=null){homeArt.ImageSource=null;homePreview=null;}
+  if(page=="settings")CheckUpdateIfStale();
  }
  void OnBoxWallpaperChange(){
   if(testMode||boxStopped||wallpaper.Loading)return;
