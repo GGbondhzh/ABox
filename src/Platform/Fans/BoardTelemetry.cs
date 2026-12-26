@@ -76,7 +76,7 @@ internal static class BoardTelemetry {
    r.Connected=packet.Available;r.Source=packet.Source;
   }catch(ManagementException ex){
    r.Source=ex.ErrorCode==ManagementStatus.InvalidNamespace||ex.ErrorCode==ManagementStatus.InvalidClass?
-     "未检测到 LHM 的 WMI 数据源。可连接主板传感器读取温度和转速。":"读取 WMI 失败 · "+ex.ErrorCode;
+     "未检测到 LHM 数据源。可在设置的“启动与监控”中开启主板监控。":"读取 WMI 失败 · "+ex.ErrorCode;
   }catch(Exception ex){r.Source="无法读取 LHM · "+ex.Message;}
   r.Utc=DateTime.UtcNow;
   return r;

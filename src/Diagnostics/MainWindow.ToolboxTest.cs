@@ -41,6 +41,8 @@ public partial class MainWindow {
    }catch(OperationCanceledException){}
    log.AppendLine("OK SHA-256 and cancellation");
    var panel=(FrameworkElement)window.Content;
+   TestDeviceConfiguration();
+   log.AppendLine("OK device configuration, multiple devices, missing data and plain text");
    HardwareSampler.WaitForCommand("hardware.status");
    window.TestLocalNavigation();
    log.AppendLine("OK local navigation, direct routes, cached panes and settings return");
@@ -51,6 +53,10 @@ public partial class MainWindow {
     int width=compact?960:1120,height=compact?580:710;
     foreach(string key in PageIds.Where(id=>id!="local").Concat(LocalIds)){
      window.GoToPage(key);
+     if(key=="hardware"&&!compact){
+      window.ProbeView(key,log);
+      HardwareSampler.WaitForCommand("hardware.status");
+     }
      if(probe&&!compact&&(key=="lighting"||key=="tools"))window.ProbeView(key,log);
      window.RefreshHomeWallpaper();window.RenderHardware();
      panel.Measure(new Size(width,height));panel.Arrange(new Rect(0,0,width,height));
@@ -62,11 +68,16 @@ public partial class MainWindow {
       throw new InvalidOperationException("Missing local pane "+key);
      if(key=="home"&&(window.homeTitle.ActualWidth<=0||window.homeCards.ActualWidth<=0))
       throw new InvalidOperationException("Missing dashboard");
-     var frame=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
-     frame.Render(panel);
-     var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(frame));
      string file=key+(compact?"-compact":"")+".png";
-     using(var target=File.Create(Path.Combine(dir,file)))encoder.Save(target);
+     SaveToolboxFrame(panel,width,height,Path.Combine(dir,file));
+     if(key=="hardware"&&!compact){
+      var scroll=(System.Windows.Controls.ScrollViewer)window.views[key];
+      int fullHeight=height+(int)Math.Ceiling(scroll.ScrollableHeight);
+      panel.Measure(new Size(width,fullHeight));panel.Arrange(new Rect(0,0,width,fullHeight));
+      panel.UpdateLayout();
+      SaveToolboxFrame(panel,width,fullHeight,Path.Combine(dir,"hardware-full.png"));
+      log.AppendLine("OK hardware-full.png");
+     }
      log.AppendLine("OK "+file);
     }
    }
@@ -77,6 +88,12 @@ public partial class MainWindow {
    File.WriteAllText(Path.Combine(dir,"test.txt"),log.ToString());
    if(window!=null)window.Exit();else app.Shutdown();
   }
+ }
+ static void SaveToolboxFrame(FrameworkElement panel,int width,int height,string path){
+  var frame=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+  frame.Render(panel);
+  var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(frame));
+  using(var target=File.Create(path))encoder.Save(target);
  }
  void TestLocalNavigation(){
   if(!navigation.ContainsKey("local")||LocalIds.Any(navigation.ContainsKey))
@@ -102,23 +119,57 @@ public partial class MainWindow {
    if(!open("local")||activePage!=id||localTabs!=toolbar||localContent.Content!=pane)
     throw new InvalidOperationException("Lost local selection or recreated pane");
   }
-  if(open("nonexistent")||sensorButtons.Count!=2||LightsEnabled||fanClient.Busy||SensorLink.Active)
+  if(HasSensorCard(views["hardware"])||HasSensorCard(views["fans"])||monitorOnce==null||monitorOnce.IsEnabled)
+   throw new InvalidOperationException("Unexpected sensor control in a local pane or missing offline guard");
+  if(open("nonexistent")||LightsEnabled||fanClient.Busy||SensorLink.Active)
    throw new InvalidOperationException("Unexpected route or device state");
  }
- // Pump the dispatcher while the same read-only operations used by the two views complete.
+ static bool HasSensorCard(DependencyObject element){
+  var text=element as System.Windows.Controls.TextBlock;
+  if(text!=null&&text.Text=="主板传感器")return true;
+  return LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Any(HasSensorCard);
+ }
+ static void TestDeviceConfiguration(){
+  var sample=new HardwareSample{CpuName="CPU 8-Core Processor",LogicalProcessors=16,CpuCelsius=53};
+  sample.Gpus.Add(new GpuSample{Name="GPU A",MemoryTotalBytes=8UL<<30,Watts=120});
+  sample.Gpus.Add(new GpuSample{Name="GPU B"});
+  sample.Disks.Add(new DiskSample{Name="SSD",TotalBytes=2000000000000});
+  sample.Disks.Add(new DiskSample{Name="SSD 2TB",TotalBytes=2000000000000});
+  var inventory=new DeviceInventory{CpuCores=8,Memory=new[]{"24 GB DDR5","24 GB DDR5"},InstalledBytes=48UL<<30,
+   Displays=new[]{"Display 1","Display 2"},Network=new[]{"LAN","Wi-Fi"}};
+  var sheet=new DeviceConfiguration(sample,inventory);
+  var copy=sheet.ToString();
+  if(String.Join(",",sheet.Rows.Select(r=>r.Key))!="处理器,主板,内存,显卡,显示器,硬盘,声卡,网卡"||
+     !copy.Contains("CPU  (8 核心 16 线程)")||!copy.Contains("48 GB  ·  24 GB DDR5 × 2")||
+     !copy.Contains("GPU A  (8 GiB)"+Environment.NewLine+"\tGPU B")||
+     !copy.Contains("SSD  (2 TB)"+Environment.NewLine+"\tSSD 2 TB"+Environment.NewLine)||
+     !copy.Contains("显示器\tDisplay 1"+Environment.NewLine+"\tDisplay 2")||!copy.Contains("声卡\t—")||
+     copy.Contains("120 W")||copy.Contains("53 °C"))
+   throw new InvalidOperationException("Invalid device configuration");
+ }
+ // Pump the dispatcher while the same read-only operations used by the views complete.
  void ProbeView(string key,StringBuilder log){
   var frame=new DispatcherFrame();
   var timeout=System.Diagnostics.Stopwatch.StartNew();
   var poll=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
   poll.Tick+=delegate{
-   if((!monitorWorking&&!lightScanning)||timeout.ElapsedMilliseconds>6000)frame.Continue=false;
+   if((!monitorWorking&&!lightScanning&&!inventoryBusy)||timeout.ElapsedMilliseconds>6000)frame.Continue=false;
   };
   Dispatcher.BeginInvoke(new Action(delegate{
-   if(key=="lighting")ScanLights();else RefreshMonitors();
+   if(key=="hardware")LoadInventory();
+   else if(key=="lighting")ScanLights();
+   else RefreshMonitors();
    poll.Start();
   }));
   try{Dispatcher.PushFrame(frame);}finally{poll.Stop();}
-  if(monitorWorking||lightScanning||LightsEnabled)throw new InvalidOperationException("Unexpected probe state "+key);
+  if(monitorWorking||lightScanning||inventoryBusy||LightsEnabled)throw new InvalidOperationException("Unexpected probe state "+key);
+  if(key=="hardware"){
+   if(inventoryUpdated==default(DateTime))throw new InvalidOperationException("Missing inventory");
+   LoadInventory();
+   if(inventoryBusy)throw new InvalidOperationException("Expected cached inventory");
+   log.AppendLine("OK asynchronous device inventory and cache");
+   return;
+  }
   log.AppendLine(key=="lighting"?"HID: "+lightInfo.Text:"Monitor rows: "+monitorRows.Children.Count);
  }
 }

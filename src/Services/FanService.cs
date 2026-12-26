@@ -122,7 +122,7 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  public void Open(){
   if(channel<1||channel>4)throw new InvalidOperationException("只允许 SYS_FAN1–4");
   RequireBoard();
-  foreach(string name in new[]{"LibreHardwareMonitor","FanControl","MSI.CentralServer","MSI_Central_Service","MSI_Case_Service"}){
+  foreach(string name in new[]{"ABox.Sensors","LibreHardwareMonitor","FanControl","MSI.CentralServer","MSI_Central_Service","MSI_Case_Service"}){
    var processes=Process.GetProcessesByName(name);
    foreach(var p in processes)p.Dispose();
    if(processes.Length>0)throw new InvalidOperationException("请先退出可能占用控制器的 "+name);

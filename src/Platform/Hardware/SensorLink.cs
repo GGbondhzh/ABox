@@ -30,6 +30,12 @@ internal sealed class SensorLink {
  SensorPacket sample;
  DateTime sampled;
  SensorLink(bool service){this.service=service;}
+ // Notify after releasing the pipe lock, only on lifecycle changes, never on routine samples.
+ public static event Action StateChanged;
+ static void NotifyState(){
+  var changed=StateChanged;
+  if(changed!=null)changed();
+ }
  bool Live{get{lock(gate)return current==this;}}
  public static string LastError{get{lock(gate)return error;}}
  public static bool Active{get{lock(gate)return current!=null;}}
@@ -58,15 +64,17 @@ internal sealed class SensorLink {
     worker.SetApartmentState(ApartmentState.STA);worker.Start();
    }catch{current.wake.Dispose();current=null;throw;}
   }
+  NotifyState();
  }
  public static void Stop(){
   NamedPipeServerStream close;
   lock(gate){
-   var link=current;if(link==null)return;
+   var link=current;if(link==null){error=null;return;}
    close=link.pipe;
    current=null;error=null;link.wake.Set();Monitor.PulseAll(gate);
   }
   if(close!=null)try{close.Dispose();}catch(IOException){}
+  NotifyState();
  }
  public static SensorPacket Request(bool wait){
   lock(gate){
@@ -167,10 +175,13 @@ internal sealed class SensorLink {
        if(response==null)throw new IOException("传感器助手已断开，请检查库与驱动。");
        var next=json.Deserialize<SensorPacket>(response);
        if(!String.IsNullOrEmpty(next.Error))throw new InvalidOperationException(next.Error);
+       bool first;
        lock(gate){
         if(current!=this)return;
+        first=sample==null;
         sample=next;sampled=DateTime.UtcNow;pending=false;Monitor.PulseAll(gate);
        }
+       if(first)NotifyState();
        if(service)wake.WaitOne(4000);
        else while(!wake.WaitOne(1000)){
         if(worker.HasExited)throw new IOException("传感器助手已退出。");
@@ -182,10 +193,13 @@ internal sealed class SensorLink {
   }catch(Win32Exception ex){failure=ex.NativeErrorCode==1223?"已取消管理员授权。":ex.Message;}
   catch(Exception ex){failure=ex.GetBaseException().Message;}
   finally{
+   bool closed;
    lock(gate){
-    if(current==this){current=null;error=failure;Monitor.PulseAll(gate);}
+    closed=current==this;
+    if(closed){current=null;error=failure;Monitor.PulseAll(gate);}
     wake.Dispose();
    }
+   if(closed)NotifyState();
   }
  }
 }

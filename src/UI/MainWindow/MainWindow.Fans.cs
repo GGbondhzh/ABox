@@ -55,7 +55,9 @@ public partial class MainWindow {
    return CommandResult.Success("已选择"+FanName()+"曲线，仅供预览。");
   });
   fanTick.Tick+=delegate{
+   bool wasBusy=fanClient.Busy;
    fanClient.Pulse();
+   if(wasBusy&&!fanClient.Busy&&activePage=="settings")RefreshMonitorStatus();
    if(fanPageActive){HardwareSampler.Request();RefreshFans();}
    if(!fanPageActive&&!fanClient.Busy)fanTick.Stop();
   };
@@ -90,7 +92,6 @@ public partial class MainWindow {
  FrameworkElement BuildFansPage(){
   var page=new StackPanel();
   page.Children.Add(BoxCard(FanReadings()));
-  page.Children.Add(SensorConnection());
   page.Children.Add(BoxCard(FanEditor()));
   page.Children.Add(BoxCard(FanControls()));
   ShowFanDraft();RefreshFans();
@@ -259,7 +260,6 @@ public partial class MainWindow {
  }
  void RefreshFans(){
   if(fanNote==null)return;
-  RefreshSensorConnection();
   var r=BoardTelemetry.Read();
   bool active=fanClient.Busy;
   fanState.Text=active?"SYS_FAN"+fanChannel+"   ·   "+fanClient.Status:
@@ -278,8 +278,8 @@ public partial class MainWindow {
   string missing;
   if(sensorSetupBusy)missing="正在配置主板监控，暂时无法校准。";
   else if(SensorLink.Active)missing=monitorSwitch.IsChecked==true?
-   "监控期间无法校准。请在设置中关闭“启动 ABox 时监控主板”。":
-   "手动监控期间无法校准。请从托盘退出 ABox 后重新启动。";
+   "监控期间无法校准。请在“设置 → 启动与监控”中关闭“启动 ABox 时监控主板”。":
+   "本次监控期间无法校准。请从托盘退出 ABox 后重新启动。";
   else missing=FanClient.Missing();
   fanNote.Text=(missing!=""?missing:"仅支持 MS-7E92（SMBIOS 主板版本 2.0）的 NCT6687DR。请先关闭其他监测及调速软件。")+
    "\n无法自动识别接线。DC 或模式不明时请勿启用。失联或反馈异常时尝试交还控制。";
