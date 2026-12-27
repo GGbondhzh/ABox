@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 
 namespace AWall {
 // A modal dialog can dispatch other UI-thread commands. Never approve a replacement
@@ -12,13 +13,26 @@ internal sealed class FanApproval {
   return !unavailable&&confirmedPwm&&FanPort.ValidChannel(Channel)&&Channel==channel&&
    Curve!=null&&Curve[0]>=FanCurve.MinimumFor(channel)&&Object.ReferenceEquals(Curve,curve);
  }
- public static bool Decode(string line,out int channel,out FanCurve curve){
-  string[] fields=(line??"").Split(' ');
-  channel=0;curve=null;
-  if(fields.Length!=4||fields[0]!="CONFIRM"||fields[1]!="PWM"||
-     !Int32.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out channel)||!FanPort.ValidChannel(channel))return false;
-  curve=FanCurve.Parse(fields[3]);
-  return curve!=null&&curve[0]>=FanCurve.MinimumFor(channel);
+ public static string Encode(FanApproval[] group){
+  return "CONFIRM PWM "+String.Join(" ",group.Select(a=>a.Channel.ToString(CultureInfo.InvariantCulture)+" "+a.Curve));
+ }
+ // The worker resolves logical roles itself. Two roles can refer to the same header.
+ public static FanApproval[] Decode(string line,FanLayout layout){
+  if(layout==null||String.IsNullOrEmpty(line)||line.Length>512)return null;
+  string[] fields=line.Split(' ');
+  if(fields.Length<4||fields.Length%2!=0||fields.Length>2+2*FanPort.Last||
+     fields[0]!="CONFIRM"||fields[1]!="PWM")return null;
+  var result=new FanApproval[fields.Length/2-1];
+  for(int i=0;i<result.Length;i++){
+   int ch;
+   if(!Int32.TryParse(fields[2+i*2],NumberStyles.None,CultureInfo.InvariantCulture,out ch)||!FanPort.ValidChannel(ch))return null;
+   var port=layout.Find(ch);
+   var curve=FanCurve.Parse(fields[3+i*2]);
+   if(port==null||curve==null||curve[0]<FanCurve.MinimumFor(ch)||
+      result.Take(i).Any(a=>layout.Find(a.Channel).DutyId==port.DutyId))return null;
+   result[i]=new FanApproval(ch,curve);
+  }
+  return result;
  }
 }
 // The curve editor and the fan worker share the same validated points.
@@ -31,11 +45,14 @@ internal sealed class FanCurve {
  FanCurve(string name,params int[] values){Name=name;duty=values;}
  public int this[int i]{get{return duty[i];}}
  public static FanCurve Preset(string name,int channel=0){
-  bool pump=FanPort.IsPump(channel);
+  bool pump=FanPort.IsPump(channel),cpu=FanPort.IsCpu(channel);
   switch((name??"").Trim().ToLowerInvariant()){
-   case "quiet": case "silent":return pump?new FanCurve("silent",90,90,95,100):new FanCurve("silent",45,50,70,100);
-   case "balanced":return pump?new FanCurve("balanced",92,94,97,100):new FanCurve("balanced",50,65,82,100);
-   case "performance":return pump?new FanCurve("performance",96,98,100,100):new FanCurve("performance",65,80,95,100);
+   case "quiet": case "silent":return pump?new FanCurve("silent",90,90,95,100):
+    cpu?new FanCurve("silent",45,55,70,100):new FanCurve("silent",45,45,60,100);
+   case "balanced":return pump?new FanCurve("balanced",95,95,100,100):
+    cpu?new FanCurve("balanced",50,65,80,100):new FanCurve("balanced",45,60,70,100);
+   case "performance":return pump?new FanCurve("performance",100,100,100,100):
+    cpu?new FanCurve("performance",65,80,95,100):new FanCurve("performance",55,70,85,100);
    default:return null;
   }
  }
@@ -48,10 +65,11 @@ internal sealed class FanCurve {
       values[i]<Minimum||values[i]>100||(i>0&&values[i]<values[i-1]))return null;
   return values[3]==100?new FanCurve("custom",values):null;
  }
- public FanCurve Edit(int point,int value){
+ public FanCurve Edit(int point,int value,int channel){
+  if(Name!="custom")throw new InvalidOperationException("固定模式不允许编辑。");
   if(point<0||point>=3)throw new ArgumentOutOfRangeException("point");
   var result=(int[])duty.Clone();
-  result[point]=Math.Max(point==0?Minimum:duty[point-1],Math.Min(value,duty[point+1]));
+  result[point]=Math.Max(point==0?MinimumFor(channel):duty[point-1],Math.Min(value,duty[point+1]));
   return new FanCurve("custom",result);
  }
  public override string ToString(){return string.Join(",",duty);}

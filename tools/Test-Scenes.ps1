@@ -35,7 +35,7 @@ class SceneTests {
   Check(new SceneRule().Validate()!=null,"empty action");
   foreach(var r in new[]{
    new SceneRule{Wall=-1},new SceneRule{Wall=4},new SceneRule{Icons=-1},new SceneRule{Icons=3},
-   new SceneRule{Light=-1},new SceneRule{Light=3},new SceneRule{Fan=-1},new SceneRule{Fan=5},
+   new SceneRule{Light=-1},new SceneRule{Light=3},new SceneRule{Fan=-1},new SceneRule{Fan=6},
    new SceneRule{Brightness=-1},new SceneRule{Brightness=101},new SceneRule{Brightness=50,Display=0},
    new SceneRule{Brightness=50,Display=33},new SceneRule{Light=2,Color="12345"},
    new SceneRule{Light=2,Color="1234567"},new SceneRule{Light=2,Color="12345Z"},new SceneRule{Light=2,Color=null},
@@ -100,8 +100,8 @@ class SceneTests {
     return name==fail?CommandResult.Fail("rejected"):CommandResult.Success("ran "+name);
    });
   }
-  string[] fan={"","bios","silent","balanced","performance"};
-  for(int w=0;w<4;w++)for(int icon=0;icon<3;icon++)for(int light=0;light<3;light++)for(int f=0;f<5;f++) {
+  string[] fan={"","bios","silent","balanced","performance","custom"};
+  for(int w=0;w<4;w++)for(int icon=0;icon<3;icon++)for(int light=0;light<3;light++)for(int f=0;f<fan.Length;f++) {
    var rule=new SceneRule{Wall=w,Icons=icon,Light=light,Fan=f,Color="1122AA",Brightness=56,Display=3};
    Check(rule.Validate()==null,"valid combination");
    var expected=new List<string>();
@@ -130,7 +130,7 @@ class SceneTests {
  public static int Main() {
   try {
    Options();Triggers();Persistence();Dispatch();
-   Console.WriteLine("PASS: {0} checks, 180 scene combinations, schedules, process edges, hotkey IDs, JSON, dry runs and failures.",checks);
+   Console.WriteLine("PASS: {0} checks, 216 scene combinations, schedules, process edges, hotkey IDs, JSON, dry runs and failures.",checks);
    return 0;
   } catch(Exception e){Console.Error.WriteLine(e);return 1;}
  }

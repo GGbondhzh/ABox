@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -35,10 +36,10 @@ internal sealed class FanClient {
  FanReceipt receipt;
  volatile bool stopping;
  volatile int heartbeat;
- FanPort port;
- int approvedChannel;
- string approvedCurve;
- public string ActiveCurve {get{return State=="active"?port.Name+" "+approvedCurve+" %":null;}}
+ FanApproval[] approved;
+ FanPort[] ports;
+ public bool Controls(FanPort port){return Busy&&ports.Contains(port);}
+ public string ActiveCurve {get{return State=="active"?String.Join(" · ",approved.Select((a,i)=>ports[i].Name+" "+a.Curve+" %")):null;}}
  public bool Busy{get{return session!=null;}}
  public bool Running{get{return State=="active"&&!session.IsCompleted&&failure.Length==0;}}
  public static bool Elevated {get{
@@ -60,12 +61,12 @@ internal sealed class FanClient {
   if(!File.Exists(AppPaths.InBase(@"lhm\LibreHardwareMonitorLib.dll")))return "缺少本地控制库，请先还原随版本锁定的 LHM 及其依赖。";
   return "";
  }
- public void Begin(FanApproval approval,bool confirmedPwm){
-  if(Busy||!approval.Valid(approval.Channel,approval.Curve,confirmedPwm,false)||Missing()!="")throw new InvalidOperationException("调速助手不可用。");
+ public void Begin(FanApproval[] group,bool confirmedPwm){
+  if(Busy||!confirmedPwm||Missing()!=""||FanApproval.Decode(FanApproval.Encode(group),FanLayout.Current)==null)
+   throw new InvalidOperationException("调速助手不可用或接口清单无效。");
   feedback=Elevated?"正在核对主板与通道…":"等待 Windows 授权…";failure="";stopping=false;
-  port=FanLayout.Current==null?null:FanLayout.Current.Find(approval.Channel);
-  if(port==null)throw new InvalidOperationException("该主板不支持所选接口。");
-  approvedChannel=approval.Channel;approvedCurve=approval.Curve.ToString();
+  approved=(FanApproval[])group.Clone();
+  ports=approved.Select(a=>FanLayout.Current.Find(a.Channel)).ToArray();
   receipt=new FanReceipt();heartbeat=Environment.TickCount;
   BoardTelemetry.Session(true);
   try{session=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
@@ -98,7 +99,7 @@ internal sealed class FanClient {
         pid!=(uint)worker.Id)throw new IOException("无法验证调速助手，请使用当前账户授权。");
      if(!Live)return;
      requested=true;
-     Send(pipe,"CONFIRM PWM "+approvedChannel+" "+approvedCurve);
+     Send(pipe,FanApproval.Encode(approved));
      using(var reader=new StreamReader(pipe,Encoding.UTF8,false,4096,true)){
       bool sentStop=false;
       int sent=heartbeat;
@@ -132,9 +133,13 @@ internal sealed class FanClient {
   string[] fields=line.Split(new[]{' '},4);
   if(fields.Length!=4||(fields[0]!="CAL"&&fields[0]!="RUN"))throw new InvalidDataException();
   var detail=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=5}.Deserialize<SensorPacket>(fields[3]);
-  if(!detail.Core.HasValue||!port.Rpm(detail).HasValue||!port.Duty(detail).HasValue)throw new InvalidDataException();
+  string[] targets=fields[1].Split(','),floors=fields[2].Split(',');
+  if(!detail.Core.HasValue||targets.Length!=ports.Length||floors.Length!=ports.Length||
+     ports.Any(port=>!port.Rpm(detail).HasValue||!port.Duty(detail).HasValue))throw new InvalidDataException();
   BoardTelemetry.Publish(detail,detail.FormatFans());
-  feedback=port.Name+(fields[0]=="CAL"?" 校准中":" 运行中")+" · "+port.Rpm(detail)+" RPM · 目标 "+fields[1]+"% · 保护下限 "+fields[2]+"%";
+  string stage=fields[0]=="CAL"?"校准中":"运行中";
+  feedback=ports.Length==1?ports[0].Name+" "+stage+" · "+ports[0].Rpm(detail)+" RPM · 目标 "+fields[1]+"% · 保护下限 "+fields[2]+"%":
+   ports.Length+" 路"+stage+" · "+String.Join("  ",ports.Select((p,i)=>p.Name+" "+p.Rpm(detail)+" RPM"));
   receipt.Accept(fields[0]);
  }
  public void Pulse(){

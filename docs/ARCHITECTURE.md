@@ -126,7 +126,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `ControlBoard` 从 SMBIOS 注册表信息识别主板厂商、产品和版本，启用前用 WMI 复核。微星、华硕、技嘉各自选择本品牌的 HID 设备和风扇接口表。灯控与风扇独立检查，匹配失败时不尝试其他品牌。未知主板不扫描灯控设备、不读取或保存控制设置。
 
-`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵与技嘉混合接口每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，固定模式按 CPU、水泵、系统风扇选表，自定义曲线按逻辑通道分别保存。旧版三类草稿作为各接口的初值。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵与技嘉混合接口每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 
@@ -148,7 +148,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 风扇会话
 
-`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，只有微星在首次读取预览曲线时使用旧版 `fan-curve.ini`。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息只接受已知通道、PWM 和经过校验的曲线。助手通过固定版本 LHM 和 HAWK 控制一路，每秒回传整个主板的转速及占空比。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
+`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，只有微星在首次读取预览曲线时使用旧版 `fan-curve.ini`。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息包含每路逻辑通道及校验过的四点曲线。助手重新选表，拒绝未知通道、重复输出、混合接口的双重角色或越界曲线。通过同一个 LHM 和 HAWK 会话控制多路，每秒采样一次所有控制器。先验证整组反馈，再按每路校准状态和独立下限写入。直到所有接口校准完成才发送 `RUN`。每次回传各路目标值、下限和整板读数。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
 
 界面按 `SensorPacket.FanIds` 核对通道。仅微星 NCT6687DR 允许用已核实进程身份的旧版 ABox 监控服务按名称显示接口。其他来源和品牌缺少标识时只保留原始读数。助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。
 
@@ -163,7 +163,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 助手按主板厂商检测调速冲突。微星检查 MSI Center（`DCv2`），华硕检查 Fan Xpert 和 AsusFanControlService，技嘉检查 GCC、SIV、EasyTune 和 EasyTuneEngineService。三家都检查 FanControl 和独立 LHM。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和已知启动占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
 
-运行期间主板 CPU 温度达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
+运行期间主板 CPU 温度达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，在 `finally` 中按相反顺序逐路交还曾尝试写入的接口。任一路恢复异常不影响其余接口的交还，也不会发送 `RELEASE`。
 
 LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs#L1193-L1279)会在 NCT6687DR 通道重写整条曲线，只保存一个原始值。针对该芯片，助手在打开设备之前检查[直接 PWM 实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/master/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs)的接口和通道映射字段，遇到旧实现或无法识别的库拒绝校准。结构校验不能代替实机验证。
 
@@ -227,8 +227,8 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
 | `lighting.off` | `[zone=N]` | 本次启用后临时关闭指定灯区，默认全部 |
 | `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕与技嘉 USB 可能保留当前灯效 |
-| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。无接口表时总数为 `null` |
-| `fan.profile` | `name=silent\|balanced\|performance\|bios` | 已适配的主板可选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
+| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。`scope` 为全部或单路，`ports` 含各路曲线、参与状态和跳过原因。无接口表时总数为 `null` |
+| `fan.profile` | `name=silent\|balanced\|performance\|custom\|bios` | 已适配的主板可选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
 | `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |
 | `monitor.brightness` | `value=0..100 [display=1]` | 设置指定显示器的亮度并回读 |
 | `file.hash.status` / `file.hash.cancel` | | 查看校验进度或取消当前文件校验 |

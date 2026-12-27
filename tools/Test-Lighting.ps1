@@ -57,24 +57,71 @@ public class LightingOffline {
    return data;
   }
  }
+ static void FanProfiles(){
+  var layout=FanLayout.Mortar;
+  var f=new FanSettings{Revision="test",Profile="balanced",Channel=FanPort.Cpu};
+  var data=new SensorPacket();
+  foreach(var p in layout.Ports){
+   data.Add(p.RpmId,p.RpmName,p.Channel==3?0:850);
+   data.Add(p.DutyId,p.DutyName,p.Channel==4?95:55);
+  }
+  Check(f.Plan(layout,null).Length==0);
+  foreach(string mode in new[]{"silent","balanced","performance"}){
+   f.Profile=mode;
+   var group=f.Plan(layout,data);
+   Check(group.Select(a=>a.Channel).SequenceEqual(new[]{5,6,1,2}));
+   Check(group.All(a=>a.Curve.Name==mode&&a.Curve.ToString()==FanCurve.Preset(mode,a.Channel).ToString()));
+   Check(group.Select(a=>a.Curve.ToString()).Distinct().Count()==3);
+   try{f.SetDraft(FanCurve.Parse("50,55,65,100"));Check(false);}catch(InvalidOperationException){}
+  }
+  f.Include(6,false);
+  var fans=f.Plan(layout,data);
+  Check(fans.Length==3&&fans.All(a=>a.Channel!=6));
+  f.Accept(fans,true);
+  f=ControlSettings.Read<FanSettings>(f.Encode(),"test");
+  Check(f.Enabled&&f.Confirmed&&f.Plan(layout,null,true).Length==3);
+  f=ControlSettings.Read<FanSettings>(f.Encode(),"changed");
+  Check(!f.Enabled&&!f.Confirmed&&!f.Included(6));
+  f.Profile="custom";f.Channel=1;f.SetDraft(FanCurve.Parse("56,64,75,100"));
+  f.Channel=2;f.SetDraft(FanCurve.Parse("48,57,72,100"));
+  f.Profile="performance";f=ControlSettings.Read<FanSettings>(f.Encode(),"changed");
+  f.Profile="custom";
+  Check(f.For(1)[0]==56&&f.For(2)[0]==48&&f.For(5)[0]==50&&f.For(6)[0]>=90);
+  f.Single=true;Check(f.Plan(layout,data).Single().Channel==2);
+  f.Profile="silent";Check(!f.One&&f.Plan(layout,data).Length==3);
+  f.Custom[5]="50,60,75,100";Check(!f.Valid);
+  f=ControlSettings.Read<FanSettings>("{\"Curve\":\"48,56,70,100\",\"Channel\":2,\"Enabled\":true}","legacy");
+  Check(f.Mode=="custom"&&f.For(2)[0]==48&&!f.Enabled);
+  var gig=FanLayout.For(new ControlBoard("Gigabyte","B650 AORUS ELITE AX","1.0"));
+  var samples=new SensorPacket();
+  foreach(var p in gig.Ports)samples.Add(p.RpmId,p.RpmName,950);
+  Check(f.Plan(gig,samples).All(a=>!gig.Find(a.Channel).Hybrid));
+  f.Select(gig.Find(4),4);f.Select(gig.Find(13),13);
+  Check(f.Plan(gig,samples).Length==gig.Ports.Length&&f.Role(gig.Find(6))==4);
+  f.Select(gig.Find(6),6);
+  Check(f.Role(gig.Find(4))==6&&f.Plan(gig,samples).Count(a=>FanPort.IsPump(a.Channel))==2);
+  samples.Add("/lpc/test/0/fan/0","wrong",700);
+  Check(f.Plan(gig,samples).Length==0);
+ }
  public static void Usb(){
-  var fan=new FanSettings{Channel=1,Revision="gigabyte"};
-  fan.Accept();
+  var fan=new FanSettings{Channel=1,Revision="gigabyte",Profile="custom"};
+  fan.Accept(new[]{new FanApproval(1,fan.Draft)},true);
   var cfg=LightSettings.ForBackend(fan.Encode(),"gigabyte",8);
   Check(!cfg.Enabled&&!cfg.Confirmed);
   fan.Channel=FanPort.OptFan;
-  fan.SetDraft(FanCurve.Preset("silent",fan.Channel));
-  fan.Accept();fan.Enabled=false;
+  fan.SetDraft(FanCurve.Parse("46,55,75,100"));
+  fan.Accept(new[]{new FanApproval(fan.Channel,fan.Draft)},false);
   fan.Channel=FanPort.OptPump;
-  Check(!fan.Confirmed&&fan.Draft[0]>=90);
-  fan.SetDraft(FanCurve.Preset("performance",fan.Channel));
-  fan.Accept();fan.Enabled=false;
+  Check(!fan.Verified(fan.Channel)&&fan.Draft[0]>=90);
+  fan.SetDraft(FanCurve.Parse("96,98,100,100"));
+  fan.Accept(new[]{new FanApproval(fan.Channel,fan.Draft)},false);
   fan=ControlSettings.Read<FanSettings>(fan.Encode(),"gigabyte");
-  Check(fan.Confirmed&&!fan.Enabled&&fan.Draft[0]==96);
+  Check(fan.Verified(fan.Channel)&&!fan.Enabled&&fan.Draft[0]==96);
   fan.Channel=FanPort.OptFan;
-  Check(fan.Confirmed&&fan.Draft[0]==45);
+  Check(fan.Verified(fan.Channel)&&fan.Draft[0]==46);
   fan.Channel=7;
-  Check(!fan.Confirmed&&fan.Draft[0]==50);
+  Check(!fan.Verified(fan.Channel)&&fan.Draft[0]==45);
+  FanProfiles();
   cfg.Follow=cfg.OnLock=true;
   cfg.Remember(8,new LightEffect{Color=123});cfg.Enabled=cfg.Verified=true;
   var saved=cfg.Encode();cfg=LightSettings.ForBackend(saved,"gigabyte",8);

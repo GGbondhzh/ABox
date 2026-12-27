@@ -13,7 +13,7 @@ internal sealed class SceneRule {
  public static readonly string[] WallOptions={"保持现状","继续播放","暂停播放","下一张"};
  public static readonly string[] IconOptions={"保持现状","显示图标","隐藏图标"};
  public static readonly string[] LightOptions={"保持现状","关闭灯光","指定颜色"};
- public static readonly string[] FanOptions={"保持现状","请求释放控制","静音预览","均衡预览","性能预览"};
+ public static readonly string[] FanOptions={"保持现状","请求释放控制","静音预览","均衡预览","性能预览","自定义预览"};
  public int Wall,Icons,Light,Fan;
  public string Color="569AFF",At="",Process="";
  public bool Hotkey;
@@ -94,7 +94,7 @@ internal sealed class SceneRule {
   if(Icons!=0)perform("desktop.icons",new CommandArgs().Set("visible",Icons==1?"on":"off"));
   if(Light==1)perform("lighting.off",null);
   if(Light==2)perform("lighting.color",new CommandArgs().Set("color",Color));
-  if(Fan!=0)perform("fan.profile",new CommandArgs().Set("name",new[]{"","bios","silent","balanced","performance"}[Fan]));
+  if(Fan!=0)perform("fan.profile",new CommandArgs().Set("name",new[]{"","bios","silent","balanced","performance","custom"}[Fan]));
   if(Brightness.HasValue)perform("monitor.brightness",new CommandArgs().Set("display",Display.ToString()).Set("value",Brightness.Value.ToString()));
   return new CommandResult{Ok=ok&&performed,Message=preview?Summary():String.Join("  ",log),Data=log};
  }

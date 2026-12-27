@@ -1,10 +1,11 @@
-// Short-lived, elevated worker for one verified PWM header. No service installation,
+// Short-lived, elevated worker for verified PWM headers. No service installation,
 // listening socket, arbitrary file name, register, device ID or driver command.
 using System;
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -17,9 +18,13 @@ using Microsoft.Win32.SafeHandles;
 namespace AWall {
 internal interface IFanDevice {
  void Sample();
- int Channel{get;}
  SensorPacket Sensors{get;}
  double Cpu{get;}
+ IFanOutput[] Outputs{get;}
+}
+internal interface IFanOutput {
+ int Channel{get;}
+ string Name{get;}
  double Rpm{get;}
  double Duty{get;}
  bool InitialDutyUnavailable{get;}
@@ -28,89 +33,153 @@ internal interface IFanDevice {
 }
 
 internal static class FanSession {
- public static void Run(IFanDevice device,FanCurve curve,Func<bool> alive,Action wait,Action<string> report){
-  bool changed=false;
-  bool pump=FanPort.IsPump(device.Channel),startedWithoutDuty=false;
+ // Each output has its own feedback, starting floor and calibration state.
+ sealed class Track {
+  readonly IFanOutput device;
+  readonly FanCurve curve;
+  readonly bool pump;
+  bool startedWithoutDuty;
+  int previous,misses,unchanged,flatTemp;
+  double initialRpm,fullRpm,lastRpm=-1,lastCpu=-1;
+  internal bool Calibrating,Changed;
+  internal int Target,Floor;
+  internal Track(IFanOutput output,FanApproval approval){
+   if(approval.Channel!=output.Channel)throw new InvalidOperationException("接口顺序不匹配");
+   device=output;curve=approval.Curve;pump=FanPort.IsPump(output.Channel);
+  }
+  internal void Evaluate(int tick,double cpu){
+   double rpm=device.Rpm,duty=device.Duty;
+   // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
+   if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
+   // In automatic mode IT87XX exposes a named Control with a null Value.
+   // Permit only the first full-speed trial. Never fabricate a duty reading.
+   bool autoStart=tick==0&&device.InitialDutyUnavailable&&double.IsNaN(duty);
+   if(!(rpm>=250&&rpm<20000&&(autoStart||(duty>0&&duty<=100))))throw new InvalidOperationException("转速过低或反馈丢失");
+   if(tick==1&&startedWithoutDuty&&duty<98)throw new InvalidOperationException("未收到全速 PWM 反馈，停止接管。");
+   if(tick==0){
+    if(!FanPort.ValidChannel(device.Channel)||curve[0]<FanCurve.MinimumFor(device.Channel))
+     throw new InvalidOperationException("接口或曲线无效");
+    if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
+    startedWithoutDuty=autoStart;
+    Floor=pump?FanCurve.PumpMinimum:autoStart?FanCurve.Minimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
+    initialRpm=rpm;
+   }
+   // A flat temperature cannot lower the requested duty on the full-speed plateau.
+   // Still require fresh RPM feedback and the expected control readback there.
+   unchanged=lastRpm==rpm?unchanged+1:0;
+   flatTemp=lastCpu==cpu&&cpu<FanCurve.FullSpeedCelsius?flatTemp+1:0;
+   if(unchanged>=20||flatTemp>=60)throw new InvalidOperationException("传感器读数长时间未更新");
+   lastCpu=cpu;lastRpm=rpm;
+   // A pump at 100% has no upward headroom. Only after explicit pump
+   // approval, verify a small reduction AND a return to full speed.
+   Calibrating=tick<(pump?11:5);
+   if(pump){
+    if(tick==4){
+     if(duty<98||rpm<initialRpm*.9||cpu>=65)throw new InvalidOperationException("水泵全速或温度检查未通过");
+     fullRpm=rpm;
+    }
+    if(tick>=4&&tick<8&&cpu>=65)throw new InvalidOperationException("温度升高，取消水泵降速验证");
+    if(fullRpm>0&&rpm<fullRpm*.75)throw new InvalidOperationException("水泵转速异常下降");
+    if(tick==8&&(Math.Abs(duty-FanCurve.PumpMinimum)>2||rpm>fullRpm*.98))
+     throw new InvalidOperationException("水泵未响应 PWM，请核对接线、型号和 BIOS 模式");
+    if(tick==11&&(duty<98||rpm<fullRpm*.95))throw new InvalidOperationException("水泵未恢复全速");
+   }else if(tick==5&&(rpm<initialRpm*1.05||duty<95))
+    throw new InvalidOperationException("校准未通过，请核对转速反馈和接线");
+   if(tick>0){
+    misses=Math.Abs(duty-previous)>(pump?2:6)?misses+1:0;
+    if(misses>=3)throw new InvalidOperationException("目标和反馈不符，可能有其他软件正在调速");
+   }
+   Target=Calibrating?(pump&&tick>=4&&tick<8?FanCurve.PumpMinimum:100):curve.Next(cpu,previous,Floor);
+  }
+  internal void Apply(){
+   if(previous==Target)return;
+   Changed=true;
+   device.Set(Target);
+   previous=Target;
+  }
+ }
+ public static void Run(IFanDevice device,FanApproval[] group,Func<bool> alive,Action wait,Action<string> report){
+  bool armed=false;
   var json=new JavaScriptSerializer{MaxJsonLength=16384};
-  int previous=0,floor=0,misses=0,unchanged=0,flatTemp=0;
-  double initialRpm=0,fullRpm=0,lastRpm=-1,lastCpu=-1;
+  var outputs=device.Outputs;
+  if(group.Length==0||group.Length!=outputs.Length)throw new InvalidOperationException("接口清单不匹配");
+  var tracks=outputs.Select((output,i)=>new Track(output,group[i])).ToArray();
   try{
    for(int tick=0;alive();tick++){
     device.Sample();
-    double cpu=device.Cpu,rpm=device.Rpm,duty=device.Duty;
-    // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
-    if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
-    // In automatic mode IT87XX exposes a named Control with a null Value.
-    // Permit only the first full-speed trial. Never fabricate a duty reading.
-    bool autoStart=tick==0&&device.InitialDutyUnavailable&&double.IsNaN(duty);
-    if(!(rpm>=250&&rpm<20000&&(autoStart||(duty>0&&duty<=100))))throw new InvalidOperationException("转速过低或反馈丢失");
-    if(tick==1&&startedWithoutDuty&&duty<98)throw new InvalidOperationException("未收到全速 PWM 反馈，停止接管。");
-    if(!alive())return;
-    if(tick==0){
-     if(!FanPort.ValidChannel(device.Channel)||curve[0]<FanCurve.MinimumFor(device.Channel))
-      throw new InvalidOperationException("接口或曲线无效");
-     if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
-     startedWithoutDuty=autoStart;
-     floor=pump?FanCurve.PumpMinimum:autoStart?FanCurve.Minimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
-     initialRpm=rpm;
+    // Validate the entire snapshot before the first write of each tick.
+    for(int i=0;i<tracks.Length;i++){
+     try{tracks[i].Evaluate(tick,device.Cpu);}
+     catch(InvalidOperationException ex){throw new InvalidOperationException(outputs[i].Name+" · "+ex.Message);}
     }
-    // A flat temperature cannot lower the requested duty on the full-speed plateau.
-    // Still require fresh RPM feedback and the expected control readback there.
-    unchanged=lastRpm==rpm?unchanged+1:0;
-    flatTemp=lastCpu==cpu&&cpu<FanCurve.FullSpeedCelsius?flatTemp+1:0;
-    if(unchanged>=20||flatTemp>=60)throw new InvalidOperationException("传感器读数长时间未更新");
-    lastCpu=cpu;lastRpm=rpm;
-    // A pump at 100% has no upward headroom. Only after explicit pump
-    // approval, verify a small reduction AND a return to full speed.
-    bool calibrating=tick<(pump?11:5);
-    if(pump){
-     if(tick==4){
-      if(duty<98||rpm<initialRpm*.9||cpu>=65)throw new InvalidOperationException("水泵全速或温度检查未通过");
-      fullRpm=rpm;
-     }
-     if(tick>=4&&tick<8&&cpu>=65)throw new InvalidOperationException("温度升高，取消水泵降速验证");
-     if(fullRpm>0&&rpm<fullRpm*.75)throw new InvalidOperationException("水泵转速异常下降");
-     if(tick==8&&(Math.Abs(duty-FanCurve.PumpMinimum)>2||rpm>fullRpm*.98))
-      throw new InvalidOperationException("水泵未响应 PWM，请核对接线、型号和 BIOS 模式");
-     if(tick==11&&(duty<98||rpm<fullRpm*.95))throw new InvalidOperationException("水泵未恢复全速");
-    }else if(tick==5&&(rpm<initialRpm*1.05||duty<95))
-     throw new InvalidOperationException("校准未通过，请核对转速反馈和接线");
-    if(tick>0){
-     misses=Math.Abs(duty-previous)>(pump?2:6)?misses+1:0;
-     if(misses>=3)throw new InvalidOperationException("目标和反馈不符，可能有其他软件正在调速");
+    for(int i=0;i<tracks.Length;i++){
+     if(!alive())return;
+     if(!armed){report("ARMED");armed=true;}
+     tracks[i].Apply();
     }
-    int target=calibrating?(pump&&tick>=4&&tick<8?FanCurve.PumpMinimum:100):curve.Next(cpu,previous,floor);
-    if(previous!=target){
-     if(!changed)report("ARMED");
-     changed=true;
-     device.Set(target);
-     previous=target;
-    }
-    if(!autoStart)report(String.Format(CultureInfo.InvariantCulture,"{0} {1} {2} {3}",
-     calibrating?"CAL":"RUN",target,floor,json.Serialize(device.Sensors)));
+    if(tick>0||!outputs.Any(o=>o.InitialDutyUnavailable))
+     report((tracks.Any(t=>t.Calibrating)?"CAL ":"RUN ")+String.Join(",",tracks.Select(t=>t.Target))+" "+
+      String.Join(",",tracks.Select(t=>t.Floor))+" "+json.Serialize(device.Sensors));
     wait();
    }
   }finally{
-   if(changed){
-    device.Restore();
-    report("RELEASE");
-   }else report("NOOP");
+   // A failed restore must never prevent a different output from being released.
+   Exception error=null;
+   for(int i=tracks.Length-1;i>=0;i--)if(tracks[i].Changed){
+    try{outputs[i].Restore();}catch(Exception ex){if(error==null)error=ex;}
+   }
+   if(error!=null)throw new InvalidOperationException("恢复失败，请立即检查 BIOS 调速 · "+error.GetBaseException().Message);
+   report(armed?"RELEASE":"NOOP");
   }
  }
 }
 
 internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  readonly FanLayout layout=FanLayout.Current;
- object computer,chip,secondary,control;
+ object computer,chip,secondary;
  readonly LhmLibrary library=new LhmLibrary();
- readonly FanPort port;
- public int Channel{get;private set;}
- public bool InitialDutyUnavailable{get;private set;}
+ public IFanOutput[] Outputs{get;private set;}
  public SensorPacket Sensors{get;private set;}
  public double Cpu{get;private set;}
- public double Rpm{get;private set;}
- public double Duty{get;private set;}
- public LocalFanDevice(int ch){Channel=ch;if(layout!=null)port=layout.Find(ch);}
+ readonly Output[] selected;
+ sealed class Output:IFanOutput {
+  internal readonly FanPort Port;
+  public string Name{get{return Port.Name;}}
+  public int Channel{get;private set;}
+  public bool InitialDutyUnavailable{get;private set;}
+  public double Rpm{get;private set;}
+  public double Duty{get;private set;}
+  object control,next;
+  bool seenRpm;
+  internal Output(FanLayout layout,int channel){Channel=channel;Port=layout.Find(channel);}
+  internal void Reset(){
+   next=null;seenRpm=InitialDutyUnavailable=false;Rpm=Duty=double.NaN;
+  }
+  internal void Read(string id,string name,object sensor,double value,bool automatic){
+   if(id==Port.RpmId&&name==Port.RpmName){
+    if(seenRpm)throw new InvalidOperationException(Port.Name+" 测速通道不唯一。");
+    seenRpm=true;Rpm=value;
+   }
+   if(id==Port.DutyId&&name==Port.DutyName){
+    if(next!=null)throw new InvalidOperationException(Port.Name+" 控制通道不唯一。");
+    Duty=value;next=Get(sensor,"Control");
+    InitialDutyUnavailable=automatic&&next!=null&&control==null;
+   }
+  }
+  internal object Bind(){
+   if(next==null||(control!=null&&!Object.ReferenceEquals(next,control)))throw new InvalidOperationException("无法核对 "+Port.Name+" 的控制通道");
+   return control=next;
+  }
+  public void Set(int percent){
+   if(percent<FanCurve.MinimumFor(Channel)||percent>100)throw new ArgumentOutOfRangeException("percent");
+   Call(control,"SetSoftware",(float)percent);
+  }
+  public void Restore(){Call(control,"SetDefault");}
+ }
+ public LocalFanDevice(FanApproval[] group){
+  selected=group.Select(a=>new Output(layout,a.Channel)).ToArray();
+  Outputs=selected;
+ }
  static object Get(object o,string key){
   var prop=o.GetType().GetProperty(key);
   if(prop==null)throw new InvalidOperationException("不兼容的 LHM 属性 "+key);
@@ -139,7 +208,7 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   return apply&&validate;
  }
  public void Open(){
-  if(port==null)throw new InvalidOperationException("不支持此调速接口");
+  if(selected.Any(o=>o.Port==null))throw new InvalidOperationException("不支持此调速接口");
   ControlBoard.RequireCurrent();
   FanConflict.Check(true);
   var lib=library.Load();
@@ -167,14 +236,13 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
    }
   }
   if(chip==null)throw new InvalidOperationException("未找到匹配的 "+layout.Chip+"，请检查控制器和驱动权限。");
-  if(port.Controller==layout.Secondary&&secondary==null)throw new InvalidOperationException("未找到所选接口对应的 IT87952E 辅助控制器。");
+  if(secondary==null&&selected.Any(o=>o.Port.Controller==layout.Secondary))throw new InvalidOperationException("未找到所选接口对应的 IT87952E 辅助控制器。");
  }
  public void Sample(){
   FanConflict.Check(true);
   Sensors=new SensorPacket{Source="LHM · HAWK · "+layout.Chip+(secondary==null?"":" + IT87952E")+" 调速助手"};
-  Cpu=Rpm=Duty=double.NaN;
-  InitialDutyUnavailable=false;
-  object next=null;
+  Cpu=double.NaN;
+  foreach(var o in selected)o.Reset();
   foreach(var io in new[]{chip,secondary}){
    if(io==null)continue;
    Call(io,"Update");
@@ -184,25 +252,12 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
     double value=raw==null?double.NaN:Convert.ToDouble(raw,CultureInfo.InvariantCulture);
     Sensors.Add(id,name,value);
     if(io==chip&&id==layout.CpuId&&name==layout.CpuName)Cpu=value;
-    if(port.Controller!=(io==chip?layout.SuperIo:layout.Secondary))continue;
-    if(id==port.RpmId&&name==port.RpmName)Rpm=value;
-    if(id==port.DutyId&&name==port.DutyName){
-     if(next!=null)throw new InvalidOperationException("所选接口的控制通道不唯一。");
-     Duty=value;next=Get(s,"Control");
-     InitialDutyUnavailable=layout.Ite&&raw==null&&next!=null&&control==null;
-    }
+    foreach(var o in selected)if(o.Port.Controller==(io==chip?layout.SuperIo:layout.Secondary))
+     o.Read(id,name,s,value,layout.Ite&&raw==null);
    }
   }
-  if(next==null||(control!=null&&!Object.ReferenceEquals(next,control)))throw new InvalidOperationException("无法核对 "+port.Name+" 的控制通道");
-  control=next;
- }
- public void Set(int percent){
-  if(percent<FanCurve.MinimumFor(Channel)||percent>100)throw new ArgumentOutOfRangeException("percent");
-  Call(control,"SetSoftware",(float)percent);
- }
- public void Restore(){
-  try{Call(control,"SetDefault");}
-  catch(Exception ex){throw new InvalidOperationException("恢复失败，请立即检查 BIOS 调速 · "+ex.GetBaseException().Message);}
+  var controls=new System.Collections.Generic.HashSet<object>();
+  foreach(var o in selected)if(!controls.Add(o.Bind()))throw new InvalidOperationException("控制接口重复。");
  }
  public void Dispose(){
   try{if(computer!=null)Call(computer,"Close");}finally{library.Dispose();}
@@ -237,16 +292,16 @@ internal static class FanService {
    bool created;
    using(var gate=new Mutex(true,@"Global\ABox.FanSession",out created)){
     if(!created){send("NOOP");send("ERROR 已有调速助手");return 1;}
-    int channel;FanCurve curve;
+    FanApproval[] group;
     var request=input.ReadLineAsync();
-    if(!request.Wait(5000)||!FanApproval.Decode(request.Result,out channel,out curve)){
+    if(!request.Wait(5000)||(group=FanApproval.Decode(request.Result,FanLayout.Current))==null){
      send("NOOP");send("ERROR 未确认 PWM 模式或曲线无效");return 64;
     }
     heartbeat=Environment.TickCount;
     new Thread(new ThreadStart(delegate{Listen(input);})){IsBackground=true}.Start();
-    using(var device=new LocalFanDevice(channel)){
+    using(var device=new LocalFanDevice(group)){
      try{device.Open();}catch{send("NOOP");throw;}
-     FanSession.Run(device,curve,Alive,delegate{Thread.Sleep(1000);},send);
+     FanSession.Run(device,group,Alive,delegate{Thread.Sleep(1000);},send);
     }
     return 0;
    }

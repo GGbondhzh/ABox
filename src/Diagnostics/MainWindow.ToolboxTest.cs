@@ -190,15 +190,23 @@ public partial class MainWindow {
       fanSpeeds[0].Text!="909 RPM"||fanSpeeds[1].Text!="3234 RPM"||fanDuties[1].Text!="100%"||
       fanSpeeds[2].Text!="0 RPM"||fanSpeeds[3].Text!="—"||fanRun.IsEnabled)
     throw new InvalidOperationException("Pump selection, RPM, duty or missing values incorrect");
+   if(fanDials.Any(d=>d.IsEnabled)||fanTable.Visibility!=Visibility.Visible||fanChoices.Items.Count!=4)
+    throw new InvalidOperationException("Fixed fan modes must be read only");
+   fanChoices.SelectedIndex=3;
    fanDials[0].Value=90;
    fanPorts[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
    if(fanSettings.Channel!=FanPort.Cpu||fanDials[0].Minimum!=45||fanDraft[0]!=50)
     throw new InvalidOperationException("CPU curve inherited pump settings");
+   fanChoices.SelectedIndex=2;
+   if(fanDraft[0]!=65||fanDials[0].IsEnabled)throw new InvalidOperationException("Fixed performance curve");
+   fanChoices.SelectedIndex=3;
+   fanPorts[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanDraft[0]!=90||!fanDials[0].IsEnabled)throw new InvalidOperationException("Custom pump curve lost");
   }finally{BoardTelemetry.Session(false);}
   foreach(string tab in new[]{"fans","lighting"}){
    var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();
    int expected=tab=="lighting"&&LightKey==null?0:1;
-   if(buttons.Count(b=>Equals(b.Content,"启用"))!=expected||
+   if(buttons.Count(b=>tab=="fans"?b==fanRun:Equals(b.Content,"启用"))!=expected||
       buttons.Any(b=>Equals(b.Content,"重新检测")||Equals(b.Content,"启用本次控制")||Equals(b.Content,"校准并启用"))||
       TestElements<TextBlock>(views[tab]).Any(t=>t.Text=="主板灯控"||t.Text=="ABox 未接管风扇"))
     throw new InvalidOperationException("Unexpected control actions "+tab);
@@ -208,7 +216,7 @@ public partial class MainWindow {
   var fan=ControlSettings.Read<FanSettings>(null,"first");
   fan.Channel=4;fan.Curve="49,55,72,100";
   if(fan.Enabled||fan.Confirmed)throw new InvalidOperationException("Unconfirmed fan");
-  fan.Accept();
+  fan.Accept(new[]{new FanApproval(4,fan.Draft)},true);
   var saved=fan.Encode();
   fan=ControlSettings.Read<FanSettings>(saved,"first");
   if(!fan.Enabled||!fan.Confirmed||fan.Channel!=4||fan.Draft.ToString()!=fan.Curve)
@@ -217,15 +225,15 @@ public partial class MainWindow {
   fan=ControlSettings.Read<FanSettings>(fan.Encode(),"first");
   if(fan.Enabled||!fan.Confirmed)throw new InvalidOperationException("Explicit fan disable lost");
   fan.Channel=1;
-  if(fan.Confirmed)throw new InvalidOperationException("Reused wiring check on a different fan");
+  if(fan.Verified(1))throw new InvalidOperationException("Reused wiring check on a different fan");
   fan=ControlSettings.Read<FanSettings>(saved,"next");
   if(fan.Enabled||fan.Confirmed||fan.Channel!=4||fan.Curve!="49,55,72,100")
    throw new InvalidOperationException("Fan approval survived an update or lost its draft");
-  fan.Channel=FanPort.Cpu;fan.SetDraft(FanCurve.Preset("performance"));fan.Accept();
-  fan.Enabled=false;fan.Channel=FanPort.Pump;
+  fan.Channel=FanPort.Cpu;fan.Profile="custom";fan.SetDraft(FanCurve.Parse("58,68,78,100"));
+  fan.Channel=FanPort.Pump;
   fan.SetDraft(FanCurve.Parse("90,91,97,100"));
   fan=ControlSettings.Read<FanSettings>(fan.Encode(),"next");
-  if(fan.Confirmed||fan.Draft[0]!=90||fan.CpuCurve!="performance"||fan.Curve!="49,55,72,100")
+  if(fan.Confirmed||fan.Draft[0]!=90||fan.For(FanPort.Cpu)[0]!=58||fan.For(4)[0]!=49)
    throw new InvalidOperationException("CPU and pump settings mixed");
   fan.PumpCurve="55,60,70,100";
   if(fan.Valid)throw new InvalidOperationException("Unsafe pump curve");
