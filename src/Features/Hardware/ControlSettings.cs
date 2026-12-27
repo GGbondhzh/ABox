@@ -56,14 +56,19 @@ internal sealed class LightSettings:ControlSettings {
  public LightEffect Preview=new LightEffect();
  // Null means this port has never been set by the user. Leave it untouched on startup.
  public LightEffect[] Applied=new LightEffect[4];
- internal override bool Valid {get{return Zone>=0&&Zone<=4&&Preview!=null&&Preview.Valid&&Preview.Mode!=0&&
-  Applied!=null&&Applied.Length==4&&Applied.All(x=>x==null||x.Valid);}}
+ internal override bool Valid {get{return Applied!=null&&(Applied.Length==4||Applied.Length==8)&&Zone>=0&&Zone<=Applied.Length&&
+  Preview!=null&&Preview.Valid&&Preview.Mode!=0&&Applied.All(x=>x==null||x.Valid);}}
+ internal static LightSettings ForBackend(string saved,string revision,int slots){
+  var settings=Read<LightSettings>(saved,revision);
+  if(settings.Applied.Length!=slots)settings=new LightSettings{Revision=revision,Applied=new LightEffect[slots]};
+  return settings;
+ }
  internal override bool Confirmed {get{return Verified&&Applied.Any(x=>x!=null);}}
  protected override void ForgetConfirmation(){Verified=false;}
- internal void Remember(int zone,LightEffect effect){
+ internal void Remember(int zone,LightEffect effect,int mask=-1){
   Zone=zone;
   if(effect.Mode!=0)Preview=effect;
-  for(int i=0;i<4;i++)if(zone==0||zone==i+1)Applied[i]=effect;
+  for(int i=0;i<Applied.Length;i++)if((zone==0||zone==i+1)&&(mask&(1<<i))!=0)Applied[i]=effect;
  }
 }
 }

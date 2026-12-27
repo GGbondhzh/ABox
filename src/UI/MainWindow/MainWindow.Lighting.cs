@@ -16,16 +16,22 @@ using Forms=System.Windows.Forms;
 namespace AWall {
 public partial class MainWindow {
  ILightControl lights;
- bool UseAura {get{return !testMode&&ControlBoard.Current.Asus;}}
+ bool UseAura;
+ bool UseUsb {get{return !testMode&&!UseAura&&(ControlBoard.Current.Asus||ControlBoard.Current.Gigabyte);}}
+ string LightBackend {get{return UseAura?"Aura SDK":UseUsb?(ControlBoard.Current.Asus?"ASUS Aura USB":"GIGABYTE RGB Fusion USB"):
+  ControlBoard.Current.Msi?"MSI HID 0x50":null;}}
  static readonly string[] NoLightZones={"主板暂未适配"};
- string[] LightZones {get{return UseAura?AsusAuraSession.Zones:testMode||ControlBoard.Current.Msi?MsiLightReport.Zones:NoLightZones;}}
+ string[] LightZones {get{return UseAura?AsusAuraSession.Zones:UseUsb?
+  (ControlBoard.Current.Asus?UsbLightSession.AuraZones:UsbLightSession.FusionZones):
+  testMode||ControlBoard.Current.Msi?MsiLightReport.Zones:NoLightZones;}}
  TextBlock lightPercent,lightCaption;
  Button lightEnable,lightApply,lightOff,lightZone;
  CancellationTokenSource lightAttempt;
  bool lightReleaseOnly;
  ListBox lightMode;
  Slider lightBrightness;
- CheckBox lightFollow,lightLock;
+ CheckBox lightFollow,lightLock,lightSdk;
+ TextBlock lightUsbNote;
  TextBox lightHex;
  Border lightPreview;
  readonly Dictionary<int,Border> lightSwatches=new Dictionary<int,Border>();
@@ -33,6 +39,8 @@ public partial class MainWindow {
  string lightLastFile,lightDevice="尚未检测";
  bool lightScanning,lightStopping;
  bool LightsEnabled {get{return lights!=null && lights.Enabled;}}
+ int UsbMask{get{return lights is UsbLightSession?((UsbLightSession)lights).AvailableMask:0;}}
+ int LightMask{get{return UseUsb?UsbMask:UseAura?3:15;}}
  bool LightsReady {get{return LightsEnabled&&lightAttempt==null&&!lightReleaseOnly&&!lights.NeedsRecovery&&!lights.Suspended;}}
 
  FrameworkElement BuildLightingPage() {
@@ -47,6 +55,27 @@ public partial class MainWindow {
    lightRevision++;lightLastFile=null;LightingWallpaperChanged();
   };
   var links=new StackPanel();
+  if(!testMode&&ControlBoard.Current.Asus){
+   lightSdk=new CheckBox{Style=TryFindResource("Switch") as Style,IsChecked=UseAura};
+   lightSdk.Click+=delegate{
+    if(LightsEnabled||lightScanning||lightAttempt!=null||lightStopping){lightSdk.IsChecked=UseAura;return;}
+    UseAura=lightSdk.IsChecked==true;
+    SaveSetting("lighting.asus.backend",UseAura?"sdk":"usb");
+    lights=null;lightLastFile=null;lightDevice="尚未检测";lightRevision++;
+    LoadLightSettings();
+    lightSettings.Enabled=false;
+    lightFollow.IsChecked=lightSettings.Follow;lightLock.IsChecked=lightSettings.OnLock;
+    lightHex.Text="#"+lightSettings.Preview.Color.ToString("X6");
+    UpdateLights();ScanLights();
+   };
+   links.Children.Add(Row("使用 Aura SDK","默认使用 USB 直控。开启此项需要华硕 Lighting Service 和主板 HAL。",lightSdk));
+   links.Children.Add(BoxDivider());
+  }
+  if(!testMode&&(ControlBoard.Current.Asus||ControlBoard.Current.Gigabyte)){
+   lightUsbNote=BoxText("",13,"Muted");
+   lightUsbNote.Margin=new Thickness(0,0,0,12);
+   links.Children.Add(lightUsbNote);
+  }
   links.Children.Add(BoxHeading("灯光联动"));
   var follow=Row("跟随壁纸主色","主屏切换壁纸时更新所选接口。手动改色或关灯会停止跟随。",lightFollow);
   var onLock=Row("锁屏时关灯","锁定 Windows 时关闭受控接口的灯光，解锁后恢复。",lightLock);
@@ -79,7 +108,9 @@ public partial class MainWindow {
   var controls=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
   editor.Children.Add(controls);
   var options=new UniformGrid{Columns=2};
-  lightZone=PopupButton(delegate{return LightZones.Select((name,i)=>new MenuChoice(name,lightZoneIndex==i,delegate{
+  lightZone=PopupButton(delegate{return Enumerable.Range(0,LightZones.Length)
+   .Where(i=>i==0||UsbMask==0||(UsbMask&(1<<(i-1)))!=0)
+   .Select(i=>new MenuChoice(LightZones[i],lightZoneIndex==i,delegate{
    lightZoneIndex=i;StoreLightDraft();UpdateLights();
   })).ToList();});
   lightZone.Margin=new Thickness(0,0,24,0);
@@ -186,6 +217,12 @@ public partial class MainWindow {
   if(lightEnable==null)return;
   bool enabled=LightsEnabled;
   bool ready=LightsReady;
+  if(lightSdk!=null)lightSdk.IsEnabled=!enabled&&!lightScanning&&lightAttempt==null;
+  if(lightUsbNote!=null){
+   lightUsbNote.Visibility=UseUsb?Visibility.Visible:Visibility.Collapsed;
+   lightUsbNote.Text=(lightScanning?"正在检测 "+LightBackend+"…":lightDevice)+
+    (lights!=null&&lights.NeedsRecovery?"\n通信中断，请停用后重试。":"\n停用后释放设备，灯光可能保留最后一次设置。");
+  }
   lightEnable.IsEnabled=!testMode&&!lightScanning&&LightZones!=NoLightZones;
   lightEnable.Content=lightScanning?"检测中…":lightAttempt!=null?"取消":lightReleaseOnly?"仅释放":enabled?"停用":"启用";
   lightEnable.Style=TryFindResource(enabled?"SoftButton":"PrimaryButton") as Style;
@@ -208,7 +245,12 @@ public partial class MainWindow {
  async Task DetectLights(){
   lightScanning=true;UpdateLights();
   try{
-   if(UseAura){
+   if(UseUsb){
+    var usb=await Task.Run(()=>UsbLightPort.Detect());
+    if(lightStopping)throw new OperationCanceledException();
+    lights=new UsbLightSession(usb);
+    lightDevice=usb.Name;
+   }else if(UseAura){
     await Task.Run(()=>AsusAuraSession.Detect());
     if(lightStopping)throw new OperationCanceledException();
     lights=new AsusAuraSession(message=>{SetStatus(message);UpdateLights();});
@@ -246,7 +288,8 @@ public partial class MainWindow {
    if(!lightSettings.Confirmed){
     string name=LightZones[zone];
     if(!VerifyControl("验证灯光控制",
-     (UseAura?"请保留 Lighting Service，退出其他灯控。Aura SDK 接管同步时可能影响其他同步设备。":"请先退出其他灯控软件。")+
+     (UseUsb?"请退出其他灯控。USB 直控无法回读原灯效，取消、停用或退出后可能保留最后的颜色。":
+      UseAura?"请保留 Lighting Service，退出其他灯控。Aura SDK 接管同步时可能影响其他同步设备。":"请先退出其他灯控软件。")+
      "开始测试后，所选灯光（"+name+"）会先变蓝，再变橙。取消后会尝试交还控制。\n\n启用后，场景和命令行也可以调整灯光。",
      "请观察灯光（"+name+"）。","你看到灯光从蓝色变成橙色了吗？",attempt,async delegate{
       if(!valid())throw new OperationCanceledException();
@@ -262,11 +305,15 @@ public partial class MainWindow {
    var effects=(LightEffect[])lightSettings.Applied.Clone();
    if(!automatic)for(int i=0;i<LightZones.Length-1;i++)if(zone==0||zone==i+1)effects[i]=draft;
    lights.ApplySaved(effects,automatic?0:zone);
-   if(!automatic)lightSettings.Remember(zone,draft);
+   if(!automatic)lightSettings.Remember(zone,draft,LightMask);
    accepted=true;lightSettings.Verified=lightSettings.Enabled=true;
    SetStatus("已启用灯光控制。");SaveControl(LightKey,lightSettings);
   }catch(OperationCanceledException){SetStatus("已取消灯光控制。");}
-  catch(Exception e){SetStatus("无法启用灯光。"+e.GetBaseException().Message);}
+  catch(Exception e){
+   string reason=e.GetBaseException().Message;
+   if(UseUsb){lightDevice=reason;if(!LightsEnabled)lights=null;}
+   SetStatus("无法启用灯光。"+reason);
+  }
   finally{
    attempt.Cancel();attempt.Dispose();lightAttempt=null;
    if(!accepted&&!lightStopping){
@@ -281,12 +328,13 @@ public partial class MainWindow {
   lightRevision++;lightLastFile=null;
   try{
    if(lightReleaseOnly&&!lightStopping)lights.Release();else lights.Restore();
+   if(UseUsb)lights=null;
    lightReleaseOnly=false;
-   return CommandResult.Success("已停用灯光控制。");
+   return CommandResult.Success(UseUsb?"已释放 USB 灯控，灯光可能保留最后的设置。":"已停用灯光控制。");
   }catch(Exception e){
-   if(UseAura){
+   if(UseAura||UseUsb){
     lightReleaseOnly=false;
-    string problem="无法确认 Aura 已交还控制。"+e.GetBaseException().Message;
+    string problem="无法确认灯控已释放。"+e.GetBaseException().Message;
     SetStatus(problem);return CommandResult.Fail(problem);
    }
    lightReleaseOnly=true;
@@ -342,29 +390,34 @@ public partial class MainWindow {
    if(revision!=lightRevision || current!=item || !LightsReady || lightStopping || lights.Suspended || lightFollow.IsChecked!=true)return;
    lights.Apply(lightZoneIndex,lightModeId,rgb,lightLevel);
    lightHex.Text="#"+rgb.ToString("X6");
-   lightSettings.Remember(lightZoneIndex,new LightEffect{Mode=lightModeId,Color=rgb,Level=lightLevel});
+   lightSettings.Remember(lightZoneIndex,new LightEffect{Mode=lightModeId,Color=rgb,Level=lightLevel},LightMask);
    SaveControl(LightKey,lightSettings);
   } catch(Exception e){if(revision==lightRevision){SetStatus(e.Message);UpdateLights();}}
   finally{if(temporary!=null)try{File.Delete(temporary);}catch{}}
  }
- void RegisterLightingCommands() {
-  lightSettings=ControlSettings.Read<LightSettings>(testMode?null:LoadSetting(LightKey),ControlVersion);
+ void LoadLightSettings(){
+  lightSettings=LightSettings.ForBackend(testMode?null:LoadSetting(LightKey),ControlVersion+"|"+LightKey,
+   UseUsb&&ControlBoard.Current.Gigabyte?8:4);
   if(lightSettings.Zone>=LightZones.Length)lightSettings.Zone=0;
   lightZoneIndex=lightSettings.Zone;lightLevel=lightSettings.Preview.Level;lightModeId=lightSettings.Preview.Mode;
+ }
+ void RegisterLightingCommands() {
+  UseAura=!testMode&&ControlBoard.Current.Asus&&LoadSetting("lighting.asus.backend")=="sdk";
+  LoadLightSettings();
   commands.Register("lighting.status","lighting.status","查看灯控授权和主板检测状态",delegate(CommandArgs args){
    return CommandResult.Success(LightsReady?"已启用灯控。":"灯控未就绪。",new Dictionary<string,object>{
     {"confirmed",lightSettings.Confirmed},{"resume",lightSettings.Enabled},{"verifying",lightAttempt!=null},
     {"enabled",LightsEnabled},{"device",lightScanning?"检测中":lightDevice},{"available",lights!=null},
     {"vendor",ControlBoard.Current.Vendor},{"board",ControlBoard.Current.Product},
-    {"backend",UseAura?"Aura SDK":ControlBoard.Current.Msi?"MSI HID 0x50":null},{"zones",LightZones},
+    {"backend",LightBackend},{"zones",LightZones},{"usbZoneMask",UsbMask},
     {"locked",LightsEnabled&&lights.Suspended},{"needsRecovery",LightsEnabled&&lights.NeedsRecovery},
     {"followWallpaper",LightsEnabled&&lightFollow.IsChecked==true},
     {"offOnLock",LightsEnabled&&lightLock.IsChecked==true}});
   });
-  string zoneArg=" [zone=0.."+(LightZones.Length-1)+"]";
+  string zoneArg=" [zone=N]";
   commands.Register("lighting.off","lighting.off"+zoneArg,"临时关闭灯区，0 为全部，接口见 lighting.status",a=>ApplyLightingCommand(a,true));
   commands.Register("lighting.color","lighting.color color=FF8800"+zoneArg+" [mode=solid|breath] [brightness=1..5]","临时设置主板灯效，须先手动启用",a=>ApplyLightingCommand(a,false));
-  commands.Register("lighting.restore","lighting.restore",UseAura?"交还 Aura 灯光控制":"恢复启用前的主板灯效并停用控制",a=>DisableLights());
+  commands.Register("lighting.restore","lighting.restore","停用灯控并释放设备，微星会尝试恢复原灯效",a=>DisableLights());
  }
  CommandResult ApplyLightingCommand(CommandArgs args,bool off) {
   if(!LightsReady || testMode || lightStopping)return CommandResult.Fail("请先在“本机”的“灯光”中启用控制。");
@@ -383,10 +436,10 @@ public partial class MainWindow {
    lightZoneIndex=zone;
    if(!off){lightHex.Text="#"+rgb.ToString("X6");lightModeId=mode;lightLevel=level;}
    lightSettings.Follow=false;
-   lightSettings.Remember(zone,new LightEffect{Mode=off?0:mode,Color=rgb,Level=level});
+   lightSettings.Remember(zone,new LightEffect{Mode=off?0:mode,Color=rgb,Level=level},LightMask);
    SaveControl(LightKey,lightSettings);
    UpdateLights();
-   return CommandResult.Success((UseAura?"已提交 Aura 设置":"主板回读已确认")+"  ·  "+LightZones[zone]+"  ·  "+(off?"关闭":lightHex.Text+(mode==4?" 呼吸":" 常亮")));
+   return CommandResult.Success((UseUsb?"已发送 USB 灯效":UseAura?"已提交 Aura 设置":"主板回读已确认")+"  ·  "+LightZones[zone]+"  ·  "+(off?"关闭":lightHex.Text+(mode==4?" 呼吸":" 常亮")));
   } catch(Exception e){UpdateLights();return CommandResult.Fail(e.Message);}
  }
 }

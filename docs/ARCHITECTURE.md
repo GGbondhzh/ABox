@@ -124,9 +124,9 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 硬件控制的启用与恢复
 
-微星主板默认复用现有灯光和风扇模块，遇到不兼容的控制器或板型再单独适配。华硕分开选择 Aura 和风扇接口表。其他品牌按需接入，未适配时仅保留监测。`ControlBoard` 从 SMBIOS 注册表信息识别厂商、产品和主板版本，控制前通过 WMI 核对，灯光与风扇独立检查设备。
+微星主板默认复用现有灯光和风扇模块，遇到不兼容的控制器或板型再单独适配。华硕和技嘉灯光默认走 USB HID。华硕仍可显式切换至 Aura SDK。技嘉仅新增灯控。其他品牌按需接入，未适配时仅保留监测。`ControlBoard` 从 SMBIOS 注册表信息识别厂商、产品和主板版本，控制前通过 WMI 核对，灯光与风扇独立检查设备。
 
-`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕使用 `control.light.asus` 和 `control.fan.asus`。人工确认绑定运行版本、厂商、产品和主板版本。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕风扇使用 `control.fan.asus`。华硕 USB、华硕 SDK、技嘉 USB 分别使用 `control.light.asus.usb`、`control.light.asus`、`control.light.gigabyte.usb`，华硕方式由 `lighting.asus.backend` 选择。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 
@@ -136,7 +136,16 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 写入时排除其他写入句柄，检查已知冲突进程和持久化标志。每次发送后核对完整 290 字节报告，回读未确认时暂停继续写入，恢复时只接受原始状态或本次已知状态。独立验证脚本在整个短时测试期间保留写入句柄，在 `finally` 中尝试恢复并再次核对。
 
-华硕 `AsusAuraSession` 检测时只检查主板和 COM 注册，用户启动试验或恢复已确认的会话后才调用 [Aura SDK](https://www.asus.com/microsite/aurareadydevportal/tutorial_csharp.html) 的 `SwitchMode`。按 [Enumerate 的设备类型](https://www.asus.com/microsite/aurareadydevportal/interface_aura_service_lib_1_1_i_aura_sdk.html) 筛选主板（`0x10000`）和主板灯带（`0x11000`），软件计算呼吸亮度。缺少所选设备时拒绝应用，停用时释放 SDK。SDK 提交成功不能证明实际颜色或原效果恢复。
+华硕与技嘉直控共用 `UsbLightSession`，不调用厂商服务。页面检测仅按主板、USB 标识和 HID 描述符筛选唯一接口。用户开始测试或恢复已确认的会话后，`UsbLightPort` 排除其他写入者并再次检查描述符，随后查询控制器。握手失败时不发送灯效。控制期间持有句柄，通信中断后停止写入。锁屏时只关闭本次已经控制的灯区。没有可靠的原灯效快照，取消、停用和退出只释放设备，灯光可能保持最后一次设置。
+
+| 主板 | 候选 USB 标识 | 识别与控制 |
+| --- | --- | --- |
+| 华硕 Aura | `0B05:19AF`、`0B05:1939`、`0B05:18F3` | 65 字节 `0xEC` 输入和输出报告。查询固件、配置与[实际通道表](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/AsusAuraUSBController/AsusAuraUSBController/AsusAuraMainboardController.cpp)。按通道类型选效果，按固定灯位与 ARGB 偏移写颜色。支持最多三路 ARGB，总颜色槽不超过 16 个。缺表或布局无法识别时拒绝输出。 |
+| 技嘉 RGB Fusion | `048D:5702`、`048D:8297` | 筛选 `FF89:CC` 灯控集合和 64 字节 `0xCC` 特征报告。核对控制器型号与技嘉标识后使用[八区效果报文](https://github.com/liquidctl/liquidctl/blob/main/liquidctl/driver/rgb_fusion2.py)，仅提交所选灯区的掩码。 |
+
+以上为代码适配范围，未实机验证。REA 静态分析使用华硕主板 HAL 和旧版技嘉 RGB Fusion SDK。报文字段另参考公开实现。仅设置正常运行时的灯效，不写关机配置、固件或保存开关。已有厂商设置可能阻止灯效生效，不能用传输成功代替观察实际灯光。
+
+华硕可选的 `AsusAuraSession` 检测时只检查主板和 COM 注册，用户启动试验或恢复已确认的会话后才调用 [Aura SDK](https://www.asus.com/microsite/aurareadydevportal/tutorial_csharp.html) 的 `SwitchMode`。按 [Enumerate 的设备类型](https://www.asus.com/microsite/aurareadydevportal/interface_aura_service_lib_1_1_i_aura_sdk.html) 筛选主板（`0x10000`）和主板灯带（`0x11000`），软件计算呼吸亮度。缺少所选设备时拒绝应用，停用时释放 SDK。SDK 提交成功不能证明实际颜色或原效果恢复。
 
 ### 风扇会话
 
@@ -182,10 +191,10 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
 | `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |
 | `hardware.history` | | 最近 31 次采样的使用率及温度摘要 |
-| `lighting.status` | | 当前主板、控制方式、灯区、会话授权与联动选项 |
-| `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 1 为主板，2 为主板灯带。默认全区常亮、亮度 5 |
+| `lighting.status` | | 当前主板、控制方式、候选灯区、会话授权与联动选项。USB 直控握手后 `usbZoneMask` 从最低位开始对应灯区 1，握手前为 0 |
+| `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。华硕 SDK 1 为主板，2 为主板灯带。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
 | `lighting.off` | `[zone=N]` | 本次启用后临时关闭指定灯区，默认全部 |
-| `lighting.restore` | | 停用灯控，微星尝试恢复原灯效，华硕交还 Aura 控制 |
+| `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕 SDK 交还 Aura 控制，华硕与技嘉 USB 可能保留当前灯效 |
 | `fan.status` | | 查看板型、预期控制器、接口表、冲突提示、温度、风扇读数及待用曲线 |
 | `fan.profile` | `name=silent\|balanced\|performance\|bios` | 选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
 | `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |

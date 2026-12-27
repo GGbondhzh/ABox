@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = Get-Content -LiteralPath "$root\src\Features\Lighting\LightingSession.cs" -Encoding UTF8 -Raw
 $source += Get-Content -LiteralPath "$root\src\Platform\Hardware\ControlBoard.cs" -Encoding UTF8 -Raw
+$source += Get-Content -LiteralPath "$root\src\Platform\Lighting\LightHid.cs" -Encoding UTF8 -Raw
 $source += [Environment]::NewLine + 'namespace AWall {' + [Environment]::NewLine
 $source += (Get-Content -LiteralPath "$root\src\Platform\Lighting\MsiLightPort.cs" -Encoding UTF8 -Raw).Replace('namespace AWall {', '')
 $source += @'

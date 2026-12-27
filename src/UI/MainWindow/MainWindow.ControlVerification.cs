@@ -8,7 +8,8 @@ using System.Windows.Threading;
 namespace AWall {
 public partial class MainWindow {
  static readonly string FanKey=ControlBoard.Current.Asus?"control.fan.asus":"control.fan";
- static readonly string LightKey=ControlBoard.Current.Asus?"control.light.asus":"control.light";
+ string LightKey{get{return UseAura?"control.light.asus":ControlBoard.Current.Asus?"control.light.asus.usb":
+  ControlBoard.Current.Gigabyte?"control.light.gigabyte.usb":"control.light";}}
  // A confirmation belongs to this firmware-reported board, even if settings
  // and the same ABox revision are carried to a different PC.
  static readonly string ControlVersion=(String.IsNullOrEmpty(AppUpdate.Revision)?

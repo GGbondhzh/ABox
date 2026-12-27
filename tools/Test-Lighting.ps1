@@ -4,8 +4,15 @@ param([switch]$ReadOnlyProbe)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = (Get-Content -LiteralPath "$root\src\Features\Lighting\LightingSession.cs" -Encoding UTF8 -Raw)
+$source += Get-Content -LiteralPath "$root\src\Features\Lighting\UsbLightSession.cs" -Encoding UTF8 -Raw
+$source += Get-Content -LiteralPath "$root\src\Platform\Hardware\ControlBoard.cs" -Encoding UTF8 -Raw
+$source += Get-Content -LiteralPath "$root\src\Platform\Lighting\LightHid.cs" -Encoding UTF8 -Raw
+$source += Get-Content -LiteralPath "$root\src\Platform\Lighting\UsbLightPort.cs" -Encoding UTF8 -Raw
+foreach ($file in 'Platform\Hardware\SensorPacket.cs','Features\Fans\FanPort.cs','Features\Fans\FanCurve.cs','Features\Hardware\ControlSettings.cs') {
+    $source += [Environment]::NewLine + 'namespace AWall {' + [Environment]::NewLine
+    $source += (Get-Content -LiteralPath "$root\src\$file" -Encoding UTF8 -Raw).Replace('namespace AWall {', '')
+}
 if ($ReadOnlyProbe) {
-    $source += Get-Content -LiteralPath "$root\src\Platform\Hardware\ControlBoard.cs" -Encoding UTF8 -Raw
     $source += [Environment]::NewLine + 'namespace AWall {' + [Environment]::NewLine
     $source += (Get-Content -LiteralPath "$root\src\Platform\Lighting\MsiLightPort.cs" -Encoding UTF8 -Raw).Replace('namespace AWall {', '')
     $source += 'namespace AWall {public static class LightingProbe {public static int Read(){return MsiLightPort.Detect().Read().Length;}}}'
@@ -14,6 +21,89 @@ $source += @'
 
 namespace AWall {
 public class LightingOffline {
+ sealed class FakeUsb:IUsbLightPort {
+  public bool IsAura{get;set;}
+  public int ProductId{get;set;}
+  public bool Opened,Fail,Wrong;
+  public int Fixed=2;
+  public byte[] Map={0x21,0x10,0x20,0x11};
+  public readonly System.Collections.Generic.List<byte[]> Sent=new System.Collections.Generic.List<byte[]>();
+  public void Open(){Check(!Opened);Opened=true;}
+  public void Dispose(){Opened=false;}
+  public void Send(byte[] message){
+   Check(Opened&&message.Length==(IsAura?65:64)&&message[0]==(IsAura?0xec:0xcc));
+   int op=message[1];
+   if(IsAura)Check((op==0x82||op==0xb0||op==0x31||op==0xb1||op==0x35||op==0x36||op==0x3f)&&message[4]==0);
+   else Check(op==0x60||(op>=0x20&&op<=0x28));
+   if(Fail)throw new IOException("disconnected");
+   Sent.Add(message);
+  }
+  public byte[] Receive(){
+   var data=new byte[IsAura?65:64];
+   var op=Sent.Last()[1];
+   if(IsAura){
+    data[0]=0xec;data[1]=(byte)(op&127);
+    if(op==0x82)System.Text.Encoding.ASCII.GetBytes("AULA3-AR32-0304").CopyTo(data,2);
+    else if(op==0xb0){data[6]=2;data[31]=(byte)Fixed;}
+    else{
+     Check(op==0xb1&&Sent[Sent.Count-2][1]==0x31);
+     int n=Sent[Sent.Count-2][2];data[2]=(byte)n;data[3]=n<Map.Length?Map[n]:(byte)0;
+    }
+   }else{
+    Check(op==0x60);data[1]=1;data[0]=(byte)(ProductId==0x8297?0:0xcc);
+    string id=ProductId==0x8297?"IT8297BX-GBX570":"IT5701-GIGABYTE V3.5";
+    System.Text.Encoding.ASCII.GetBytes(Wrong?"Other":id).CopyTo(data,12);
+   }
+   return data;
+  }
+ }
+ public static void Usb(){
+  var fan=new FanSettings{Channel=1,Revision="gigabyte"};
+  fan.Accept();
+  var cfg=LightSettings.ForBackend(fan.Encode(),"gigabyte",8);
+  Check(!cfg.Enabled&&!cfg.Confirmed);
+  cfg.Follow=cfg.OnLock=true;
+  cfg.Remember(8,new LightEffect{Color=123});cfg.Enabled=cfg.Verified=true;
+  var saved=cfg.Encode();cfg=LightSettings.ForBackend(saved,"gigabyte",8);
+  Check(cfg.Zone==8&&cfg.Enabled&&cfg.Follow&&cfg.OnLock&&cfg.Applied[7].Color==123&&cfg.Applied[6]==null);
+  cfg=LightSettings.ForBackend(saved,"asus-usb",4);
+  Check(!cfg.Enabled&&cfg.Applied.Length==4&&cfg.Applied.All(x=>x==null));
+  cfg.Remember(0,new LightEffect{Color=45},7);cfg.Enabled=cfg.Verified=true;
+  Check(cfg.Applied[2].Color==45&&cfg.Applied[3]==null);
+  Check(!LightSettings.ForBackend(cfg.Encode(),"asus-sdk",4).Confirmed);
+  Check(UsbLightPort.Supported(true,0x19af)&&!UsbLightPort.Supported(false,0x19af));
+  Check(!UsbLightPort.Supported(true,0x5702)&&!UsbLightPort.Supported(false,0x5711));
+  Check(new ControlBoard("Gigabyte Technology Co., Ltd.","Z490 VISION D","x.x").Gigabyte);
+  var f=new FakeUsb{IsAura=true,ProductId=0x19af};
+  var s=new UsbLightSession(f);
+  Reject(()=>s.Apply(0,2,0,5));s.Enable();Reject(()=>s.Apply(5,2,0,5));
+  Check(!f.Opened&&f.Sent.Count==0);
+  s.Apply(2,4,0x102030,5);
+  Check(s.AvailableMask==7&&f.Sent.Count==13);
+  Check(f.Sent[10][1]==0x35&&f.Sent[10][2]==2&&f.Sent[10][5]==2);
+  var rgb=f.Sent[11];
+  Check(rgb[1]==0x36&&rgb[3]==4&&rgb[11]==16&&rgb[12]==32&&rgb[13]==48&&f.Sent.Last()[2]==0x55);
+  Reject(()=>s.Apply(4,2,0,1));Check(f.Sent.Count==13);
+  s.Lock();Check(s.Suspended&&f.Sent[14][11]==0);
+  s.Unlock();Check(!s.Suspended&&f.Sent[17][11]==16);
+  s.Apply(1,2,0x050A0F,2);
+  Check(f.Sent[19][2]==1&&f.Sent[20][2]==3&&f.Sent[21][3]==3&&f.Sent[21][5]==2&&f.Sent[21][10]==6);
+  s.Restore();Check(!s.Enabled&&!f.Opened&&f.Sent.Count==23);
+  foreach(var bad in new[]{new FakeUsb{Fixed=15},new FakeUsb{Map=new byte[]{0x20,0x20}},new FakeUsb{Map=new byte[]{0x21}}}){
+   bad.IsAura=true;s=new UsbLightSession(bad);s.Enable();Reject(()=>s.Apply(0,2,0,5));
+   Check(!bad.Opened&&!s.Enabled&&!bad.Sent.Any(r=>r[1]==0x35||r[1]==0x36||r[1]==0x3f));
+  }
+  foreach(int id in new[]{0x5702,0x8297}){
+   var g=new FakeUsb{ProductId=id};s=new UsbLightSession(g);s.Enable();s.Apply(8,4,0x123456,5);
+   var r=g.Sent[1];
+   Check(g.Sent.Count==3&&r[1]==0x27&&r[2]==128&&r[11]==2&&r[12]==90&&r[14]==0x56&&r[16]==0x12&&r[31]==1);
+   Check(g.Sent[2][1]==0x28&&g.Sent[2][2]==128);
+   s.Apply(0,0,0,5);Check(g.Sent.Count==12&&g.Sent.Last()[2]==255&&g.Sent[3][12]==0);
+   g.Fail=true;Reject(()=>s.Apply(1,2,0,5));Check(s.NeedsRecovery);
+   g.Fail=false;Reject(()=>s.Apply(1,2,0,5));s.Restore();Check(!g.Opened&&g.Sent.Count==12);
+   g.Wrong=true;s.Enable();Reject(()=>s.Apply(1,2,0,5));Check(!g.Opened&&g.Sent.Count==13);
+  }
+ }
  sealed class Fake : ILightingPort {
   public byte[] Data;
   public int Writes;
@@ -125,9 +215,10 @@ public class LightingOffline {
 }
 }
 '@
-Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies 'System.Core.dll','System.Management.dll','System.dll'
+Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies 'System.Core.dll','System.Management.dll','System.Web.Extensions.dll','System.dll'
 [AWall.LightingOffline]::Run()
-Write-Output 'Lighting offline tests passed.'
+[AWall.LightingOffline]::Usb()
+Write-Output 'MSI, ASUS USB and Gigabyte USB lighting offline tests passed.'
 if ($ReadOnlyProbe) {
     $length = [AWall.LightingProbe]::Read()
     Write-Output "MSI read-only HID report 0x50 verified, length $length."

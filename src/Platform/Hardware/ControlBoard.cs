@@ -9,6 +9,7 @@ internal sealed class ControlBoard {
  internal readonly string Vendor,Product,Version,MsiCode;
  internal bool Msi {get{return Vendor=="MSI";}}
  internal bool Asus {get{return Vendor=="ASUS";}}
+ internal bool Gigabyte {get{return Vendor=="GIGABYTE";}}
  internal string Identity {get{return Vendor+"|"+Product+"|"+Version;}}
  internal const string Mortar="MAG B850M MORTAR MAX WIFI (MS-7E92)";
  internal static readonly ControlBoard Current=ReadRegistry();
@@ -19,6 +20,7 @@ internal sealed class ControlBoard {
   Vendor="Unknown";
   if(Product.Length==0)return;
   if(maker=="ASUSTEK COMPUTER INC."||maker=="ASUSTEK COMPUTER INC"||maker=="ASUS")Vendor="ASUS";
+  if(maker=="GIGABYTE TECHNOLOGY CO., LTD."||maker=="GIGABYTE TECHNOLOGY CO., LTD"||maker=="GIGABYTE")Vendor="GIGABYTE";
   if(maker!="MICRO-STAR INTERNATIONAL CO., LTD."&&maker!="MICRO-STAR INTERNATIONAL CO., LTD"&&maker!="MSI")return;
   var id=Regex.Match(Product,@"(?:^MS-([0-9A-Z]{4})$| \(MS-([0-9A-Z]{4})\)$)");
   if(!id.Success)return;
@@ -39,7 +41,7 @@ internal sealed class ControlBoard {
   using(var rows=query.Get()){
    if(rows.Count==1)foreach(ManagementBaseObject row in rows)using(row){
     var actual=new ControlBoard(row["Manufacturer"] as string,row["Product"] as string,row["Version"] as string);
-    if((actual.Asus||actual.Msi)&&actual.Identity==Current.Identity)return;
+    if((actual.Asus||actual.Msi||actual.Gigabyte)&&actual.Identity==Current.Identity)return;
    }
   }
   throw new NotSupportedException("主板不受支持或 SMBIOS 信息不一致，未启用控制。");
