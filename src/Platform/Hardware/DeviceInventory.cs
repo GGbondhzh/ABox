@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
@@ -29,7 +30,8 @@ internal sealed class DeviceInventory {
  public MemoryModule[] Modules=new MemoryModule[0];
  public string[] Memory=new string[0],Displays=new string[0],Audio=new string[0],Network=new string[0];
 
- public static DeviceInventory Read(bool memoryOnly=false){
+ internal readonly Dictionary<string,int> VolumeDisks=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+ public static DeviceInventory Read(bool memoryOnly=false,bool includeVolumes=false){
   var result=new DeviceInventory();
   Query("SELECT SMBIOSBIOSVersion,SMBIOSMajorVersion,SMBIOSMinorVersion FROM Win32_BIOS",r=>{
    result.Bios=Clean(r["SMBIOSBIOSVersion"]);
@@ -68,7 +70,23 @@ internal sealed class DeviceInventory {
   result.Displays=ReadDisplays();
   result.Audio=Adapters("Win32_SoundDevice",new[]{"HDAUDIO","INTELAUDIO","USB","PCI","ACPI"});
   result.Network=Adapters("Win32_NetworkAdapter WHERE PhysicalAdapter=True",new[]{"PCI","USB","SD","PCMCIA","ACPI"});
+  if(includeVolumes)result.MapVolumes();
   return result;
+ }
+ void MapVolumes(){
+  foreach(var drive in DriveInfo.GetDrives()){
+   if(drive.DriveType!=DriveType.Fixed)continue;
+   var indices=Nvme.VolumeDisks(@"\\.\"+drive.Name);
+   // Free space on a spanned volume cannot be attributed to any one disk.
+   if(indices!=null&&indices.Length==1)VolumeDisks[drive.Name]=indices[0];
+  }
+ }
+ internal IEnumerable<VolumeSample> VolumesFor(int diskIndex,IEnumerable<VolumeSample> volumes){
+  foreach(var volume in volumes){
+   int index;
+   if(volume.TotalBytes>0&&volume.FreeBytes>=0&&volume.FreeBytes<=volume.TotalBytes&&
+      VolumeDisks.TryGetValue(volume.Name,out index)&&index==diskIndex)yield return volume;
+  }
  }
  internal void SetModules(List<MemoryModule> modules,bool complete){
   Modules=modules.OrderBy(m=>m.Slot,StringComparer.OrdinalIgnoreCase).ThenBy(m=>m.Bank,StringComparer.OrdinalIgnoreCase).ToArray();

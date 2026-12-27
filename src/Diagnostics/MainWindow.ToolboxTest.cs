@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -41,8 +43,8 @@ public partial class MainWindow {
    }catch(OperationCanceledException){}
    log.AppendLine("OK SHA-256 and cancellation");
    var panel=(FrameworkElement)window.Content;
-   TestDeviceConfiguration();
-   log.AppendLine("OK device configuration, multiple devices, missing data and plain text");
+   window.TestDeviceConfiguration();
+   log.AppendLine("OK device configuration, disk mapping, usage updates, missing data and plain text");
    HardwareSampler.WaitForCommand("hardware.status");
    window.TestLocalNavigation();
    log.AppendLine("OK local navigation, direct routes, cached panes and settings return");
@@ -70,13 +72,14 @@ public partial class MainWindow {
       throw new InvalidOperationException("Missing dashboard");
      string file=key+(compact?"-compact":"")+".png";
      SaveToolboxFrame(panel,width,height,Path.Combine(dir,file));
-     if(key=="hardware"&&!compact){
+     if(key=="hardware"){
       var scroll=(System.Windows.Controls.ScrollViewer)window.views[key];
       int fullHeight=height+(int)Math.Ceiling(scroll.ScrollableHeight);
       panel.Measure(new Size(width,fullHeight));panel.Arrange(new Rect(0,0,width,fullHeight));
       panel.UpdateLayout();
-      SaveToolboxFrame(panel,width,fullHeight,Path.Combine(dir,"hardware-full.png"));
-      log.AppendLine("OK hardware-full.png");
+      string full=compact?"hardware-compact-full.png":"hardware-full.png";
+      SaveToolboxFrame(panel,width,fullHeight,Path.Combine(dir,full));
+      log.AppendLine("OK "+full);
      }
      log.AppendLine("OK "+file);
     }
@@ -141,7 +144,7 @@ public partial class MainWindow {
  void TestLocalNavigation(){
   if(!navigation.ContainsKey("local")||LocalIds.Any(navigation.ContainsKey))
    throw new InvalidOperationException("Expected a single local sidebar entry");
-  foreach(string style in new[]{"Segments","ValueSlider","Switch","Field"})
+  foreach(string style in new[]{"Segments","ValueSlider","Switch","Field","DiskUsage"})
    if(!(TryFindResource(style) is Style))throw new InvalidOperationException("Missing style "+style);
   Func<string,bool> open=name=>commands.Execute("app.page",new CommandArgs().Set("name",name)).Ok;
   if(!open("local")||activePage!="hardware"||views.ContainsKey("lighting")||views.ContainsKey("fans"))
@@ -162,24 +165,32 @@ public partial class MainWindow {
    if(!open("local")||activePage!=id||localTabs!=toolbar||localContent.Content!=pane)
     throw new InvalidOperationException("Lost local selection or recreated pane");
   }
-  if(HasSensorCard(views["hardware"])||HasSensorCard(views["fans"])||monitorOnce==null||monitorOnce.IsEnabled)
+  if(TestElements<TextBlock>(views["hardware"]).Any(t=>t.Text=="主板传感器"||t.Text=="实时读数"||t.Text=="存储空间")||
+     TestElements<TextBlock>(views["fans"]).Any(t=>t.Text=="主板传感器")||monitorOnce==null||monitorOnce.IsEnabled)
    throw new InvalidOperationException("Unexpected sensor control in a local pane or missing offline guard");
   if(open("nonexistent")||LightsEnabled||fanClient.Busy||SensorLink.Active)
    throw new InvalidOperationException("Unexpected route or device state");
  }
- static bool HasSensorCard(DependencyObject element){
-  var text=element as System.Windows.Controls.TextBlock;
-  if(text!=null&&text.Text=="主板传感器")return true;
-  return LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>().Any(HasSensorCard);
+ static IEnumerable<T> TestElements<T>(DependencyObject element) where T:DependencyObject{
+  if(element is T)yield return (T)element;
+  foreach(var child in LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>())
+   foreach(var match in TestElements<T>(child))yield return match;
  }
- static void TestDeviceConfiguration(){
+ void TestDeviceConfiguration(){
   var sample=new HardwareSample{CpuName="CPU 8-Core Processor",LogicalProcessors=16,CpuCelsius=53};
   sample.Gpus.Add(new GpuSample{Name="GPU A",MemoryTotalBytes=8UL<<30,Watts=120});
   sample.Gpus.Add(new GpuSample{Name="GPU B"});
-  sample.Disks.Add(new DiskSample{Name="SSD",TotalBytes=2000000000000});
-  sample.Disks.Add(new DiskSample{Name="SSD 2TB",TotalBytes=2000000000000});
+  sample.Disks.Add(new DiskSample{Index=7,Name="SSD",TotalBytes=2000000000000});
+  sample.Disks.Add(new DiskSample{Index=2,Name="SSD 2TB",TotalBytes=2000000000000});
+  sample.Volumes.Add(new VolumeSample{Name=@"C:\",TotalBytes=100,FreeBytes=75});
+  sample.Volumes.Add(new VolumeSample{Name=@"D:\",TotalBytes=100,FreeBytes=0});
+  sample.Volumes.Add(new VolumeSample{Name=@"E:\",TotalBytes=100,FreeBytes=100});
+  sample.Volumes.Add(new VolumeSample{Name=@"F:\",TotalBytes=100,FreeBytes=50});
+  sample.Volumes.Add(new VolumeSample{Name=@"G:\",TotalBytes=0});
   var inventory=new DeviceInventory{CpuCores=8,Memory=new[]{"24 GB DDR5","24 GB DDR5"},InstalledBytes=48UL<<30,
    Displays=new[]{"Display 1","Display 2"},Network=new[]{"LAN","Wi-Fi"}};
+  inventory.VolumeDisks[@"C:\"]=2;
+  inventory.VolumeDisks[@"D:\"]=inventory.VolumeDisks[@"E:\"]=inventory.VolumeDisks[@"G:\"]=7;
   var sheet=new DeviceConfiguration(sample,inventory);
   var copy=sheet.ToString();
   if(String.Join(",",sheet.Rows.Select(r=>r.Key))!="处理器,主板,内存,显卡,显示器,硬盘,声卡,网卡"||
@@ -187,8 +198,21 @@ public partial class MainWindow {
      !copy.Contains("GPU A  (8 GiB)"+Environment.NewLine+"\tGPU B")||
      !copy.Contains("SSD  (2 TB)"+Environment.NewLine+"\tSSD 2 TB"+Environment.NewLine)||
      !copy.Contains("显示器\tDisplay 1"+Environment.NewLine+"\tDisplay 2")||!copy.Contains("声卡\t—")||
-     copy.Contains("120 W")||copy.Contains("53 °C"))
+     copy.Contains("120 W")||copy.Contains("53 °C")||copy.Contains("C:")||copy.Contains("%"))
    throw new InvalidOperationException("Invalid device configuration");
+  var table=new HardwareTable(this,BoxHeading("设备"));
+  table.ShowDevices(sheet,sample,inventory);
+  var bars=TestElements<ProgressBar>(table).ToArray();
+  if(!bars.Select(b=>b.Value).SequenceEqual(new double[]{100,0,25}))
+   throw new InvalidOperationException("Wrong volume order, capacity or disk association");
+  sample.Volumes[0].FreeBytes=20;
+  sample.Volumes.RemoveAt(2);
+  table.ShowDevices(sheet,sample,inventory);
+  if(!TestElements<ProgressBar>(table).SequenceEqual(new[]{bars[0],bars[2]})||bars[2].Value!=80)
+   throw new InvalidOperationException("Stale usage after volume removal");
+  sample.Disks.Clear();
+  table.ShowDevices(new DeviceConfiguration(sample,inventory),sample,inventory);
+  if(TestElements<ProgressBar>(table).Any())throw new InvalidOperationException("Stale usage after disk removal");
  }
  // Pump the dispatcher while the same read-only operations used by the views complete.
  void ProbeView(string key,StringBuilder log){

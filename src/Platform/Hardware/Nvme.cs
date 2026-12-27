@@ -69,6 +69,21 @@ internal static class Nvme {
  [DllImport("kernel32.dll")]static extern bool FindVolumeClose(IntPtr find);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern bool GetVolumePathNamesForVolumeName(string path,[Out]char[] names,int length,out int needed);
  static SafeFileHandle Open(string device){return CreateFile(device,0,3,IntPtr.Zero,3,0,IntPtr.Zero);}
+ // Works for any volume, independently of the physical drive's bus or health data.
+ internal static int[] VolumeDisks(string device){
+  using(var file=Open(device.TrimEnd('\\'))){
+   if(file.IsInvalid)return null;
+   // A disk may have several extents. Never accept a partial result.
+   for(int count=8;count<=32768;count*=2){
+    int returned;
+    var buf=new byte[8+24*count];
+    if(DeviceIoControl(file,0x560000,null,0,buf,buf.Length,out returned,IntPtr.Zero))
+     return Extents(buf,returned);
+    if(Marshal.GetLastWin32Error()!=234)break;
+   }
+   return null;
+  }
+ }
  static void MapVolumes(List<Drive> drives){
   var path=new StringBuilder(1024);
   var find=FindFirstVolume(path,path.Capacity);
@@ -78,30 +93,17 @@ internal static class Nvme {
    do{
     n++;
     string name=path.ToString();
-    using(var file=Open(name.TrimEnd('\\'))){
-     if(file.IsInvalid)continue;
-     // VOLUME_DISK_EXTENTS grows with the number of extents, including
-     // repeated extents on one physical disk. Never accept a partial result.
-     int[] indices=null;
-     for(int count=8;count<=32768;count*=2){
-      int returned;
-      var buf=new byte[8+24*count];
-      if(DeviceIoControl(file,0x560000,null,0,buf,buf.Length,out returned,IntPtr.Zero)){
-       indices=Extents(buf,returned);break;
-      }
-      if(Marshal.GetLastWin32Error()!=234)break;
-     }
-     if(indices==null)continue;
-     int length;
-     var names=new char[32768];
-     string label="卷 "+n+"（盘符未知）";
-     if(GetVolumePathNamesForVolumeName(name,names,names.Length,out length)){
-      var letters=new string(names).Split('\0').Where(s=>s.Length==3&&s[1]==':').ToArray();
-      label=letters.Length>0?String.Join("、",letters):"卷 "+n+"（无盘符）";
-     }
-     if(indices.Length>1)label+=" [跨磁盘 "+String.Join("、",indices)+"]";
-     foreach(var drive in drives)if(indices.Contains(drive.Disk.Index))drive.Volumes.Add(label);
+    var indices=VolumeDisks(name);
+    if(indices==null)continue;
+    int length;
+    var names=new char[32768];
+    string label="卷 "+n+"（盘符未知）";
+    if(GetVolumePathNamesForVolumeName(name,names,names.Length,out length)){
+     var letters=new string(names).Split('\0').Where(s=>s.Length==3&&s[1]==':').ToArray();
+     label=letters.Length>0?String.Join("、",letters):"卷 "+n+"（无盘符）";
     }
+    if(indices.Length>1)label+=" [跨磁盘 "+String.Join("、",indices)+"]";
+    foreach(var drive in drives)if(indices.Contains(drive.Disk.Index))drive.Volumes.Add(label);
    }while(FindNextVolume(find,path,path.Capacity));
   }finally{FindVolumeClose(find);}
  }

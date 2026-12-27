@@ -16,9 +16,8 @@ public partial class MainWindow {
  DispatcherTimer hardwareTimer;
  bool hardwareVisible;
  TextBlock hardwareTime;
- StackPanel hardwareDetails;
- HardwareTable devices,readings,storage;
- Border storageCard;
+ Border hardwareDetails;
+ HardwareTable devices;
  Button copyDevices;
  TextBlock deviceSystem;
  DeviceInventory inventory=new DeviceInventory();
@@ -37,6 +36,7 @@ public partial class MainWindow {
      if(boxStopped)return;
      if(inventoryBusy){deviceChangeTimer.Start();return;}
      inventoryUpdated=default(DateTime);
+     inventory.VolumeDisks.Clear();
      HardwareSampler.InvalidateInventory();
      if(hardwareVisible&&activePage=="hardware")LoadInventory();
      if(DevicesChanged!=null)DevicesChanged();
@@ -51,7 +51,7 @@ public partial class MainWindow {
  async void LoadInventory(){
   if(inventoryBusy||(DateTime.UtcNow-inventoryUpdated).TotalMinutes<1)return;
   inventoryBusy=true;
-  try{inventory=await Task.Run(()=>DeviceInventory.Read());}
+  try{inventory=await Task.Run(()=>DeviceInventory.Read(includeVolumes:true));}
   catch(Exception ex){TransitionLog("device-inventory: "+ex.Message);}
   finally{inventoryBusy=false;}
   if(boxStopped)return;
@@ -184,7 +184,6 @@ public partial class MainWindow {
    cell.SetResourceReference(Border.BorderBrushProperty,"Line");charts.Children.Add(cell);
   }
   summary.Children.Add(charts);page.Children.Add(BoxCard(summary));
-  hardwareDetails=new StackPanel();
   var actions=new DockPanel{Margin=new Thickness(0,0,-8,5)};
   copyDevices=BoxButton("复制配置单",CopyDevices);
   copyDevices.Style=TryFindResource("PlainButton") as Style;Fg(copyDevices,"Accent");
@@ -194,54 +193,86 @@ public partial class MainWindow {
   DockPanel.SetDock(snapshots,Dock.Right);actions.Children.Add(snapshots);
   var title=BoxHeading("设备");title.Margin=new Thickness(0,0,14,0);actions.Children.Add(title);
   deviceSystem=BoxText("",12,"Muted");actions.Children.Add(deviceSystem);
-  devices=new HardwareTable(this,actions,true);
-  readings=new HardwareTable(this,BoxHeading("实时读数"));
-  storage=new HardwareTable(this,BoxHeading("存储空间"));
-  hardwareDetails.Children.Add(BoxCard(devices));
-  hardwareDetails.Children.Add(BoxCard(readings));
-  storageCard=BoxCard(storage);
-  hardwareDetails.Children.Add(storageCard);
-  hardwareDetails.Children.Add(BoxText("— 表示暂无读数。显卡温度、功耗和风扇转速由驱动程序报告。",12,"Muted"));
+  devices=new HardwareTable(this,actions);
+  hardwareDetails=BoxCard(devices);
   page.Children.Add(hardwareDetails);
   RenderHardware();
   return page;
+ }
+ sealed class VolumeUsage : StackPanel {
+  readonly TextBlock letter,percent,used;
+  readonly ProgressBar bar;
+  public VolumeUsage(MainWindow window){
+   Orientation=Orientation.Horizontal;Height=20;
+   letter=window.BoxText("",12,"Muted",true);letter.Width=24;
+   bar=new ProgressBar{Width=120,VerticalAlignment=VerticalAlignment.Center,Style=window.TryFindResource("DiskUsage") as Style};
+   percent=window.BoxText("",12,"Text",true);percent.Width=52;percent.TextAlignment=TextAlignment.Right;
+   used=window.BoxText("",12,"Muted");used.MinWidth=112;used.TextAlignment=TextAlignment.Right;
+   Children.Add(letter);Children.Add(bar);Children.Add(percent);Children.Add(used);
+  }
+  public void Update(VolumeSample volume){
+   long bytes=volume.TotalBytes-volume.FreeBytes;
+   letter.Text=volume.Name.TrimEnd('\\');
+   bar.Value=100.0*bytes/volume.TotalBytes;
+   percent.Text=HardwareSampler.Percent(bar.Value);
+   used.Text="已用 "+HardwareSampler.GiB(bytes);
+   string info=letter.Text+"  "+used.Text+"  ·  可用 "+HardwareSampler.GiB(volume.FreeBytes)+"  ·  共 "+HardwareSampler.GiB(volume.TotalBytes);
+   ToolTip=info;AutomationProperties.SetName(bar,info);
+  }
  }
  // Reuse the same labeled rows between samples, including after a device is unplugged.
  sealed class HardwareTable : StackPanel {
   readonly MainWindow window;
   int count;
-  readonly bool compact;
-  public HardwareTable(MainWindow owner,FrameworkElement header,bool compact=false){
-   window=owner;this.compact=compact;
-   if(!compact)header.Margin=new Thickness(0,0,0,4);
+  public HardwareTable(MainWindow owner,FrameworkElement header){
+   window=owner;
    Children.Add(header);
   }
-  public void Row(string label,string detail,string reading=""){
+  public void Row(string label,string detail,IEnumerable<VolumeSample> volumes=null){
    count++;
    if(count==Children.Count){
-    var grid=new Grid{MinHeight=compact?26:36};
+    var grid=new Grid();
     grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(86)});
     grid.ColumnDefinitions.Add(new ColumnDefinition());
     grid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
     var name=window.BoxText("",13,"Muted");grid.Children.Add(name);
     var text=window.BoxText("");
-    text.Margin=compact?new Thickness(0,3,0,3):new Thickness(0,7,14,7);
-    if(compact){
-     name.VerticalAlignment=VerticalAlignment.Top;name.Margin=text.Margin;
-     name.LineHeight=text.LineHeight=20;
-     name.LineStackingStrategy=text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
-    }
+    name.VerticalAlignment=text.VerticalAlignment=VerticalAlignment.Top;
+    name.LineHeight=text.LineHeight=20;
+    name.LineStackingStrategy=text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
     AutomationProperties.SetLabeledBy(text,name);
     Grid.SetColumn(text,1);grid.Children.Add(text);
-    var value=window.BoxText("",13,"Text",true);Grid.SetColumn(value,2);grid.Children.Add(value);
-    var row=new Border{Child=grid,BorderThickness=new Thickness(0,count==1?0:1,0,0)};
+    var row=new Border{Child=grid};
     row.SetResourceReference(Border.BorderBrushProperty,"Line");Children.Add(row);
    }
    var item=(Border)Children[count];item.Visibility=Visibility.Visible;
+   bool continuation=volumes!=null&&label.Length==0;
+   item.BorderThickness=new Thickness(0,count==1||continuation?0:1,0,0);
+   item.Padding=new Thickness(0,continuation?0:3,0,3);
    var cells=((Grid)item.Child).Children;
    ((TextBlock)cells[0]).Text=label;
    ((TextBlock)cells[1]).Text=detail;
-   ((TextBlock)cells[2]).Text=reading;
+   var usage=cells.Count>2?(StackPanel)cells[2]:null;
+   int n=0;
+   if(volumes!=null)foreach(var volume in volumes){
+    if(usage==null){
+     usage=new StackPanel{Margin=new Thickness(12,0,0,0)};
+     Grid.SetColumn(usage,2);cells.Add(usage);
+    }
+    if(n==usage.Children.Count)usage.Children.Add(new VolumeUsage(window));
+    ((VolumeUsage)usage.Children[n++]).Update(volume);
+   }
+   if(usage==null)return;
+   if(n==0)cells.Remove(usage);
+   else if(n<usage.Children.Count)usage.Children.RemoveRange(n,usage.Children.Count-n);
+  }
+  public void ShowDevices(DeviceConfiguration sheet,HardwareSample sample,DeviceInventory inventory){
+   foreach(var row in sheet.Rows){
+    if(row.Key!=DeviceConfiguration.DiskLabel||sample.Disks.Count==0)Row(row.Key,row.Value);
+    else for(int i=0;i<sample.Disks.Count;i++)
+     Row(i==0?row.Key:"",sheet.DiskModels[i],inventory.VolumesFor(sample.Disks[i].Index,sample.Volumes));
+   }
+   Finish();
   }
   public void Finish(){
    for(int i=count+1;i<Children.Count;i++)Children[i].Visibility=Visibility.Collapsed;
@@ -272,37 +303,7 @@ public partial class MainWindow {
   configuration=new DeviceConfiguration(s,inventory);
   deviceSystem.Text=inventoryBusy&&inventoryUpdated==default(DateTime)?"正在读取设备配置…":configuration.OS;
   copyDevices.IsEnabled=!inventoryBusy;
-  foreach(var row in configuration.Rows)devices.Row(row.Key,row.Value);
-  devices.Finish();
-
-  var b=s.BoardSensors;
-  readings.Row("处理器",b!=null&&b.CpuLabel!=null?b.CpuLabel:"CPU 温度",HardwareSampler.Celsius(s.CpuCelsius));
-  readings.Row("主板","主板温度",HardwareSampler.Celsius(s.BoardCelsius));
-  if(b!=null){
-   if(b.Package.HasValue&&b.Core.HasValue)readings.Row("板载 CPU",b.Source,HardwareSampler.Celsius(b.Core));
-   var fans=b.FanSummary(false);
-   if(fans.Length>0)readings.Row("主板风扇",fans);
-   else if(b.Rpm.Count>0)readings.Row("主板风扇","所有已检测通道均报告 0 RPM");
-  }
-  readings.Row("内存","已用 "+HardwareSampler.GiB(s.MemoryTotalBytes-s.MemoryAvailableBytes)+"   ·   可用 "+
-   HardwareSampler.GiB(s.MemoryAvailableBytes),"共 "+HardwareSampler.GiB(s.MemoryTotalBytes));
-  foreach(var gpu in s.Gpus){
-   string details=gpu.Name+(gpu.Pci==null?"":"   ·   PCI "+gpu.Pci);
-   if(gpu.Celsius.HasValue||gpu.Utilization.HasValue||gpu.MemoryUsedBytes.HasValue||gpu.Watts.HasValue)
-    details+="   ·   "+HardwareSampler.Value(gpu.Watts," W")+"   ·   显存 "+
-     HardwareSampler.GiB(gpu.MemoryUsedBytes)+" / "+HardwareSampler.GiB(gpu.MemoryTotalBytes);
-   else details+="   ·   暂无传感器读数";
-   readings.Row("显卡",details,HardwareSampler.Celsius(gpu.Celsius));
-   if(gpu.Fans.Count!=0)readings.Row("显卡风扇",String.Join("       ",gpu.Fans.Select(f=>
-    "#"+(f.Index+1)+"   "+HardwareSampler.Value(f.Rpm," RPM")+"  ("+HardwareSampler.Percent(f.Percent)+")")));
-  }
-  foreach(var disk in s.Disks)
-   readings.Row("磁盘 "+disk.Index,disk.Name+"   ·   "+(disk.TotalBytes>0?HardwareSampler.GiB(disk.TotalBytes):"—"),HardwareSampler.Celsius(disk.Celsius));
-  readings.Finish();
-  storageCard.Visibility=s.Volumes.Count==0?Visibility.Collapsed:Visibility.Visible;
-  foreach(var volume in s.Volumes)
-   storage.Row(volume.Name,"可用 "+HardwareSampler.GiB(volume.FreeBytes),"共 "+HardwareSampler.GiB(volume.TotalBytes));
-  storage.Finish();
+  devices.ShowDevices(configuration,s,inventory);
  }
 }
 }

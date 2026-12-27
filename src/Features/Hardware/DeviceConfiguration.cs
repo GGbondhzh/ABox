@@ -6,6 +6,8 @@ namespace AWall {
 // A configuration sheet contains specifications only. Keep the same category order
 // and line breaks for the view and plain-text copy, independent of live readings.
 internal sealed class DeviceConfiguration {
+ public const string DiskLabel="硬盘";
+ public readonly string[] DiskModels;
  public readonly List<KeyValuePair<string,string>> Rows=new List<KeyValuePair<string,string>>();
  public readonly string OS;
 
@@ -33,7 +35,8 @@ internal sealed class DeviceConfiguration {
   }
   Add("显卡",(sample.StaticGpus??sample.Gpus).Select(DescribeGpu).ToArray());
   Add("显示器",inventory.Displays);
-  Add("硬盘",sample.Disks.Select(DescribeDisk).ToArray());
+  DiskModels=sample.Disks.Select(DescribeDisk).ToArray();
+  Add(DiskLabel,DiskModels);
   Add("声卡",inventory.Audio);
   Add("网卡",inventory.Network);
  }
@@ -50,7 +53,7 @@ internal sealed class DeviceConfiguration {
  }
  static string DescribeDisk(DiskSample disk){
   ulong bytes=disk.TotalBytes;
-  if(bytes==0)return disk.Name;
+  if(bytes==0)return String.IsNullOrWhiteSpace(disk.Name)?"—":disk.Name;
   string size=bytes>=1000000000000?(bytes/1e12).ToString("0.##")+" TB":(bytes/1e9).ToString("0.##")+" GB";
   string model=disk.Name??"";
   if(model.EndsWith(" "+size.Replace(" ",""),StringComparison.OrdinalIgnoreCase))

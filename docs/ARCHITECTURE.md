@@ -103,7 +103,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 |---|---|
 | CPU、内存 | `GetSystemTimes` 两次计数之差计算整体处理器繁忙比例。`GlobalMemoryStatusEx` 返回 Windows 可用的物理内存总量和剩余量。 |
 | 显卡 | DXGI 按 LUID 枚举，按可核实的 PCI 位置关联 WMI 驱动，无法确认时分列。系统目录下可用的 NVIDIA NVML 提供负载、温度、功耗、显存及各风扇通道的驱动报告值。RPM 和百分比分别读取，不能由百分比推算实转，也不能用驱动值排除物理堵转。 |
-| 硬盘 | WMI 枚举物理盘。`IOCTL_STORAGE_QUERY_PROPERTY` 查询 `StorageDeviceTemperatureProperty`，每盘取首个有效温度。首页展示可读磁盘中的最高温。固定卷的可用和总容量单独读取。 |
+| 硬盘 | WMI 枚举物理盘。`IOCTL_STORAGE_QUERY_PROPERTY` 查询 `StorageDeviceTemperatureProperty`，每盘取首个有效温度。首页展示可读磁盘中的最高温。硬件监控页加载设备时，`DeviceInventory` 通过 `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` 将固定卷盘符映射到物理盘编号。界面用每次采样的总容量和可用空间更新各盘符的进度条。跨盘卷、映射不明或容量无效时省略进度条。盘符和用量不写入复制文本或导出文件。 |
 | 主板、处理器温度、转速 | `BoardTelemetry` 优先使用当前风扇会话，其次是用户启用的只读助手，默认只查询已有 LibreHardwareMonitor（LHM）WMI 数据。 |
 
 缺少传感器、驱动不支持或读数过期时，数值在界面显示为 `—`，JSON 中为 `null`。有效的 0 RPM 会按零显示。首页的 GPU 使用率取首张可读显卡，逐卡数据见 `hardware.status`。

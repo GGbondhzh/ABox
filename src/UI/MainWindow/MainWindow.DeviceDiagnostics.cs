@@ -38,7 +38,7 @@ public partial class MainWindow {
     }
     foreach(var section in data.Sections){
      if(result.Children.Count>0)result.Children.Add(BoxDivider());
-     var table=new HardwareTable(this,BoxHeading(section.Title),true);
+     var table=new HardwareTable(this,BoxHeading(section.Title));
      foreach(var row in section.Rows)table.Row(row.Key,row.Value);
      table.Finish();result.Children.Add(table);
     }

@@ -252,6 +252,18 @@ public static class Theme {
    </Style>
   </Style.Resources>
  </Style>
+ <Style x:Key='DiskUsage' TargetType='ProgressBar'>
+  <Setter Property='Height' Value='6'/>
+  <Setter Property='Template'>
+   <Setter.Value>
+    <ControlTemplate TargetType='ProgressBar'>
+     <Border x:Name='PART_Track' CornerRadius='3' Background='{DynamicResource TrackOff}'>
+      <Border x:Name='PART_Indicator' CornerRadius='3' HorizontalAlignment='Left' Background='{DynamicResource Accent}'/>
+     </Border>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
  <Style x:Key='SliderSide' TargetType='RepeatButton'>
   <Setter Property='Focusable' Value='False'/>
   <Setter Property='Template'>
