@@ -136,9 +136,9 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 风扇会话
 
-`FanCurve` 按 35、55、70、85 °C 四个点插值。预览与模拟无需控制库，旧版 `fan-curve.ini` 只用于首次读取预览曲线。调速前暂停 ABox 的只读助手并等待退出，助手仍在运行时拒绝接管。实际控制要求同目录的 `ABox.Service.exe`、`lhm\LibreHardwareMonitorLib.dll` 及其依赖，还需要兼容的本机硬件访问驱动与权限。界面取得接线确认后，通过重定向的标准输入输出与助手通信。首次校准收到 `RUN` 后还需人工确认实际转速变化。助手按需启动，不注册 Windows 服务。
+`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，旧版 `fan-curve.ini` 只用于首次读取预览曲线。调速前暂停 ABox 的只读助手并等待退出，助手仍在运行时拒绝接管。实际控制要求同目录的 `ABox.Service.exe`、`lhm\LibreHardwareMonitorLib.dll` 及其依赖，还需要兼容的本机硬件访问驱动与权限。界面取得接线确认后，通过重定向的标准输入输出与助手通信。首次校准收到 `RUN` 后还需人工确认实际转速变化。助手按需启动，不注册 Windows 服务。
 
-助手核对主板（MS-7E92，SMBIOS 主板版本 2.0）、NCT6687DR、指定 `SYS_FAN1–4` 的控制与测速通道及潜在冲突进程。只允许选择一路已核实为 PWM 的四针机箱风扇，禁止接入 CPU 风扇、水泵或分线器。确认框关闭时再次核对通道、曲线和页面状态。初始读数有效且满足校准条件后，全速验证约 5 秒。调速下限取 45% 和启动时占空比的较高值。CPU 温度达到 85 °C、反馈异常、心跳中断或主动停止时，已写入的会话会在 `finally` 中尝试交还控制。
+助手核对主板（MS-7E92，SMBIOS 主板版本 2.0）、NCT6687DR、指定 `SYS_FAN1–4` 的控制与测速通道及潜在冲突进程。只允许选择一路已核实为 PWM 的四针机箱风扇，禁止接入 CPU 风扇、水泵或分线器。确认框关闭时再次核对通道、曲线和页面状态。初始读数有效且满足校准条件后，全速验证约 5 秒。调速下限取 45% 和启动时占空比的较高值。调速期间，CPU 温度达到或超过 85 °C 时保持 100% 占空比。持续高温时即使温度数值不变也继续控制，仍检查转速更新和占空比反馈。降温后按曲线逐步降低占空比，每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
 
 LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs#L1193-L1279)会在这些通道重写整条曲线，只保存一个原始值。助手在打开设备之前检查[直接 PWM 实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/master/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs)的接口和通道映射字段，遇到旧实现或无法识别的库拒绝校准。结构校验不能代替实机验证。
 

@@ -172,6 +172,9 @@ public partial class MainWindow {
    throw new InvalidOperationException("Unexpected sensor control in a local pane or missing offline guard");
   if(open("nonexistent")||LightsEnabled||fanClient.Busy||SensorLink.Active)
    throw new InvalidOperationException("Unexpected route or device state");
+  if(!TestElements<Slider>(views["fans"]).SequenceEqual(fanDials)||
+     TestElements<TextBlock>(views["fans"]).Any(t=>t.Text.Contains("模拟 CPU")||t.Text.Contains("目标占空比")))
+   throw new InvalidOperationException("Unexpected fan simulator or missing curve controls");
   foreach(string tab in new[]{"fans","lighting"}){
    var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();
    if(buttons.Count(b=>Equals(b.Content,"启用"))!=1||

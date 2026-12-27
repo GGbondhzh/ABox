@@ -30,7 +30,8 @@ internal static class FanSession {
    for(int tick=0;alive();tick++){
     device.Sample();
     double cpu=device.Cpu,rpm=device.Rpm,duty=device.Duty;
-    if(!(cpu>=5&&cpu<FanCurve.MaxCpu))throw new InvalidOperationException("CPU 温度缺失、异常或已达 85°C");
+    // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
+    if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
     if(!(rpm>=250&&rpm<20000&&duty>0&&duty<=100))throw new InvalidOperationException("转速过低或反馈丢失");
     if(!alive())return;
     if(tick==0){
@@ -38,8 +39,10 @@ internal static class FanSession {
      floor=Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
      initialRpm=rpm;
     }
-    // A missing sample can leave a cached LHM value. Fail closed on stuck feedback.
-    unchanged=lastRpm==rpm?unchanged+1:0;flatTemp=lastCpu==cpu?flatTemp+1:0;
+    // A flat temperature cannot lower the requested duty on the full-speed plateau.
+    // Still require fresh RPM feedback and the expected control readback there.
+    unchanged=lastRpm==rpm?unchanged+1:0;
+    flatTemp=lastCpu==cpu&&cpu<FanCurve.FullSpeedCelsius?flatTemp+1:0;
     if(unchanged>=20||flatTemp>=60)throw new InvalidOperationException("传感器读数长时间未更新");
     lastCpu=cpu;lastRpm=rpm;
     bool calibrating=tick<5;

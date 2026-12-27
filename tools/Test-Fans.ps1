@@ -28,12 +28,13 @@ class WrongSignature {
 }
 class FanTests : IFanDevice {
  public int Tick,End=16,Restores;
- public bool NoRpmChange,FailWrite,FailSensor,Hot,Stuck,FailRestore;
+ public bool NoRpmChange,FreezeRpm,FailWrite,FailSensor,Stuck,FailRestore;
+ public Func<int,double> Temperature=t=>40+t%8;
  public List<string> Messages=new List<string>();
- public double Cpu{get{return Hot&&Tick==7?85:40+Tick%8;}}
+ public double Cpu{get{return Temperature(Tick);}}
  public double? Board{get{return 35;}}
  public double Duty{get;private set;}
- public double Rpm{get{return NoRpmChange?800:Duty*16+Tick;}}
+ public double Rpm{get{return NoRpmChange?800:FreezeRpm&&Tick>=8?1608:Duty*16+Tick;}}
  public List<int> History=new List<int>();
  public FanTests(){Duty=57;}
  public void Sample(){if(FailSensor&&Tick==7)throw new InvalidOperationException();}
@@ -107,13 +108,27 @@ class FanTests : IFanDevice {
   for(int i=1;i<fan.History.Count;i++)Check(fan.History[i-1]-fan.History[i]<=5);
   new FanTests{End=0}.Run(false);
   new FanTests{End=2}.Run(false);
-  new FanTests{Hot=true}.Run(true);
+  // A single session must span the climb, sustained heat and controlled ramp-down.
+  var hot=new FanTests{End=88,Temperature=t=>t<7?40+t:t<70?85:t<73?95:42};
+  hot.Run(false);
+  Check(hot.Tick==hot.End&&hot.Messages.Count==hot.End+2&&hot.Messages[hot.End+1]=="RELEASE");
+  for(int t=7;t<73;t++){
+   var fields=hot.Messages[t+1].Split(' ');
+   Check(fields[0]=="RUN"&&fields[5]=="100");
+  }
+  Check(hot.Messages[74].Split(' ')[5]=="95"&&hot.Duty==57);
+  var stale=new FanTests{End=35,Temperature=t=>t<7?40+t:85,FreezeRpm=true};
+  stale.Run(true);
+  Check(stale.Tick==28);
+  foreach(double bad in new[]{double.NaN,double.PositiveInfinity,0,127})
+   new FanTests{Temperature=t=>t==7?bad:40+t}.Run(true);
+  new FanTests{End=72,Temperature=t=>40}.Run(true);
   new FanTests{NoRpmChange=true}.Run(true);
   new FanTests{FailWrite=true}.Run(true);
   new FanTests{FailRestore=true}.Run(true);
   new FanTests{FailSensor=true}.Run(true);
   new FanTests{Stuck=true}.Run(true);
-  Console.WriteLine("PASS: direct PWM API guard, curves, confirmation, PWM, board version, receipt ordering, calibration, heartbeat, thermal cutoff, sensor, write and recovery failures");
+  Console.WriteLine("PASS: direct PWM API guard, curves, confirmation, PWM, board version, receipt ordering, calibration, heartbeat, sustained full speed, cooldown, sensor, write and recovery failures");
  }
 }
 '@

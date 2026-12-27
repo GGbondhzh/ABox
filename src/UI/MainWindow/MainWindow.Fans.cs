@@ -20,11 +20,10 @@ public partial class MainWindow {
  bool fanPageActive,fanSync,resumeMonitor;
  CancellationTokenSource fanAttempt;
  bool FanInUse {get{return fanAttempt!=null||fanClient.Busy;}}
- TextBlock fanPreset,fanEstimate,fanTemperature;
+ TextBlock fanPreset;
  readonly TextBlock[] fanMetrics=new TextBlock[4],fanPointLabels=new TextBlock[FanCurve.Degrees.Length];
  readonly Slider[] fanDials=new Slider[FanCurve.Degrees.Length-1];
  static readonly string[] FanProfiles={"silent","balanced","performance"};
- Slider fanSim;
  Canvas fanGraph;
  ListBox fanChoices;
  Button fanSelect,fanRun;
@@ -164,16 +163,7 @@ public partial class MainWindow {
    }
    inputs.Children.Add(row);
   }
-  editor.Children.Add(chart);editor.Children.Add(BoxDivider());
-  var simulation=new DockPanel();
-  fanTemperature=BoxText("",13,"Text",true);fanTemperature.Width=148;simulation.Children.Add(fanTemperature);
-  fanEstimate=BoxText("",13,"Accent",true);fanEstimate.Width=128;fanEstimate.TextAlignment=TextAlignment.Right;
-  DockPanel.SetDock(fanEstimate,Dock.Right);simulation.Children.Add(fanEstimate);
-  simulation.Children.Add(fanSim=FanSlider("模拟 CPU 温度",30,90,60));
-  fanSim.ValueChanged+=delegate{DrawFans();};
-  editor.Children.Add(simulation);
-  var caption=BoxText("模拟仅供预览。调速下限取 "+FanCurve.Minimum+"% 和启动时占空比中的较高值。CPU 达到 "+FanCurve.MaxCpu+" °C 时尝试交还控制。",12,"Muted");
-  caption.Margin=new Thickness(0,6,0,0);editor.Children.Add(caption);
+  editor.Children.Add(chart);
   return editor;
  }
  FrameworkElement FanControls(){
@@ -199,29 +189,25 @@ public partial class MainWindow {
   return top;
  }
  void DrawFans(){
-  if(fanGraph==null||fanSim==null)return;
-  int temp=(int)fanSim.Value;
-  fanTemperature.Text="模拟 CPU    "+temp+" °C";
-  fanEstimate.Text=temp>=FanCurve.MaxCpu?"尝试交还控制":"目标占空比   "+fanDraft.Target(temp)+"%";
-  Fg(fanEstimate,temp>=FanCurve.MaxCpu?"DangerFore":"Accent");
-  AutomationProperties.SetItemStatus(fanSim,fanEstimate.Text);
+  if(fanGraph==null)return;
   double w=fanGraph.ActualWidth;
   if(w<100)return;
   fanGraph.Children.Clear();
-  Func<double,double> x=t=>44+(w-54)*(t-fanSim.Minimum)/(fanSim.Maximum-fanSim.Minimum);
+  double minTemp=FanCurve.Degrees[0]-5,maxTemp=FanCurve.FullSpeedCelsius+5;
+  Func<double,double> x=t=>44+(w-54)*(t-minTemp)/(maxTemp-minTemp);
   Func<double,double> y=v=>fanGraph.Height-28-(v-40)*(fanGraph.Height-40)/60;
   foreach(int level in new[]{40,60,80,100}){
    var label=BoxText(level+"%",12,"Muted");Canvas.SetTop(label,y(level)-8);fanGraph.Children.Add(label);
-   var line=new Line{X1=x(fanSim.Minimum),X2=x(fanSim.Maximum),Y1=y(level),Y2=y(level),StrokeThickness=1};
+   var line=new Line{X1=x(minTemp),X2=x(maxTemp),Y1=y(level),Y2=y(level),StrokeThickness=1};
    line.SetResourceReference(Shape.StrokeProperty,"Line");fanGraph.Children.Add(line);
   }
   var plot=new Polyline{StrokeThickness=2.5,StrokeLineJoin=PenLineJoin.Round};
   plot.SetResourceReference(Shape.StrokeProperty,"Accent");
-  plot.Points.Add(new Point(x(fanSim.Minimum),y(fanDraft[0])));
+  plot.Points.Add(new Point(x(minTemp),y(fanDraft[0])));
   for(int i=0;i<FanCurve.Degrees.Length;i++)plot.Points.Add(new Point(x(FanCurve.Degrees[i]),y(fanDraft[i])));
-  plot.Points.Add(new Point(x(fanSim.Maximum),y(100)));
+  plot.Points.Add(new Point(x(maxTemp),y(100)));
   var area=new Polygon{Points=new PointCollection(plot.Points),Opacity=.12};
-  area.Points.Add(new Point(x(fanSim.Maximum),y(40)));area.Points.Add(new Point(x(fanSim.Minimum),y(40)));
+  area.Points.Add(new Point(x(maxTemp),y(40)));area.Points.Add(new Point(x(minTemp),y(40)));
   area.SetResourceReference(Shape.FillProperty,"Accent");fanGraph.Children.Add(area);fanGraph.Children.Add(plot);
   for(int i=0;i<FanCurve.Degrees.Length;i++){
    int t=FanCurve.Degrees[i];
@@ -231,12 +217,6 @@ public partial class MainWindow {
    dot.SetResourceReference(Shape.FillProperty,"ButtonBack");dot.SetResourceReference(Shape.StrokeProperty,"Accent");
    Canvas.SetLeft(dot,x(t)-5);Canvas.SetTop(dot,y(fanDraft[i])-5);fanGraph.Children.Add(dot);
   }
-  var marker=new Line{X1=x(temp),X2=x(temp),Y1=y(100),Y2=y(40),StrokeThickness=1.5,StrokeDashArray=new DoubleCollection{3,2}};
-  marker.SetResourceReference(Shape.StrokeProperty,"Muted");fanGraph.Children.Add(marker);
-  var point=new Ellipse{Width=14,Height=14,StrokeThickness=2,ToolTip=fanTemperature.Text+"  ·  "+fanEstimate.Text};
-  point.SetResourceReference(Shape.FillProperty,temp>=FanCurve.MaxCpu?"DangerFore":"Accent");
-  point.SetResourceReference(Shape.StrokeProperty,"ButtonBack");
-  Canvas.SetLeft(point,x(temp)-7);Canvas.SetTop(point,y(fanDraft.Target(temp))-7);fanGraph.Children.Add(point);
  }
  bool FanContext(FanApproval approved,bool automatic,bool pwmConfirmed){
   return approved.Valid(fanSettings.Channel,fanDraft,pwmConfirmed,

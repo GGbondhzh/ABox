@@ -21,10 +21,10 @@ internal sealed class FanApproval {
   return curve!=null;
  }
 }
-// The same validated curve is used by the simulator and the optional fan worker.
+// The curve editor and the fan worker share the same validated points.
 internal sealed class FanCurve {
- public const int Minimum=45, MaxCpu=85;
- public static readonly int[] Degrees={35,55,70,MaxCpu};
+ public const int Minimum=45, FullSpeedCelsius=85;
+ public static readonly int[] Degrees={35,55,70,FullSpeedCelsius};
  readonly int[] duty;
  public readonly string Name;
  FanCurve(string name,params int[] values){Name=name;duty=values;}
