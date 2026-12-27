@@ -36,31 +36,54 @@ internal sealed class FanSettings:ControlSettings {
  // Keep old per-role drafts as seeds when upgrading from the single-output editor.
  public string Curve="balanced",CpuCurve="balanced",PumpCurve="balanced";
  public string[] Custom=new string[FanPort.Last];
+ public string[] PortProfiles=new string[FanPort.Last];
+ internal int Selected; // Editor scope is transient. Only ResumeMask describes an approved session.
  int roles; // Hybrid wiring is explicitly chosen again after each launch.
  static int Bit(int ch){return FanPort.ValidChannel(ch)?1<<(ch-1):0;}
  static FanCurve Decode(string text,int ch){return FanCurve.Preset(text,ch)??FanCurve.Parse(text);}
  FanCurve Legacy(int ch){return Decode(FanPort.IsPump(ch)?PumpCurve:FanPort.IsCpu(ch)?CpuCurve:Curve,ch);}
  internal string Mode {get{return Profile??Legacy(Channel).Name;}}
- internal FanCurve Draft {get{return For(Channel);}}
+ internal int PreviewChannel {get{return Selected==0?Channel:Selected;}}
+ internal FanCurve Draft {get{
+  var curve=For(PreviewChannel);
+  return Selected==0&&Mode=="custom"&&curve.Name!="custom"?FanCurve.Parse(curve.ToString()):curve;
+ }}
  internal FanCurve For(int ch){
   if(Mode!="custom")return FanCurve.Preset(Mode,ch);
+  if(ch>0&&PortProfiles[ch-1]!=null)return FanCurve.Preset(PortProfiles[ch-1],ch);
   string text=ch>0?Custom[ch-1]:null;
   return FanCurve.Parse(text??Legacy(ch).ToString());
+ }
+ void CopyPreset(){
+  if(Mode=="custom")return;
+  for(int i=1;i<=FanPort.Last;i++){
+   // When one header branches off, retain the named preset on all others.
+   if(Selected==0||Custom[i-1]==null)Custom[i-1]=For(i).ToString();
+   PortProfiles[i-1]=Selected==0?null:Mode;
+  }
+  Profile="custom";
+ }
+ internal void Choose(string name){
+  if(name!="custom"&&FanCurve.Preset(name)==null)throw new ArgumentException("name");
+  if(Selected==0){Profile=name;return;}
+  CopyPreset();
+  PortProfiles[Selected-1]=name=="custom"?null:name;
  }
  internal static int Kind(int ch){return FanPort.IsCpu(ch)?0:FanPort.IsPump(ch)?1:2;}
  internal bool Edit(int ch,int point,int value){
   if(!FanPort.ValidChannel(ch))throw new ArgumentOutOfRangeException("ch");
+  if(Selected!=0&&Selected!=ch)return false;
   var original=For(ch);
   var next=original.Edit(point,value,ch);
   if(next==original)return false;
   // Fork the whole visible profile so untouched roles do not jump to old custom values.
-  if(Mode!="custom"){
-   for(int i=1;i<=FanPort.Last;i++)Custom[i-1]=For(i).ToString();
+  CopyPreset();
+  for(int id=1;id<=FanPort.Last;id++){
+   if(Selected!=0&&id!=Selected)continue;
+   if(Kind(id)!=Kind(ch)||For(id).ToString()!=original.ToString())continue;
+   PortProfiles[id-1]=null;
+   Custom[id-1]=next.ToString();
   }
-  Profile="custom";
-  // Identical curves of the same role share one line. Preserve distinct legacy drafts.
-  for(int id=1;id<=FanPort.Last;id++)
-   if(Kind(id)==Kind(ch)&&For(id).ToString()==original.ToString())Custom[id-1]=next.ToString();
   return true;
  }
  internal int Role(FanPort port){
@@ -81,6 +104,7 @@ internal sealed class FanSettings:ControlSettings {
   if(port.Channel==0)return "仅监测";
   if(ch==0)return "请选择风扇或水泵";
   if(FixedPump(ch))return "水泵仅监测";
+  if(Selected!=0&&Selected!=ch)return "本次未选择";
   if(sample==null)return "等待监控读数";
   var rpm=port.Rpm(sample);
   var duty=port.Duty(sample);
@@ -102,6 +126,7 @@ internal sealed class FanSettings:ControlSettings {
   var pump=Decode(PumpCurve,FanPort.Pump);
   if((Channel!=0&&!FanPort.ValidChannel(Channel))||(VerifiedChannels|ResumeMask|Excluded)<0||
      (VerifiedChannels|ResumeMask|Excluded)>=(1<<FanPort.Last)||Custom==null||Custom.Length!=FanPort.Last||
+     PortProfiles==null||PortProfiles.Length!=FanPort.Last||PortProfiles.Any(p=>p!=null&&FanCurve.Preset(p)==null)||
      (Profile!=null&&Profile!="custom"&&FanCurve.Preset(Profile)==null)||
      Decode(Curve,1)==null||Decode(CpuCurve,FanPort.Cpu)==null||pump==null||pump[0]<FanCurve.PumpMinimum)return false;
   for(int i=0;i<Custom.Length;i++)if(Custom[i]!=null){

@@ -191,6 +191,15 @@ class FanTests : IFanDevice,IFanOutput {
   var bank=new Bank();
   var initial=bank.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Preset("balanced",f.Channel))).ToArray();
   var changes=new FanRevisions(initial);
+  var single=new FanRevisions(initial);
+  single.Queue(ch=>FanCurve.Preset("performance",ch),1);
+  var a1=single.Take();
+  single.Queue(ch=>FanCurve.Preset("silent",ch),FanPort.Cpu);
+  single.Applied(a1.Substring(7));
+  Check(single.Current[0]==initial[0]&&single.Current[1]==initial[1]&&single.Current[2].Curve.Name=="performance");
+  single.Applied(single.Take().Substring(7));
+  Check(single.Current[0].Curve.Name=="silent"&&single.Current[1]==initial[1]&&single.Current[2].Curve.Name=="performance");
+  try{single.Queue(ch=>FanCurve.Preset("silent",ch),2);Check(false);}catch(InvalidOperationException){}
   Check(!changes.Pending&&changes.Take()==null);
   changes.Queue(ch=>FanCurve.Preset("silent",ch));
   string first=changes.Take();

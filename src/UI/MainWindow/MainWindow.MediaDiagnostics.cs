@@ -31,7 +31,7 @@ public partial class MainWindow {
  DispatcherTimer gameWatch;
  string GameFans(){
   string state=fanClient.State;
-  return "风扇曲线（35 / 55 / 70 / 85 °C）   ·   "+FanName()+"预览 "+(fanBoard?fanLayout.Find(fanSettings.Channel).Name+" ":"")+fanDraft+" %   ·   实际控制 "+state+
+  return "风扇曲线（35 / 55 / 70 / 85 °C）   ·   "+FanName()+"预览 "+(fanBoard?fanLayout.Find(fanSettings.PreviewChannel).Name+" ":"")+fanDraft+" %   ·   实际控制 "+state+
    (state=="active"?" "+fanClient.ActiveCurve:"");
  }
  void BeginGameLog(int id,long started,string name){

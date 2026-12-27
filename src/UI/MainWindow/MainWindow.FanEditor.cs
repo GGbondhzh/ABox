@@ -19,12 +19,14 @@ public partial class MainWindow {
  TextBlock fanPreset,fanEditorHint;
  Canvas fanGraph;
  FanApproval[] fanShown;
+ int shownSelection;
  int fanDragPoint,fanDragStart;
  double fanDragY;
  FanLine fanDrag;
  bool fanChanged;
  bool FanEditable {get{return fanBoard&&fanAttempt==null&&(!fanClient.Busy||fanClient.Running);}}
  static readonly string[] FanColors={"Accent","SceneFore","VideoFore"};
+ static readonly string[] ExtraFanColors={"ImageFore","WebFore","Text"};
  static readonly string[] FanKinds={"CPU","水泵","系统"};
  FrameworkElement FanEditor(){
   var panel=new StackPanel();
@@ -96,10 +98,16 @@ public partial class MainWindow {
  void BuildFanTable(int[] channels){
   var groups=channels.GroupBy(ch=>new{Kind=FanSettings.Kind(ch),Points=fanSettings.For(ch).ToString()})
    .OrderBy(g=>g.Key.Kind).ToArray();
-  fanLines=groups.Select(g=>new FanLine{
-   Channel=g.First(),Color=FanColors[g.Key.Kind],
-   Label=groups.Count(h=>h.Key.Kind==g.Key.Kind)==1?FanKinds[g.Key.Kind]:fanLayout.Find(g.First()).Name,
-   Ports=String.Join("、",g.Select(ch=>fanLayout.Find(ch).Name))
+  int extra=0;
+  fanLines=groups.Select(g=>{
+   int kind=g.Key.Kind;
+   bool split=groups.Count(h=>h.Key.Kind==kind)>1;
+   string label=!split?FanKinds[kind]:g.Count()==1?fanLayout.Find(g.First()).Name:FanKinds[kind]+" × "+g.Count();
+   return new FanLine{
+    Channel=g.First(),Label=label,
+    Color=groups.First(h=>h.Key.Kind==kind)==g?FanColors[kind]:ExtraFanColors[extra++%ExtraFanColors.Length],
+    Ports=String.Join("、",g.Select(ch=>fanLayout.Find(ch).Name))
+   };
   }).ToArray();
   fanTable.Children.Clear();fanTable.RowDefinitions.Clear();fanTable.ColumnDefinitions.Clear();
   fanTable.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
@@ -127,8 +135,9 @@ public partial class MainWindow {
    var active=fanClient.Active;
    int[] channels=active!=null?active.Select(a=>a.Channel).ToArray():
     fanLayout.Ports.Select(fanSettings.Role).Where(ch=>ch!=0&&!fanSettings.FixedPump(ch)).ToArray();
-   bool changedGroup=(active==null)!=(fanShown==null);
-   fanShown=active;
+   if(fanSettings.Selected!=0)channels=channels.Where(ch=>ch==fanSettings.Selected).ToArray();
+   bool changedGroup=(active==null)!=(fanShown==null)||shownSelection!=fanSettings.Selected;
+   fanShown=active;shownSelection=fanSettings.Selected;
    if(fanDrag==null&&(changedGroup||!fanTable.IsKeyboardFocusWithin))BuildFanTable(channels);
    foreach(var line in fanLines){
     var curve=DisplayedCurve(line);
@@ -148,7 +157,9 @@ public partial class MainWindow {
  void RefreshFanEditor(){
   bool editable=FanEditable;
   fanTable.IsEnabled=fanGraph.IsEnabled=fanChoices.IsEnabled=editable;
-  fanPreset.Text=FanName()+" · "+(fanChanged?"编辑中":fanClient.Pending?"正在应用":fanClient.Running?"当前方案":fanClient.Busy?"调速中":"方案预览");
+  var selected=fanLayout.Find(fanSettings.Selected);
+  fanPreset.Text=(selected==null?"":selected.Name+" · ")+FanName()+" · "+
+   (fanChanged?"编辑中":fanClient.Pending?"正在应用":fanClient.Running?"当前方案":fanClient.Busy?"调速中":"方案预览");
   fanEditorHint.Text=editable?"拖动曲线点或修改数字，自动切换为自定义":"校准或停用期间暂不可编辑";
  }
  void DrawFans(){

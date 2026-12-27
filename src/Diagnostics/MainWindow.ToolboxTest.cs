@@ -187,7 +187,7 @@ public partial class MainWindow {
    BoardTelemetry.Publish(sample,sample.FormatFans());
    RefreshFans();
    if(fanSpeeds[0].Text!="909 RPM"||fanSpeeds[1].Text!="3234 RPM"||fanDuties[1].Text!="100%"||
-      fanSpeeds[2].Text!="0 RPM"||fanSpeeds[3].Text!="—"||fanRun.IsEnabled||fanPorts[0].IsEnabled)
+      fanSpeeds[2].Text!="0 RPM"||fanSpeeds[3].Text!="—"||fanRun.IsEnabled||!fanPorts[0].IsEnabled)
     throw new InvalidOperationException("Fan telemetry or scope incorrect");
    if(fanChoices.Items.Count!=4||fanLines.Sum(line=>line.Fields.Length)!=9)
     throw new InvalidOperationException("Missing editable fan plan");
@@ -199,6 +199,13 @@ public partial class MainWindow {
    if(fanSettings.For(6)[0]!=100)throw new InvalidOperationException("Performance preset changed");
    fanChoices.SelectedIndex=3;
    if(fanSettings.For(6)[0]!=93)throw new InvalidOperationException("Custom pump curve lost");
+   fanPorts[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanSettings.Selected!=1||fanLines.Length!=1||fanLines[0].Channel!=1||fanSettings.Plan(fanLayout,sample).Length!=0)
+    throw new InvalidOperationException("Selecting a stopped header must not fall back to another output");
+   fanLines[0].Fields[0].Text="52";
+   if(fanSettings.For(1)[0]!=52||fanSettings.For(2)[0]!=55)throw new InvalidOperationException("Single SYS edit leaked");
+   fanAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanSettings.Selected!=0||fanLines.Length!=4)throw new InvalidOperationException("Fan overview lost distinct curves");
   }finally{BoardTelemetry.Session(false);}
   foreach(string tab in new[]{"fans","lighting"}){
    var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();

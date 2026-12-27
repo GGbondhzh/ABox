@@ -39,8 +39,10 @@ internal sealed class FanRevisions {
  public FanRevisions(FanApproval[] initial){current=latest=initial;}
  public FanApproval[] Current{get{return current;}}
  public bool Pending{get{return latest!=current;}}
- public void Queue(Func<int,FanCurve> curve){
-  var group=current.Select(a=>new FanApproval(a.Channel,curve(a.Channel))).ToArray();
+ public void Queue(Func<int,FanCurve> curve,int selected=0){
+  // Keep other edits that may already be queued or waiting for an acknowledgement.
+  if(selected!=0&&!latest.Any(a=>a.Channel==selected))throw new InvalidOperationException("此接口未接管。");
+  var group=latest.Select(a=>selected==0||a.Channel==selected?new FanApproval(a.Channel,curve(a.Channel)):a).ToArray();
   if(FanApproval.Revision(FanApproval.Points(group),current)==null)throw new InvalidOperationException("曲线超出范围。");
   latest=group;
  }
@@ -70,8 +72,8 @@ internal sealed class FanClient {
  public FanApproval[] Active{get{return Running?revisions.Current:null;}}
  public string ActiveCurve {get{return State=="active"?String.Join(" · ",revisions.Current.Select((a,i)=>ports[i].Name+" "+a.Curve+" %")):null;}}
  public bool Pending{get{return Running&&revisions.Pending;}}
- public void Update(Func<int,FanCurve> curve){
-  if(Running)revisions.Queue(curve);
+ public void Update(Func<int,FanCurve> curve,int selected){
+  if(Running)revisions.Queue(curve,selected);
  }
  public bool Busy{get{return session!=null;}}
  public bool Running{get{return State=="active"&&!session.IsCompleted&&failure.Length==0;}}

@@ -94,6 +94,22 @@ public class LightingOffline {
   f.Profile="custom";Check(f.For(2)[0]==56&&f.Plan(layout,data).Length==3);
   f.PumpMonitorOnly(6,false);
   Check(f.Plan(layout,data).Length==4);
+  var single=new FanSettings{Profile="balanced",Channel=FanPort.Cpu,Selected=1,Revision="fan-scope"};
+  Check(single.Plan(layout,data).Single().Channel==1);
+  Check(!single.Edit(2,0,55)&&single.Mode=="balanced");
+  Check(single.Edit(1,0,54)&&single.For(1)[0]==54&&single.For(2)[0]==45);
+  Check(single.For(5)[1]==65&&single.For(6)[1]==95);
+  single.Choose("performance");
+  Check(single.Draft[0]==55&&single.For(2).Name=="balanced");
+  single.Choose("custom");Check(single.Draft[0]==54);
+  single.Selected=2;single.Choose("silent");
+  Check(single.For(1)[0]==54&&single.Draft[1]==45);
+  single.Accept(single.Plan(layout,data),true);
+  single.Selected=3;Check(single.Plan(layout,data).Length==0);
+  single=ControlSettings.Read<FanSettings>(single.Encode(),"fan-scope");
+  Check(single.Selected==0&&single.Plan(layout,data).Length==4&&single.Plan(layout,null,true).Single().Channel==2);
+  Check(single.For(1)[0]==54&&single.For(2).Name=="silent");
+  single.Selected=6;Check(single.Edit(6,0,45)&&single.Draft[0]==90&&single.For(1)[0]==54);
   f.Custom[1]="48,57,72,100";
   Check(f.Edit(1,0,50)&&f.For(1)[0]==50&&f.For(2)[0]==48);
   f.Custom[5]="50,60,75,100";Check(!f.Valid);
@@ -107,6 +123,8 @@ public class LightingOffline {
   Check(f.Plan(gig,samples).Length==gig.Ports.Length&&f.Role(gig.Find(6))==4);
   f.Select(gig.Find(6),6);
   Check(f.Role(gig.Find(4))==6&&f.Plan(gig,samples).Count(a=>FanPort.IsPump(a.Channel))==2);
+  f.Selected=6;Check(f.Plan(gig,samples).Single().Channel==6);
+  f.Selected=4;Check(f.Plan(gig,samples).Length==0);f.Selected=0;
   samples.Add("/lpc/test/0/fan/0","wrong",700);
   Check(f.Plan(gig,samples).Length==0);
  }
