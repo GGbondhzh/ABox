@@ -150,7 +150,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，只有微星在首次读取预览曲线时使用旧版 `fan-curve.ini`。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息只接受已知通道、PWM 和经过校验的曲线。助手通过固定版本 LHM 和 HAWK 控制一路，每秒回传整个主板的转速及占空比。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
 
-界面按 `SensorPacket.FanIds` 核对通道。仅微星 NCT6687DR 允许用已核实进程身份的旧版 ABox 监控服务按名称显示接口。其他来源和品牌缺少标识时只保留原始读数。助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。微星采用 NCT6687DR 的[固定版本 LHM 通道表](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L656-L684)。MS-7E92 维持 MSI Center 酷冷指南的七路布局，MS-7E61 也列出四路系统风扇。`SYS_FAN1–4` 对应索引 10–13，CPU 为 0，水泵为 1，EZ Conn 为 3 且仅监测。水泵的测速名为 `Pump Fan #1`，控制名为 `Pump Fan`。微星通用表列出六路系统风扇，X870E CARBON WIFI 和 MS-7E48 另列出第七路。通用表描述控制器通道，主板可能没有引出全部插座。
+界面按 `SensorPacket.FanIds` 核对通道。仅微星 NCT6687DR 允许用已核实进程身份的旧版 ABox 监控服务按名称显示接口。其他来源和品牌缺少标识时只保留原始读数。助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。
 
 华硕根据[相同版本 LHM 的板型定义](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs)匹配以下 14 个产品名。新增适配尚未实机验证。按板型选择 CPU、机箱和 AIO 水泵接口，其他辅助通道只读。设置编号 1–4 表示机箱风扇 1–4，5、6 为 CPU 和水泵，7–9 表示机箱风扇 5–7。助手独立解析编号，管道不接受传感器索引。
 
@@ -168,6 +168,16 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs#L1193-L1279)会在 NCT6687DR 通道重写整条曲线，只保存一个原始值。针对该芯片，助手在打开设备之前检查[直接 PWM 实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/master/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs)的接口和通道映射字段，遇到旧实现或无法识别的库拒绝校准。结构校验不能代替实机验证。
 
 助手首次调用写入前发送 `ARMED`。未尝试写入时可返回 `NOOP`。调用恢复函数后返回 `RELEASE`，对应 `release_requested`，仅说明已请求交还。缺失或乱序的结束反馈对应 `unconfirmed`。强制结束助手、硬件锁超时或底层驱动故障都可能阻止恢复，需核查实际转速和 BIOS 控制状态。
+
+#### 微星风扇接口
+
+用桌面 REA 对本机 MSI Center 的 `CC_Engine_x64.exe` 做静态分析。引擎按主板选择接口表，个别板号再按 PCB 主版本分支。`Table_7E92` 初始化水泵、系统风扇 1–4 和 EZ Conn，加上 CPU 共 7 项。引擎导出 `FanCounts` 时读取该表写入的计数，转速独立采样。部分表包含流量计。ABox 只统计风扇和水泵接口，不将 `W_FLOW` 计入总数。
+
+[内置接口表](../src/Features/Fans/MsiFanLayout.cs)按 77 个板号和 5 个完整产品名匹配。7E41、7E42、7E57、7E77 按 PCB 主版本判断 EZ Conn，7E82 按版本选择两路或三路系统风扇。主程序和调速助手各自按 SMBIOS 选表，均不读取 MSI Center 文件或调用微星服务。7E92 沿用 MAG B850M MORTAR MAX WIFI 2.0 的型号和版本检查。未知板号及缺少必要版本时无控制表。更新接口表需要同时核对板型、版本和硬件库通道。
+
+- NCT6687DR 按[固定版本 LHM 的映射](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L656-L737)读取 CPU、水泵、芯片组和 EZ Conn，索引分别为 0、1、2、3。SYS 1–6 用 10–15，7E48 的 SYS 7 用 9，7E21 的 SYS 7 只列名称。只列出板型实际定义的通道。例如 [X870E CARBON WIFI](https://www.msi.com/Motherboard/MPG-X870E-CARBON-WIFI/Specification) 有 5 路 SYS，[B850 TOMAHAWK MAX WIFI](https://www.msi.com/Motherboard/MAG-B850-TOMAHAWK-MAX-WIFI/Specification) 有 6 路。
+- NCT6687D 用[另一套传感器映射](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L483-L650)。仅匹配明确的完整产品名。[B650M GAMING PLUS WIFI](https://www.msi.com/Motherboard/B650M-GAMING-PLUS-WIFI/Specification) 依照实物规格和 LHM 列出 3 路 SYS，同板号的其他产品不继承该表。[Z790 GODLIKE MAX](https://www.msi.com/Motherboard/MEG-Z790-GODLIKE-MAX/Specification) 按引擎和官方规格列出 CPU、两个水泵和七路系统风扇，排除硬件库额外列出的 EZ Conn。
+- 传感器缺失时保留接口并显示“—”，读到零才显示 0 RPM。控制器不匹配时不绑定任何通道，禁止调速。EZ Conn、芯片组等辅助接口只读。硬件库未提供可靠对应关系的第二水泵、SYS_FANX1、MOS_FAN 只列名称。以上适配均未做实机验证。
 
 #### 技嘉风扇接口
 
@@ -217,7 +227,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
 | `lighting.off` | `[zone=N]` | 本次启用后临时关闭指定灯区，默认全部 |
 | `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕与技嘉 USB 可能保留当前灯效 |
-| `fan.status` | | 查看板型、预期控制器、接口表、冲突提示、温度、风扇读数及待用曲线 |
+| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。无接口表时总数为 `null` |
 | `fan.profile` | `name=silent\|balanced\|performance\|bios` | 已适配的主板可选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
 | `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |
 | `monitor.brightness` | `value=0..100 [display=1]` | 设置指定显示器的亮度并回读 |

@@ -8,7 +8,7 @@ $source += Get-Content -LiteralPath "$root\src\Features\Lighting\UsbLightSession
 $source += Get-Content -LiteralPath "$root\src\Platform\Hardware\ControlBoard.cs" -Encoding UTF8 -Raw
 $source += Get-Content -LiteralPath "$root\src\Platform\Lighting\LightHid.cs" -Encoding UTF8 -Raw
 $source += Get-Content -LiteralPath "$root\src\Platform\Lighting\UsbLightPort.cs" -Encoding UTF8 -Raw
-foreach ($file in 'Platform\Hardware\SensorPacket.cs','Features\Fans\FanPort.cs','Features\Fans\FanCurve.cs','Features\Hardware\ControlSettings.cs') {
+foreach ($file in 'Platform\Hardware\SensorPacket.cs','Features\Fans\FanPort.cs','Features\Fans\MsiFanLayout.cs','Features\Fans\FanCurve.cs','Features\Hardware\ControlSettings.cs') {
     $source += [Environment]::NewLine + 'namespace AWall {' + [Environment]::NewLine
     $source += (Get-Content -LiteralPath "$root\src\$file" -Encoding UTF8 -Raw).Replace('namespace AWall {', '')
 }

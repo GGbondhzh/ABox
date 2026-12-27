@@ -71,6 +71,48 @@ class FanTests : IFanDevice {
   foreach(var message in Messages)receipt.Accept(message.Split(' ')[0]);
   Check(receipt.Result==(Restores==0?"bios":FailRestore?"unconfirmed":"release_requested"));
  }
+ static FanLayout Msi(string code,string version="1.0"){
+  return FanLayout.For(new ControlBoard("MSI","MS-"+code,version));
+ }
+ static void MsiTests(){
+  Check(Msi("7ZZZ")==null&&Msi("7E82","")==null&&Msi("7E57","unknown")==null);
+  Check(Msi("7E41").Ports.Length==6&&Msi("7E41","2.0").Ports.Length==7);
+  Check(Msi("7E42").Ports.Length==5&&Msi("7E42","2.1").Ports.Length==6);
+  Check(Msi("7E57").Ports.Length==6&&Msi("7E57","2.0").Ports.Last().Name=="EZ Conn");
+  Check(Msi("7E77").Ports.Last().Name=="EZ Conn"&&Msi("7E77","2.0").Ports.Length==5);
+  Check(Msi("7E82","2.0").Find(3)==null&&Msi("7E82","3.1").Find(3).Name=="SYS_FAN3");
+  Check(Msi("7E76").Ports.Length==3&&Msi("7E76").Find(FanPort.Pump)==null);
+  Check(Msi("7E79").Ports.Any(p=>p.Name=="CHIPSET_FAN"&&p.Channel==0));
+  Check(Msi("7E54").Ports.Length==6&&Msi("7E54").Ports.Last().Name=="SYS_FAN4");
+  var godlike=Msi("7E48");
+  Check(godlike.Ports.Length==11&&godlike.Find(9).RpmId.EndsWith("/fan/9"));
+  Check(godlike.Ports[2].Name=="PUMP_SYS2"&&godlike.Ports[2].Channel==0&&godlike.Ports[2].RpmId==null);
+  Check(!godlike.Ports.Any(p=>p.Name=="W_FLOW"));
+  var z890=Msi("7E21");
+  Check(z890.Ports.Length==11&&z890.Find(9)==null&&z890.Ports.Any(p=>p.Name=="SYS_FAN7"&&p.RpmId==null));
+  var tomahawk=Msi("7E62");
+  Check(tomahawk.Ports.Length==9&&tomahawk.Find(8).Name=="SYS_FAN6");
+  foreach(var layout in new[]{godlike,tomahawk,FanLayout.Mortar,Msi("7E76"),Msi("7F08")}){
+   string[] headers=layout.Ports.Select(p=>p.Name).ToArray();
+   Check(headers.Distinct().Count()==headers.Length);
+   var data=new SensorPacket();
+   foreach(var p in layout.Ports)Check(p.Rpm(data)==null&&p.Duty(data)==null);
+   foreach(int rpm in new[]{0,825,0}){
+    foreach(var p in layout.Ports){
+     if(p.RpmId==null){Check(p.Channel==0&&p.Rpm(data)==null);continue;}
+     data.Add(p.RpmId,p.RpmName,rpm);
+     Check(p.Rpm(data)==rpm);
+    }
+    Check(!layout.Mismatch(data)&&headers.SequenceEqual(layout.Ports.Select(p=>p.Name)));
+   }
+  }
+  var old=FanLayout.For(new ControlBoard("MSI","B650M GAMING PLUS WIFI (MS-7E24)","1.0"));
+  Check(old.Ports.Length==5&&old.Find(6).DutyName=="CPU Pump Fan"&&old.Find(1).RpmId=="/lpc/nct6687d/0/fan/2");
+  Check(FanLayout.For(new ControlBoard("MSI","Other (MS-7E24)","1.0"))==null);
+  var z=FanLayout.For(new ControlBoard("MSI","MEG Z790 GODLIKE MAX (MS-7D85)","2.0"));
+  Check(z.Ports.Length==10&&z.Find(9)==null&&z.Ports[2].RpmId.EndsWith("/fan/8"));
+  Check(z.Ports.Last().Name=="SYS_FAN7"&&!z.Ports.Any(p=>p.Name=="EZ Conn"));
+ }
  static FanLayout Gbt(string board){
   return FanLayout.For(new ControlBoard("Gigabyte Technology Co., Ltd.",board,"x.x"));
  }
@@ -118,6 +160,7 @@ class FanTests : IFanDevice {
   }
  }
  public static void Main(){
+  MsiTests();
   GigabyteTests();
   Check(LocalFanDevice.SupportsDirectPwm(typeof(DirectPwm)));
   Check(!LocalFanDevice.SupportsDirectPwm(null));
@@ -196,7 +239,7 @@ class FanTests : IFanDevice {
   readings.Add("/lpc/nct6701d/0/fan/0","CPU Fan",1000);
   Check(strix.Mismatch(readings)&&FanLayout.Mortar.Mismatch(readings));
   var carbon=FanLayout.For(new ControlBoard(maker,"MPG X870E CARBON WIFI (MS-7E49)","1.0"));
-  Check(carbon.Find(9).RpmId.EndsWith("/fan/9")&&carbon.Find(7).DutyId.EndsWith("/control/14"));
+  Check(carbon.Ports.Length==8&&carbon.Find(8)==null&&carbon.Find(9)==null&&carbon.Find(7).DutyId.EndsWith("/control/14"));
   var prime=FanLayout.For(new ControlBoard("ASUS","PRIME B650-PLUS","Rev 1.xx"));
   Check(prime.Chip=="NCT6799D"&&prime.Find(5).RpmId.EndsWith("/fan/1")&&prime.Find(6).DutyId.EndsWith("/control/5"));
   Check(FanLayout.For(new ControlBoard("ASUS","OTHER","1.0"))==null);
@@ -261,14 +304,14 @@ class FanTests : IFanDevice {
   new FanTests{FailRestore=true}.Run(true);
   new FanTests{FailSensor=true}.Run(true);
   new FanTests{Stuck=true}.Run(true);
-  Console.WriteLine("PASS: Gigabyte ITE dual controllers, hybrid roles, automatic PWM handoff, MSI seven ports, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
+  Console.WriteLine("PASS: Gigabyte ITE dual controllers, hybrid roles, automatic PWM handoff, MSI model and PCB layouts, empty headers, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
  }
 }
 '@
 $source = Join-Path $out 'FanTests.cs'
 $binary = Join-Path $out 'FanTests.exe'
 Set-Content -LiteralPath $source -Value $test -Encoding UTF8
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Platform\Hardware\ControlBoard.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Features\Fans\MsiFanLayout.cs" "$root\src\Platform\Hardware\ControlBoard.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
 if ($LASTEXITCODE -ne 0) { throw 'Fan test compile failed' }
 & $binary
 if ($LASTEXITCODE -ne 0) { throw 'Fan tests failed' }

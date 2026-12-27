@@ -15,6 +15,8 @@ internal sealed class FanPort {
  public bool Matches(int channel){return channel>0&&(channel==Channel||channel==FanChannel);}
  public static bool IsPump(int channel){return channel==Pump||channel==Pump5||channel==Pump6||channel==OptPump;}
  public static bool IsCpu(int channel){return channel==Cpu||channel==OptFan;}
+ // The board documents this header, but the pinned reader has no verified sensor for it.
+ internal FanPort(string name){Name=name;}
  internal FanPort(string chip,int channel,string name,int index,string rpm,string duty=null,int fanChannel=0){
   Controller=chip;Channel=channel;FanChannel=fanChannel;Name=name;RpmName=rpm;DutyName=duty??rpm;
   RpmId=chip+"/fan/"+index.ToString(CultureInfo.InvariantCulture);
@@ -22,7 +24,7 @@ internal sealed class FanPort {
  }
  public static bool ValidChannel(int channel){return channel>=1&&channel<=Last;}
  bool HasSensor(SensorPacket packet,string key,string id){
-  if(packet==null)return false;
+  if(packet==null||id==null)return false;
   if(packet.FanIds==null||packet.FanIds.Count==0)return FanLayout.LegacyMsiReader(packet,Controller);
   string actual;
   return packet.FanIds.TryGetValue(key,out actual)&&id==actual;
@@ -39,12 +41,12 @@ internal sealed class FanPort {
 
 // Match the board-specific names and indices from the pinned LHM SuperIOHardware.
 // Optional/mirrored outputs are for display only. Never infer a pump from its RPM.
-internal sealed class FanLayout {
+internal sealed partial class FanLayout {
  internal readonly FanPort[] Ports;
  internal readonly string Chip,SuperIo,CpuId,CpuName,Secondary;
  internal bool Ite{get{return Chip=="IT8689E"||Chip=="IT8696E";}}
  internal static readonly FanLayout Current=For(ControlBoard.Current);
- internal static readonly FanLayout Mortar=Msi(4);
+ internal static readonly FanLayout Mortar=MsiModel(new ControlBoard("MSI",ControlBoard.Mortar,"2.0"));
  // Old installed MSI readers exposed names only. The control worker always
  // checks fresh device identifiers independently before using an output.
  internal static bool LegacyMsiReader(SensorPacket data,string controller){
@@ -71,16 +73,6 @@ internal sealed class FanLayout {
  }
  static string Path(string chip){return "/lpc/"+chip.ToLowerInvariant()+"/0";}
  static int CaseId(int number){return number<=4?number:number+2;}
- static FanLayout Msi(int count){
-  const string chip="NCT6687DR";
-  string path=Path(chip);
-  var ports=new FanPort[count+3];
-  ports[0]=new FanPort(path,FanPort.Cpu,"CPU_FAN1",0,"CPU Fan");
-  ports[1]=new FanPort(path,FanPort.Pump,"PUMP_SYS1",1,"Pump Fan #1","Pump Fan");
-  for(int i=1;i<=count;i++)ports[i+1]=new FanPort(path,CaseId(i),"SYS_FAN"+i,i==7?9:i+9,"System Fan #"+i);
-  ports[count+2]=new FanPort(path,0,"EZ Conn",3,"EZ-Connect Fan");
-  return new FanLayout(chip,0,"CPU Core",ports);
- }
  static FanLayout Asus(string chip,int temperature,int cpu,int pump,int[] chassis,
                        int auxiliary=-1,string auxiliaryName="CPU Optional Fan",string single=null,string cpuName="CPU Fan"){
   string path=Path(chip);
@@ -134,13 +126,7 @@ internal sealed class FanLayout {
  }
  internal static FanLayout For(ControlBoard board){
   if(board.Gigabyte)return GigabyteModel(board.Product);
-  if(board.Msi){
-   // Keep the original seven headers on MS-7E92. Other MSI boards must also
-   // expose the DR controller and matching named sensor pairs at run time.
-   if(board.MsiCode=="7E92"||board.MsiCode=="7E61")return Msi(4);
-   if(board.Product=="MPG X870E CARBON WIFI (MS-7E49)"||board.MsiCode=="7E48")return Msi(7);
-   return Msi(6);
-  }
+  if(board.Msi)return MsiModel(board);
   return board.Asus?AsusModel(board.Product):null;
  }
  static FanLayout AsusModel(string product){

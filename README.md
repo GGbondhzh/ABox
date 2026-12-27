@@ -109,10 +109,12 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 首次构建后用 Windows PowerShell 执行一次 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Restore-Lhm.ps1`。脚本将固定版本的 LibreHardwareMonitor 和依赖还原到 `bin\lhm`，无需安装 MSI Center。使用其他构建目录时传入相同的 `-OutputDirectory`。加 `-VerifyOnly` 可离线核对库文件。
 
 1. 在“设置 → [启动与监控](#启动与监控)”中启用自动监控，或在自动监控关闭时点“仅本次监控”。手动开启及 `.\bin\ABox.exe --connect-sensors` 优先使用已安装的只读服务。未安装服务时，手动开启会弹出 `ABox.Sensors.exe` 的临时授权提示，普通启动仅查询已有数据源。
-2. 在 **本机 → 风扇** 查看温度、显卡风扇和主板接口。MS-7E92 v2.0 显示 CPU、水泵、四路系统风扇和 EZ Conn 的转速与占空比。0 RPM 可能表示停转、未连接或主板未反馈，缺少读数显示“—”。占空比是控制输出，不能据此判定接线或 BIOS 调速模式。`fan.status --json` 的 `ports` 按板型列出接口，`sensors` 保留原始通道。
+2. 在 **本机 → 风扇** 查看温度、显卡风扇和主板接口。MS-7E92 v2.0 显示 CPU、水泵、四路系统风扇和 EZ Conn 的转速与占空比。0 RPM 可能表示停转、未连接或主板未反馈，缺少读数显示“—”。占空比是控制输出，不能据此判定接线或 BIOS 调速模式。`fan.status --json` 的 `portCount` 和 `ports` 按板型给出风扇及水泵接口总数与清单，`sensors` 保留原始通道。
 3. 监控状态和“重试监控”在“设置 → 启动与监控”中查看。自动监控可以在这里关闭。若只手动开启了本次监控，从托盘退出 ABox 即可结束。临时 HAWK 驱动随最后一个使用者退出而释放。
 
-微星风扇模块适用于通道匹配的 NCT6687DR。华硕已为 [14 个主板型号](docs/ARCHITECTURE.md#风扇会话)配置风扇接口，支持匹配的 CPU、机箱和 AIO 水泵通道。华硕的 CPU_OPT、额外水泵和辅助接口只监测。未适配的主板仅显示原始读数。微星保留对旧版 ABox 监控服务的接口显示支持，调速时仍会重新检查通道标识。
+**微星风扇**根据主板板号、产品名及必要的 PCB 版本选择[内置接口表](docs/ARCHITECTURE.md#微星风扇接口)，无需安装 MSI Center 或微星服务。已知接口即使未接风扇也会列出。无对应传感器时仅显示接口名。未收录的型号或缺少必要版本信息时只显示原始监测数据，不预设六路。微星 NCT6687DR 保留旧版 ABox 监控服务的接口显示支持，调速前重新核对通道。仅做过代码适配和离线检查。
+
+华硕已为 [14 个主板型号](docs/ARCHITECTURE.md#风扇会话)配置风扇接口，支持匹配的 CPU、机箱和 AIO 水泵通道。华硕的 CPU_OPT、额外水泵和辅助接口只监测。未适配的主板仅显示原始读数。
 
 **技嘉 Smart Fan 6 主板**已按 [39 个产品名](docs/ARCHITECTURE.md#技嘉风扇接口)做代码适配，无需安装 GCC 或技嘉服务。ABox 通过随附的 LHM 和 HAWK 临时控制一路四针 PWM，使用 ABox 的四点曲线，不写入 BIOS。只做过离线检查。
 

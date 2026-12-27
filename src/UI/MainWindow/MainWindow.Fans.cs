@@ -38,7 +38,7 @@ public partial class MainWindow {
   fanLayout=testMode?FanLayout.Mortar:FanLayout.Current;
   string saved=testMode||FanKey==null?null:LoadSetting(FanKey);
   fanSettings=ControlSettings.Read<FanSettings>(saved,ControlVersion);
-  if(!testMode&&saved==null&&ControlBoard.Current.Msi)try{
+  if(!testMode&&fanBoard&&saved==null&&ControlBoard.Current.Msi)try{
    var file=FanPath.Combine(data,"fan-curve.ini");
    if(File.Exists(file)){
     var legacy=File.ReadAllText(file).Trim();
@@ -52,13 +52,16 @@ public partial class MainWindow {
   commands.Register("fan.status",null,"查看风扇控制状态、温度、转速与待用曲线",delegate{
    var r=BoardTelemetry.Read();
    bool mismatch=fanBoard&&fanLayout.Mismatch(r.Detail);
+   bool list=fanBoard&&(!mismatch||ControlBoard.Current.Msi);
+   var sample=mismatch?null:r.Detail;
    return CommandResult.Success((fanClient.State=="bios"?"ABox 未接管":fanClient.Status)+" · "+r.Source,
     new{mode=fanClient.State,channel=fanSettings.Channel,confirmed=fanSettings.Confirmed,resume=fanSettings.Enabled,
         vendor=ControlBoard.Current.Vendor,board=ControlBoard.Current.Product,expectedChip=fanBoard?fanLayout.Chip:null,
-        controllerMismatch=mismatch,ports=!fanBoard||mismatch?null:fanLayout.Ports.Select(p=>new{name=p.Name,
+        boardVersion=ControlBoard.Current.Version,portCount=list?(int?)fanLayout.Ports.Length:null,
+        controllerMismatch=mismatch,ports=!list?null:fanLayout.Ports.Select(p=>new{name=p.Name,
          channel=p.Matches(fanSettings.Channel)?fanSettings.Channel:p.Channel,controller=p.Controller,hybrid=p.Hybrid,
          fanChannel=p.Hybrid?p.FanChannel:FanPort.IsPump(p.Channel)?0:p.Channel,pumpChannel=FanPort.IsPump(p.Channel)?p.Channel:0,
-         rpm=p.Rpm(r.Detail),duty=p.Duty(r.Detail),readOnly=p.Channel==0}).ToArray(),
+         rpm=p.Rpm(sample),duty=p.Duty(sample),readOnly=mismatch||p.Channel==0}).ToArray(),
         conflict=testMode||!fanBoard?null:FanConflict.Current(false),requiresElevation=!FanClient.Elevated,
         profile=fanDraft.Name,degrees=FanCurve.Degrees,duty=fanDraft.ToString(),
         cpuC=r.Cpu,boardC=r.Board,rpm=r.Fans,sensors=r.Detail,source=r.Source,detail=fanFailure??fanClient.Status,missing=FanClient.Missing(),
@@ -225,7 +228,7 @@ public partial class MainWindow {
     label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;cell.Children.Add(label);
    }
    button.Content=cell;
-   button.ToolTip=(port.Channel==0?port.Name+" 仅监测":port.Hybrid?"按 "+port.Name+" 实际接线选择风扇或水泵":"选择 "+port.Name+" 调速")+
+   button.ToolTip=(port.RpmId==null?port.Name+" 暂无对应传感器，仅列出接口":port.Channel==0?port.Name+" 仅监测":port.Hybrid?"按 "+port.Name+" 实际接线选择风扇或水泵":"选择 "+port.Name+" 调速")+
     "\n百分比为占空比，0 RPM 可能表示未接、停转或无反馈。";
    ToolTipService.SetShowOnDisabled(button,true);
    row.Children.Add(button);
@@ -368,25 +371,25 @@ public partial class MainWindow {
   fanMetrics[3].Text=HardwareSampler.Value(HardwareSampler.LastGpuFanRpm," RPM");
   if(!fanBoard){fanHint.Text="此主板仅支持风扇监测。"+r.Fans;return;}
   bool mismatch=fanLayout.Mismatch(r.Detail);
+  var sample=mismatch?null:r.Detail;
   for(int i=0;i<fanPorts.Length;i++){
    var item=fanLayout.Ports[i];
    var button=fanPorts[i];
-   button.Visibility=mismatch?Visibility.Collapsed:Visibility.Visible;
-   if(mismatch)continue;
+   button.Visibility=mismatch&&!ControlBoard.Current.Msi?Visibility.Collapsed:Visibility.Visible;
    bool selected=item.Matches(fanSettings.Channel);
-   var value=item.Rpm(r.Detail);
+   var value=item.Rpm(sample);
    fanSpeeds[i].Text=value.HasValue?value+" RPM":"—";
-   fanDuties[i].Text=HardwareSampler.Percent(item.Duty(r.Detail));
+   fanDuties[i].Text=HardwareSampler.Percent(item.Duty(sample));
    button.SetResourceReference(Button.BorderBrushProperty,selected?"Accent":"ButtonLine");
    button.BorderThickness=new Thickness(selected?2:1);
-   button.IsEnabled=!FanInUse&&item.Channel>0;
+   button.IsEnabled=!mismatch&&!FanInUse&&item.Channel>0;
    button.Opacity=button.IsEnabled||selected||item.Channel==0?1:.68;
    AutomationProperties.SetName(button,item.Name+" "+fanSpeeds[i].Text+" "+fanDuties[i].Text+
     (selected?" 已选择":item.Channel==0?" 仅监测":""));
   }
   var port=fanLayout.Find(fanSettings.Channel);
   var rpm=port==null?null:port.Rpm(r.Detail);
-  fanSelection.Text=mismatch?"主板风扇":port==null?"选择接口":port.Name+
+  fanSelection.Text=mismatch?"主板风扇":port==null?"选择接口（共 "+fanPorts.Length+" 路）":port.Name+
    (port.Hybrid?(FanPort.IsPump(fanSettings.Channel)?" · 水泵":" · 风扇"):"");
   string blocked=mismatch?"控制器与接口表不匹配，仅显示原始读数。":port==null?"请选择调速接口。":
    r.Detail!=null&&(!rpm.HasValue||(!fanLayout.Ite&&!port.Duty(r.Detail).HasValue))?"缺少匹配的转速或占空比反馈。":
