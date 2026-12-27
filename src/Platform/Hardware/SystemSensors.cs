@@ -101,14 +101,17 @@ internal sealed class SystemSensors {
   disks=ReadDisks();
   inventoryTime=DateTime.UtcNow;
  }
- internal static List<DiskSample> ReadDisks(){
+ internal static List<DiskSample> ReadDisks(Dictionary<int,string> deviceIds=null){
   var result=new List<DiskSample>();
   Query("SELECT Index,Model,Size,PNPDeviceID FROM Win32_DiskDrive",delegate(ManagementObject row){
    string id=Convert.ToString(row["PNPDeviceID"]).Trim(),key=null;
    if(id.Length>0)using(var hash=System.Security.Cryptography.SHA256.Create())
     key=BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(id.ToUpperInvariant()))).Replace("-","");
-   if(row["Index"]!=null&&Convert.ToUInt32(row["Index"])<Int32.MaxValue)
-    result.Add(new DiskSample{Index=Convert.ToInt32(row["Index"]),Identity=key,Name=Convert.ToString(row["Model"]).Trim(),TotalBytes=Convert.ToUInt64(row["Size"])});
+   if(row["Index"]!=null&&Convert.ToUInt32(row["Index"])<Int32.MaxValue){
+    int index=Convert.ToInt32(row["Index"]);
+    if(deviceIds!=null)deviceIds[index]=id;
+    result.Add(new DiskSample{Index=index,Identity=key,Name=Convert.ToString(row["Model"]).Trim(),TotalBytes=Convert.ToUInt64(row["Size"])});
+   }
   });
   result.Sort((a,b)=>a.Index.CompareTo(b.Index));
   return result;

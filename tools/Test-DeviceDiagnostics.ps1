@@ -12,6 +12,8 @@ $files = @(
     'src\Platform\Hardware\SystemSensors.cs'
     'src\Platform\Hardware\DeviceInventory.cs'
     'src\Platform\Hardware\Nvme.cs'
+    'src\Platform\Hardware\DiskLink.cs'
+    'src\Platform\Hardware\AtaSmart.cs'
     'src\Platform\Hardware\PanelEdid.cs'
     'src\Platform\Hardware\BatteryReader.cs'
     'src\Features\Hardware\HardwareSampler.cs'
@@ -19,6 +21,7 @@ $files = @(
     'src\Features\Hardware\DeviceSnapshot.cs'
     'src\Features\Hardware\ColorCoverage.cs'
     'src\Features\Hardware\DiagnosticReadings.cs'
+    'src\Features\Hardware\DiskReport.cs'
 )
 $sources = foreach ($file in $files) {
     $body = Get-Content -LiteralPath (Join-Path $root $file) -Encoding UTF8 -Raw
@@ -91,6 +94,54 @@ public static class DeviceTests {
   var extents=new byte[80];extents[0]=3;extents[8]=extents[32]=2;extents[56]=1;
   Check(Nvme.Extents(extents,80).SequenceEqual(new[]{1,2})&&Nvme.Extents(extents,79)==null,"Multi-disk extent list");
   Console.WriteLine("F04: page, descriptor boundaries, 128-bit counts, units and multiple extents passed.");
+  DiskHealth();
+ }
+ static void Checksum(byte[] page){
+  page[511]=0;page[511]=unchecked((byte)-page.Sum(x=>(int)x));
+ }
+ static void DiskHealth(){
+  var drive=new Nvme.Drive{Disk=new DiskSample{Index=2,Name="NVMe SSD",TotalBytes=2000396321280},Serial="private-sn"};
+  var page=new byte[512];
+  page[1]=64;page[2]=1;page[3]=100;page[4]=10;page[5]=1;
+  page[32]=2;page[48]=1;page[64]=3;page[80]=4;page[96]=5;page[112]=6;page[128]=7;
+  page[144]=8;page[176]=9;page[192]=10;page[196]=11;page[200]=65;page[201]=1;page[216]=12;
+  drive.Data=Nvme.Parse(page);
+  var report=new DiskReport(drive);
+  Check(report.Remaining==99&&report.Status==DiskReport.State.Good,"NVMe remaining life");
+  Check(drive.Data.BytesRead==1024000&&drive.Data.BytesWritten==512000,"Read and write scales");
+  Check(report.Attributes.Select(a=>(int)a.Raw).SequenceEqual(new[]{0,320,100,10,1,2,1,3,4,5,6,7,8,0,9,10,11,321,12,0,0,0}),"SMART ID order and optional sensors");
+  Check(report.Attributes[17].Id==0x12&&report.Attributes[18].Id==0x1A&&report.Attributes[0].RawText(true)=="000000000000","Thermal ID mapping and hex");
+  var section=new DiagnosticReadings.Section();report.CopyTo(section);
+  Check(!section.Rows.Any(pair=>pair.Value.Contains(drive.Serial))&&section.Rows.Any(pair=>pair.Value.Contains("1024000 B")),"Private copy and exact bytes");
+  page[47]=255;page[5]=101;drive.Data=Nvme.Parse(page);report=new DiskReport(drive);
+  Check(report.Attributes[5].RawText(true)=="FF000000000000000000000000000002"&&report.Attributes[5].RawText(false)==((new BigInteger(255)<<120)+2).ToString(),"Unsigned full hex and decimal raw");
+  Check(report.Remaining==0&&drive.Data.Used==101&&report.Status==DiskReport.State.Caution,"Clamp remaining life only");
+  drive.Data.Used=90;Check(new DiskReport(drive).Status==DiskReport.State.Caution,"10 percent life left");
+  drive.Data.Used=89;Check(new DiskReport(drive).Status==DiskReport.State.Good,"11 percent life left");
+  drive.Data.Spare=10;Check(new DiskReport(drive).Status==DiskReport.State.Caution,"Spare at limit");
+  drive.Data.Spare=9;Check(new DiskReport(drive).Status==DiskReport.State.Bad,"Spare below limit");
+  drive.Data.Spare=100;drive.Data.Warning=3;Check(new DiskReport(drive).Status==DiskReport.State.Bad,"Critical warning priority");
+  drive.Data=null;drive.Disk.Celsius=42;report=new DiskReport(drive);
+  Check(report.Status==DiskReport.State.Unknown&&report.Remaining==null&&report.Attributes.Count==0&&report.Temperature.StartsWith("42"),"No false good from temperature");
+  var reply=new byte[4144];reply[0]=reply[4]=48;reply[8]=3;reply[12]=reply[16]=1;reply[24]=40;reply[29]=16;
+  reply[48+82]=2;reply[48+81]=1;reply[48+520]=4;reply[48+525]=1;reply[48+322]=1;
+  Nvme.Identify(drive,reply,4143);Check(drive.Standard==null,"Short Identify data");
+  Nvme.Identify(drive,reply,4144);Check(drive.Standard=="NVM Express 2.1"&&drive.Trim&&drive.VolatileCache&&drive.ThermalManagement,"Controller fields");
+  reply[12]=reply[16]=2;reply[29]=2;Array.Clear(reply,48,512);
+  Check(Nvme.Decode(reply,560)==null,"Empty log is not healthy");
+  page=new byte[512];var thresholds=new byte[512];
+  page[0]=thresholds[0]=1;page[2]=5;page[5]=90;page[6]=85;page[7]=3;page[12]=0x80;
+  thresholds[14]=5;thresholds[15]=50;Checksum(page);Checksum(thresholds);
+  drive.Ata=AtaSmart.Parse(page,thresholds,false);drive.Ata.Rotating=true;
+  var attr=drive.Ata.Attributes.Single();
+  Check(attr.Raw==0x800000000003UL&&attr.Threshold==50&&attr.Current==90&&attr.Worst==85,"ATA 48-bit and threshold by ID");
+  Check(new DiskReport(drive).Status==DiskReport.State.Caution,"Reallocated sectors on rotating drive");
+  attr.Current=50;Check(new DiskReport(drive).Status==DiskReport.State.Bad,"ATA normalized limit");
+  thresholds[15]++;Check(AtaSmart.Parse(page,thresholds,false).Attributes.Single().Threshold==null,"Invalid threshold checksum");
+  page[14]=5;Checksum(page);Check(AtaSmart.Parse(page,null,false).Attributes.Count==0,"Duplicate attribute IDs");
+  page[14]++;drive.Ata=AtaSmart.Parse(page,null,true);
+  Check(drive.Ata.Attributes.Count==0&&new DiskReport(drive).Status==DiskReport.State.Bad,"Keep driver failure for malformed attributes");
+  Console.WriteLine("F04: SMART attributes, health states, controller, raw formats, privacy, SATA and failure handling passed.");
  }
  static void Monitor(){
   var data=new byte[128];for(int i=1;i<7;i++)data[i]=255;

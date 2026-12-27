@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -15,6 +16,8 @@ public partial class MainWindow {
  void BuildDeviceDiagnostics(DiagnosticPage p,string id){
   var statusLine=p.Note("正在读取设备…");
   var result=new StackPanel();p.Body.Children.Add(result);
+  var disks=id=="F04"?new DiskHealthView(this):null;
+  if(disks!=null)p.LeadActions(disks.Selector);
   var diff=p.Output("");diff.Visibility=Visibility.Collapsed;
   var details=p.Output("");details.Visibility=Visibility.Collapsed;
   DiagnosticReadings data=null;
@@ -27,7 +30,8 @@ public partial class MainWindow {
    busy=true;
    foreach(var action in actions)action.IsEnabled=false;
    result.Children.Clear();details.Visibility=diff.Visibility=Visibility.Collapsed;
-   statusLine.Text="正在读取设备…";
+   if(disks!=null)disks.Selector.Children.Clear();
+   statusLine.Text="正在读取设备…";statusLine.Visibility=Visibility.Visible;
    try{
     data=await Task.Run(()=>DiagnosticReadings.Read(id));
     if(!p.Active)return;
@@ -36,7 +40,11 @@ public partial class MainWindow {
      result.Children.Add(DiagnosticText(data.Snapshot.Sheet));
      details.Text=data.Snapshot.Details();
     }
-    foreach(var section in data.Sections){
+    if(disks!=null&&data.Disks.Length>0){
+     disks.Show(data.Disks,data.Time);
+     statusLine.Visibility=Visibility.Collapsed;
+     result.Children.Add(disks);
+    }else foreach(var section in data.Sections){
      if(result.Children.Count>0)result.Children.Add(BoxDivider());
      var table=new HardwareTable(this,BoxHeading(section.Title));
      foreach(var row in section.Rows)table.Row(row.Key,row.Value);
@@ -51,9 +59,18 @@ public partial class MainWindow {
    }
   };
   actions.Add(p.AddAction("刷新",refresh));
-  actions.Add(p.AddAction(id=="F01"?"复制配置单":"复制结果",delegate{
+  actions.Add(p.AddAction(id=="F01"?"复制配置单":disks!=null?"复制全部":"复制结果",delegate{
    Clipboard.SetText(data.ToString());SetStatus("已复制到剪贴板。");
   }));
+  if(disks!=null){
+   actions[0].ToolTip="刷新磁盘信息 (F5)";
+   actions[1].ToolTip="复制所有磁盘的健康信息和 SMART 属性，不含序列号";
+   KeyEventHandler reload=delegate(object sender,KeyEventArgs e){
+    if(e.Key!=Key.F5||Keyboard.Modifiers!=ModifierKeys.None||!p.Body.IsVisible)return;
+    e.Handled=true;if(!busy)refresh();
+   };
+   PreviewKeyDown+=reload;p.OnLeave(()=>PreviewKeyDown-=reload);
+  }
   if(id=="F01"){
    actions.Add(p.AddAction("导出文本",()=>ExportDevices(data.Snapshot,"txt")));
    actions.Add(p.AddAction("导出长图",()=>ExportDevices(data.Snapshot,"png")));

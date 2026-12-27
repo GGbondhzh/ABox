@@ -32,6 +32,13 @@ public partial class MainWindow {
    b.Margin=new Thickness(0,0,8,8);
    actions.Children.Add(b);return b;
   }
+  public void LeadActions(UIElement selector){
+   Body.Children.Remove(actions);
+   var bar=new DockPanel();
+   DockPanel.SetDock(actions,Dock.Right);
+   bar.Children.Add(actions);bar.Children.Add(selector);
+   Body.Children.Insert(0,bar);
+  }
   public TextBlock Note(string text){
    var note=owner.BoxText(text,13,"Muted");
    note.Margin=new Thickness(0,4,0,8);Body.Children.Add(note);return note;

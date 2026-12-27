@@ -13,6 +13,7 @@ internal sealed class DiagnosticReadings {
  public readonly List<Section> Sections=new List<Section>();
  public string Hint;
  public DeviceSnapshot Snapshot;
+ public DiskReport[] Disks;
  public DateTime Time;
  Section Add(string title){
   var section=new Section{Title=title};Sections.Add(section);return section;
@@ -57,30 +58,10 @@ internal sealed class DiagnosticReadings {
  }
  static string Known(string value){return String.IsNullOrWhiteSpace(value)?"未知":value;}
  static string Rate(double? percent){return percent.HasValue?percent.Value.ToString("0.##")+"%":"未知";}
- static string Warning(byte mask){
-  if(mask==0)return "0x00  ·  未报告告警";
-  string[] flags={"备用空间低于阈值","温度超限","可靠性下降","介质只读","易失性内存备份故障","持久内存区域异常","保留位 6","保留位 7"};
-  return "0x"+mask.ToString("X2")+"  ·  "+String.Join("、",flags.Where((s,i)=>(mask&(1<<i))!=0));
- }
  void Drives(List<Nvme.Drive> drives){
-  if(drives.Count==0){Hint="无法枚举物理磁盘，请检查设备和读取权限。";return;}
-  Hint="仅显示可确认的卷关联。NVMe 02h 页的写入量以 512,000 B 向上取整，已用寿命允许超过 100%。";
-  foreach(var drive in drives){
-   var disk=drive.Disk;
-   var health=drive.Data;
-   var section=Add("磁盘 "+disk.Index+"   ·   "+Known(disk.Name)+(health!=null&&health.Warning!=0?"   ·   存在告警":""));
-   section.Row("关联卷",drive.Volumes.Count==0?"无可确认的卷":String.Join("   ",drive.Volumes));
-   section.Row("设备摘要",disk.Identity==null?"未知":disk.Identity.Substring(0,12)+"   ·   PnP 标识 SHA-256 前 12 位");
-   section.Row("温度",health!=null&&health.Celsius.HasValue?health.Celsius.Value.ToString("0.00")+" °C  ·  NVMe":
-    disk.Celsius.HasValue?HardwareSampler.Celsius(disk.Celsius)+"  ·  Windows 温度属性":"未知");
-   if(health==null){section.Row("健康页",drive.Failure);continue;}
-   section.Row("告警位",Warning(health.Warning));
-   section.Row("备用空间",Rate(health.Spare)+"  ·  阈值 "+Rate(health.Threshold));
-   section.Row("已用寿命",health.Used==255?"超过 254%":health.Used+"%");
-   section.Row("介质错误",health.MediaErrors.ToString());
-   section.Row("通电时间",health.Hours+" 小时");
-   section.Row("累计写入",health.BytesWritten.HasValue?((double)health.BytesWritten.Value/1e12).ToString("0.###")+" TB  ·  "+health.BytesWritten+" B":"未报告");
-  }
+  Disks=drives.Select(d=>new DiskReport(d)).ToArray();
+  Hint=Disks.Length==0?"无法枚举物理磁盘，请检查设备和读取权限。":"NVMe 寿命为设备估计值。读写量按每单位 512,000 B 换算，ATA 原始值由厂商定义。";
+  foreach(var report in Disks)report.CopyTo(Add("磁盘 "+report.Drive.Disk.Index+"   ·   "+report.Title));
  }
  void Panels(List<PanelEdid.Panel> panels){
   if(panels.Count==0){Hint="当前会话未返回可用的活动显示路径。";return;}

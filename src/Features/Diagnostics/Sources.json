@@ -60,7 +60,7 @@
     },
     {
       "id": "F04",
-      "title": "NVMe 健康与盘符对应",
+      "title": "磁盘健康与 SMART",
       "group": "存储",
       "samples": [
         "S66508998C0",
@@ -70,6 +70,9 @@
       "evidence": "64 位 9.7.2.0 与 32 位 9.2.3.0 是两个基线。64 位 DeviceIoControl 的 IAT RVA 为 0xE8600。调用点 RVA 0x6ACCB、0x6AD11 之前可见 0x2D1400，失败路径调整查询子值并重试，随后复制 512 字节。与下方 AtaSmart.cpp 的 NVMe 日志页读取对应。32 位样本没有据此认定为同一实现。",
       "refs": {
         "CrystalDiskInfo 9.7.2 · 86813a9": "https://github.com/hiyohiyo/CrystalDiskInfo/blob/86813a9c111af5563cce50a4f2ef06959ea622c7/AtaSmart.cpp#L8865-L8898",
+        "NVMe 健康判定": "https://github.com/hiyohiyo/CrystalDiskInfo/blob/86813a9c111af5563cce50a4f2ef06959ea622c7/AtaSmart.cpp#L12298-L12339",
+        "SMART 属性编号": "https://github.com/hiyohiyo/CrystalDiskInfo/blob/86813a9c111af5563cce50a4f2ef06959ea622c7/NVMeInterpreter.cpp",
+        "Windows 故障预测": "https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ni-ntddstor-ioctl_storage_predict_failure",
         "NVMe 健康字段": "https://learn.microsoft.com/en-us/windows/win32/api/nvme/ns-nvme-nvme_health_info_log",
         "卷与盘对应": "https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-ioctl_volume_get_volume_disk_extents"
       },

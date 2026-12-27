@@ -45,6 +45,8 @@ public partial class MainWindow {
    var panel=(FrameworkElement)window.Content;
    window.TestDeviceConfiguration();
    log.AppendLine("OK device configuration, disk mapping, usage updates, missing data and plain text");
+   window.TestDiskHealth();
+   log.AppendLine("OK disk selector, refresh, hidden serial number, raw formats and missing SMART");
    TestControlSettings();
    log.AppendLine("OK hardware controls, revision and channel confirmation, saved profiles and disabled startup");
    HardwareSampler.WaitForCommand("hardware.status");
@@ -125,6 +127,25 @@ public partial class MainWindow {
    if(selectedDiagnostic.Body.ActualWidth<400)throw new InvalidOperationException("Layout missing "+id);
    SaveToolboxFrame(panel,960,580,Path.Combine(dir,id+".png"));
    if(i==4){
+    if(probe){
+     var view=TestElements<DiskHealthView>(selectedDiagnostic.Body).FirstOrDefault();
+     if(view!=null){
+      int fullHeight=Math.Min(4096,580+(int)Math.Ceiling(((ScrollViewer)views["diagnostics"]).ScrollableHeight));
+      panel.Measure(new Size(960,fullHeight));panel.Arrange(new Rect(0,0,960,fullHeight));panel.UpdateLayout();
+      SaveToolboxFrame(panel,960,fullHeight,Path.Combine(dir,"F04-full.png"));
+      var last=view.Selector.Children.OfType<Button>().Last();
+      last.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      Resources.MergedDictionaries[0]=Theme.Palette(false,false);
+      ((Panel)panel).Background=(Brush)FindResource("WindowBg");
+      panel.UpdateLayout();
+      fullHeight=Math.Min(4096,fullHeight+(int)Math.Ceiling(((ScrollViewer)views["diagnostics"]).ScrollableHeight));
+      panel.Measure(new Size(1120,fullHeight));panel.Arrange(new Rect(0,0,1120,fullHeight));panel.UpdateLayout();
+      SaveToolboxFrame(panel,1120,fullHeight,Path.Combine(dir,"F04-light.png"));
+      Resources.MergedDictionaries[0]=Theme.Palette(true,false);
+      ((Panel)panel).Background=(Brush)FindResource("WindowBg");
+      panel.Measure(new Size(960,580));panel.Arrange(new Rect(0,0,960,580));panel.UpdateLayout();
+     }
+    }
     var content=(System.Windows.Controls.StackPanel)diagnosticHost.Content;
     var header=(System.Windows.Controls.DockPanel)content.Children[0];
     ((System.Windows.Controls.Button)header.Children[1]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -136,6 +157,27 @@ public partial class MainWindow {
    if(page.Active||diagnosticHost.Content!=diagnosticList)throw new InvalidOperationException("Cannot leave "+id);
    log.AppendLine("OK "+id+" "+feature.title+" + "+feature.samples.Length+" sources");
   }
+ }
+ void TestDiskHealth(){
+  var first=new DiskReport(new Nvme.Drive{Disk=new DiskSample{Name="A",Identity="one"},Failure="unavailable"});
+  var second=new DiskReport(new Nvme.Drive{Disk=new DiskSample{Name="B",Identity="two"},Serial="serial-test",
+   Data=Nvme.Parse(new byte[512])});
+  var view=new DiskHealthView(this);
+  Func<string,bool> contains=value=>TestElements<TextBlock>(view).Any(t=>t.Text==value);
+  view.Show(new[]{first,second},DateTime.Now);
+  if(!contains("unavailable")||TestElements<ListBox>(view).Any())throw new InvalidOperationException("Missing unavailable state");
+  ((Button)view.Selector.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+  if(!contains("B")||!contains("原始值 (HEX)"))throw new InvalidOperationException("Disk selection failed");
+  var serial=TestElements<Button>(view).Single(b=>Object.Equals(b.Content,"点击显示"));
+  serial.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+  if(!Object.Equals(serial.Content,"serial-test"))throw new InvalidOperationException("Local serial reveal failed");
+  TestElements<ListBox>(view).Single().SelectedIndex=1;
+  if(!contains("原始值 (DEC)"))throw new InvalidOperationException("Raw format did not change");
+  view.Show(new[]{first,second},DateTime.Now);
+  if(!contains("B")||!contains("原始值 (DEC)")||TestElements<Button>(view).Any(b=>Object.Equals(b.Content,"serial-test")))
+   throw new InvalidOperationException("Refresh lost disk selection or exposed serial");
+  view.Show(new[]{first},DateTime.Now);
+  if(!contains("A")||contains("B"))throw new InvalidOperationException("Stale removed disk");
  }
  static void SaveToolboxFrame(FrameworkElement panel,int width,int height,string path){
   var frame=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);

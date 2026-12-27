@@ -191,6 +191,9 @@ public partial class MainWindow {
   var snapshots=BoxButton("导出与对比",()=>OpenDiagnostic("F01"));
   snapshots.Style=TryFindResource("PlainButton") as Style;Fg(snapshots,"Accent");
   DockPanel.SetDock(snapshots,Dock.Right);actions.Children.Add(snapshots);
+  var health=BoxButton("磁盘健康",()=>OpenDiagnostic("F04"));
+  health.Style=TryFindResource("PlainButton") as Style;Fg(health,"Accent");
+  DockPanel.SetDock(health,Dock.Right);actions.Children.Add(health);
   var title=BoxHeading("设备");title.Margin=new Thickness(0,0,14,0);actions.Children.Add(title);
   deviceSystem=BoxText("",12,"Muted");actions.Children.Add(deviceSystem);
   devices=new HardwareTable(this,actions);
