@@ -346,6 +346,7 @@ public partial class MainWindow {
    if(fanSettings.Selected!=0||fanLines.Length!=4)throw new InvalidOperationException("Fan overview lost distinct curves");
    fanPorts[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
    if(fanSettings.Selected!=FanPort.Cpu||!groupReady())throw new InvalidOperationException("Single-output activation available");
+   TestFanEdits();
    fanChoices.SelectedIndex=1;
    if(fanSettings.Selected!=0||fanLines.Length!=3||!groupReady()||TestElements<TextBox>(fanTable).Any()||
       fanSettings.For(1).Name!="balanced"||fanSettings.For(FanPort.Cpu).Name!="balanced")
@@ -353,7 +354,7 @@ public partial class MainWindow {
    // A saved on state must still be switchable off after a failed startup.
    fanSettings.Accept(fanSettings.Plan(fanLayout,sample));
    RefreshFans();
-   if(!Equals(fanRun.Content,"停用")||!commands.Execute("fan.profile",new CommandArgs().Set("name","bios")).Ok||
+   if(!Equals(fanRun.Content,"关闭自动接管")||!commands.Execute("fan.profile",new CommandArgs().Set("name","bios")).Ok||
       fanSettings.Enabled||fanSettings.Plan(fanLayout,null,true).Length!=0||!groupReady())
     throw new InvalidOperationException("Fan disable did not clear startup control");
   }finally{BoardTelemetry.Session(false);}
@@ -365,6 +366,33 @@ public partial class MainWindow {
       TestElements<TextBlock>(views[tab]).Any(t=>t.Text=="主板灯控"||t.Text=="ABox 未接管风扇"))
     throw new InvalidOperationException("Unexpected control actions "+tab);
   }
+ }
+ void TestFanEdits(){
+  var start=fanDraft;
+  fanDrag=fanLines.Single();fanDragPoint=0;fanDragStart=start[0];fanDragY=FanPointY(fanDragStart);
+  MoveFanPoint(FanPointY(54));
+  if(!fanChanged||fanChoices.IsEnabled||fanDraft[0]!=54||fanDrag.Fields[0].Text!="54")
+   throw new InvalidOperationException("Fan drag did not update until release");
+  MoveFanPoint(fanGraph.Height);
+  if(fanDraft[0]!=FanCurve.Minimum||FanPointY(fanDraft[0])>fanGraph.Height-28)
+   throw new InvalidOperationException("Fan drag or graph lower bound incorrect");
+  FinishFanDrag();
+  if(fanChanged||fanDrag!=null||!fanChoices.IsEnabled||fanDraft[0]!=FanCurve.Minimum)
+   throw new InvalidOperationException("Fan drag state not committed");
+  fanLines[0].Fields[0].Text="53";
+  if(fanDraft[0]!=53||fanSettings.For(FanPort.Cpu)[0]!=53)
+   throw new InvalidOperationException("Valid fan input not applied on change");
+  fanLines[0].Fields[0].Text="101";
+  EditFanNumber(fanLines[0],0,true);
+  if(fanDraft[0]!=53||fanLines[0].Fields[0].Text!="53")
+   throw new InvalidOperationException("Invalid fan input replaced the last valid value");
+  // Simulate drawing between receipt of an acknowledgement and the next UI refresh.
+  fanShown=new[]{new FanApproval(FanPort.Cpu,start)};
+  DrawFans();
+  var line=fanGraph.Children.OfType<System.Windows.Shapes.Polyline>().Single();
+  if(line.Points.Count<2||line.Points[1].Y!=FanPointY(53))
+   throw new InvalidOperationException("Stale fan feedback replaced a newer edit");
+  ShowFanDraft();
  }
  static void TestControlSettings(){
   var fan=ControlSettings.Read<FanSettings>(null,"first");

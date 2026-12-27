@@ -24,6 +24,9 @@ public partial class MainWindow {
  double fanDragY;
  FanLine fanDrag;
  bool fanChanged;
+ const int FanAxisFloor=FanCurve.Minimum/20*20;
+ double FanPixelsPerPercent {get{return (fanGraph.Height-40)/(100-FanAxisFloor);}}
+ double FanPointY(int duty){return fanGraph.Height-28-(duty-FanAxisFloor)*FanPixelsPerPercent;}
  bool FanModeSelectable {get{return fanBoard&&fanAttempt==null&&(!fanClient.Busy||fanClient.Running);}}
  bool FanEditable {get{return FanModeSelectable&&fanSettings.Mode=="custom";}}
  static readonly string[] FanColors={"Accent","SceneFore","VideoFore"};
@@ -45,7 +48,11 @@ public partial class MainWindow {
    if(fanDrag!=null&&fanGraph.IsMouseCaptured&&e.LeftButton==MouseButtonState.Pressed)
     MoveFanPoint(e.GetPosition(fanGraph).Y);
   };
-  fanGraph.MouseLeftButtonUp+=delegate{if(fanGraph.IsMouseCaptured)fanGraph.ReleaseMouseCapture();};
+  fanGraph.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){
+   if(!fanGraph.IsMouseCaptured)return;
+   MoveFanPoint(e.GetPosition(fanGraph).Y);
+   fanGraph.ReleaseMouseCapture();
+  };
   fanGraph.LostMouseCapture+=delegate{FinishFanDrag();};
   chart.Children.Add(fanGraph);
   fanTable=new Grid{VerticalAlignment=VerticalAlignment.Center};
@@ -55,15 +62,17 @@ public partial class MainWindow {
  }
  void MoveFanPoint(double y){
   if(!FanEditable||fanDrag==null)return;
-  int value=fanDragStart+(int)Math.Round((fanDragY-y)*60/(fanGraph.Height-40));
+  int value=fanDragStart+(int)Math.Round((fanDragY-y)/FanPixelsPerPercent);
   if(!fanSettings.Edit(fanDrag.Channel,fanDragPoint,value))return;
-  fanChanged=true;fanDraft=fanSettings.Draft;ShowFanDraft();
+  fanChanged=true;fanDraft=fanSettings.Draft;
+  QueueFanDraft();
+  ShowFanDraft();
  }
  void FinishFanDrag(){
   fanDrag=null;
   if(!fanChanged){RefreshFanEditor();return;}
   fanChanged=false;
-  UpdateFanDraft(true);
+  UpdateFanDraft();
  }
  void EditFanNumber(FanLine line,int point,bool commit){
   if(fanSync||!FanEditable||!fanLines.Contains(line))return;
@@ -78,7 +87,6 @@ public partial class MainWindow {
    Padding=new Thickness(2,3,2,3),MaxLength=3,TextAlignment=TextAlignment.Center,IsUndoEnabled=false,FontSize=13};
   field.SetResourceReference(Control.ForegroundProperty,line.Color);
   AutomationProperties.SetName(field,line.Label+" "+FanCurve.Degrees[point]+" °C 占空比百分数");
-  field.ToolTip=line.Ports+" · "+FanCurve.MinimumFor(line.Channel)+"–100%";
   field.GotKeyboardFocus+=delegate{field.SelectAll();};
   field.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
    if(!field.IsKeyboardFocusWithin){field.Focus();e.Handled=true;}
@@ -126,7 +134,7 @@ public partial class MainWindow {
    var name=BoxText("●  "+line.Label,12,line.Color,true);name.ToolTip=line.Ports;
    name.Margin=new Thickness(0,0,9,0);FanCell(name,r+1,0);
    for(int i=0;i<line.Fields.Length;i++)FanCell(line.Fields[i]=FanNumber(line,i),r+1,i+1);
-   var curve=DisplayedCurve(line);
+   var curve=fanSettings.For(line.Channel);
    for(int i=line.Fields.Length;i<4;i++){
     var value=BoxText(curve[i].ToString(),13,i==3?"Muted":line.Color,true);
     value.TextAlignment=TextAlignment.Center;value.Margin=new Thickness(3,8,3,8);
@@ -148,19 +156,17 @@ public partial class MainWindow {
    if(fanSettings.Mode!="custom"||fanDrag==null&&(changedGroup||!fanTable.IsKeyboardFocusWithin))BuildFanTable(channels);
    foreach(var line in fanLines){
     if(line.Fields.Length==0)continue;
-    var curve=DisplayedCurve(line);
-    for(int i=0;i<line.Fields.Length;i++)if(!line.Fields[i].IsKeyboardFocusWithin)line.Fields[i].Text=curve[i].ToString();
+    var curve=fanSettings.For(line.Channel);
+    for(int i=0;i<line.Fields.Length;i++){
+     var field=line.Fields[i];
+     if(!field.IsKeyboardFocusWithin)field.Text=curve[i].ToString();
+     int min=i==0?FanCurve.MinimumFor(line.Channel):curve[i-1];
+     field.ToolTip=line.Ports+" · "+min+"%–"+curve[i+1]+"%\n曲线随温度持平或上升，降速可从 35 °C 开始调整。";
+    }
    }
    RefreshFanEditor();
    DrawFans();
   }finally{fanSync=false;}
- }
- FanCurve DisplayedCurve(FanLine line){
-  if(fanShown!=null&&!fanChanged&&!fanClient.Pending){
-   var used=Array.Find(fanShown,a=>a.Channel==line.Channel);
-   if(used!=null)return used.Curve;
-  }
-  return fanSettings.For(line.Channel);
  }
  void RefreshFanEditor(){
   fanChoices.IsEnabled=FanModeSelectable&&fanDrag==null;
@@ -170,29 +176,30 @@ public partial class MainWindow {
   fanPreset.Text=(selected==null?"":selected.Name+" · ")+FanName()+" · "+
    (fanChanged?"编辑中":fanClient.Pending?"正在应用":fanClient.Running?"当前方案":fanClient.Busy?"调速中":"方案预览");
   fanEditorHint.Text=!FanModeSelectable?"校准或停用期间暂不可编辑":
-   FanEditable?"拖动曲线点或修改数字，85 °C 固定全速":"预设曲线只读，切换到自定义可编辑";
+   !FanEditable?"预设曲线只读，切换到自定义可编辑":
+   fanClient.Running?"拖动或输入后实时应用，85 °C 固定全速":"拖动曲线点或修改数字，85 °C 固定全速";
  }
  void DrawFans(){
   if(fanGraph==null||fanGraph.ActualWidth<100)return;
   fanGraph.Children.Clear();
   Func<double,double> x=t=>42+(fanGraph.ActualWidth-58)*(t-30)/60;
-  Func<double,double> y=v=>fanGraph.Height-28-(v-40)*(fanGraph.Height-40)/60;
-  for(int level=40;level<=100;level+=20){
-   var label=BoxText(level+"%",12,"Muted");Canvas.SetTop(label,y(level)-8);fanGraph.Children.Add(label);
-   var rule=new Line{X1=x(30),X2=x(90),Y1=y(level),Y2=y(level),StrokeThickness=1};
+  for(int level=FanAxisFloor;level<=100;level+=20){
+   var label=BoxText(level+"%",12,"Muted");Canvas.SetTop(label,FanPointY(level)-8);fanGraph.Children.Add(label);
+   var rule=new Line{X1=x(30),X2=x(90),Y1=FanPointY(level),Y2=FanPointY(level),StrokeThickness=1};
    rule.SetResourceReference(Shape.StrokeProperty,"Line");fanGraph.Children.Add(rule);
   }
   foreach(int t in FanCurve.Degrees){
    var label=BoxText(t+" °C",12,"Muted");label.Width=50;label.TextAlignment=TextAlignment.Center;
-   Canvas.SetLeft(label,x(t)-25);Canvas.SetTop(label,y(40)+8);fanGraph.Children.Add(label);
+   Canvas.SetLeft(label,x(t)-25);Canvas.SetTop(label,FanPointY(FanAxisFloor)+8);fanGraph.Children.Add(label);
   }
   foreach(var line in fanLines){
-   var curve=DisplayedCurve(line);
+   // Acknowledgements can lag a drag or keystroke. The editor always shows the latest request.
+   var curve=fanSettings.For(line.Channel);
    var plot=new Polyline{StrokeThickness=2.4,StrokeLineJoin=PenLineJoin.Round,ToolTip=line.Ports};
    plot.SetResourceReference(Shape.StrokeProperty,line.Color);
-   plot.Points.Add(new Point(x(30),y(curve[0])));
-   for(int i=0;i<4;i++)plot.Points.Add(new Point(x(FanCurve.Degrees[i]),y(curve[i])));
-   plot.Points.Add(new Point(x(90),y(100)));fanGraph.Children.Add(plot);
+   plot.Points.Add(new Point(x(30),FanPointY(curve[0])));
+   for(int i=0;i<4;i++)plot.Points.Add(new Point(x(FanCurve.Degrees[i]),FanPointY(curve[i])));
+   plot.Points.Add(new Point(x(90),FanPointY(100)));fanGraph.Children.Add(plot);
    for(int i=0;i<4;i++){
     int point=i,t=FanCurve.Degrees[i];
     var dot=new Ellipse{Width=11,Height=11,StrokeThickness=2,ToolTip=line.Label+" · "+t+" °C · "+curve[i]+"%"};
@@ -207,7 +214,7 @@ public partial class MainWindow {
       RefreshFanEditor();
      };
     }
-    Canvas.SetLeft(dot,x(t)-5.5);Canvas.SetTop(dot,y(curve[i])-5.5);Panel.SetZIndex(dot,1);fanGraph.Children.Add(dot);
+    Canvas.SetLeft(dot,x(t)-5.5);Canvas.SetTop(dot,FanPointY(curve[i])-5.5);Panel.SetZIndex(dot,1);fanGraph.Children.Add(dot);
    }
   }
  }

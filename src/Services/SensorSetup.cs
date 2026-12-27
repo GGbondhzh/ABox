@@ -77,6 +77,9 @@ internal static class SensorSetup {
     CreateDirectory(Path.Combine(target,"lhm"));
    }
   }
+  CopyDependencies(source,target);
+ }
+ static void CopyDependencies(string source,string target){
   using(var sha=SHA256.Create()){
    foreach(var line in Dependencies()){
     string[] fields=line.Split(' ');
@@ -109,10 +112,80 @@ internal static class SensorSetup {
   }
 #if FAN_SERVICE
   File.Delete(Path.Combine(dir,Installation.Policy));
+  File.Delete(Path.Combine(dir,Installation.Backup));
 #endif
   File.Delete(Path.Combine(dir,Installation.Reader));Directory.Delete(dir);
  }
 #if FAN_SERVICE
+ static void RequireStopped(){
+  using(var service=new ServiceController(Installation.Name)){
+   if(!Installation.Installed||service.Status!=ServiceControllerStatus.Stopped)throw new InvalidOperationException();
+  }
+ }
+ static void CheckProtected(string path){
+  var attributes=File.GetAttributes(path);
+  if((attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException();
+  FileSystemSecurity acl=(attributes&FileAttributes.Directory)!=0?
+   (FileSystemSecurity)Directory.GetAccessControl(path):File.GetAccessControl(path);
+  var admins=new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null);
+  if(!admins.Equals(acl.GetOwner(typeof(SecurityIdentifier))))throw new UnauthorizedAccessException();
+  foreach(FileSystemAccessRule rule in acl.GetAccessRules(true,true,typeof(SecurityIdentifier))){
+   var sid=(SecurityIdentifier)rule.IdentityReference;
+   if(rule.AccessControlType!=AccessControlType.Allow||sid==admins||sid.IsWellKnown(WellKnownSidType.LocalSystemSid))continue;
+   if((rule.FileSystemRights&~(FileSystemRights.ReadAndExecute|FileSystemRights.Synchronize))!=0)
+    throw new UnauthorizedAccessException();
+  }
+ }
+ static void UpgradeWorker(string path,string reader){
+  // Only the embedded executable changes. Verify the existing installation
+  // against the same pinned inventory, without loading any of its assemblies.
+  foreach(string file in Directory.GetFileSystemEntries(path)){
+   string name=Path.GetFileName(file);
+   if(name!=Installation.Reader&&name!=Installation.Backup&&name!=Installation.Policy&&name!="lhm")
+    throw new InvalidDataException();
+   CheckProtected(file);
+  }
+  string libs=Installation.CheckDirectory(Path.Combine(path,"lhm"));
+  var dependencies=Directory.GetFileSystemEntries(libs);
+  if(dependencies.Length!=Dependencies().Length)throw new InvalidDataException();
+  foreach(string file in dependencies)CheckProtected(file);
+  CopyDependencies(libs,null);
+  string backup=Path.Combine(path,Installation.Backup);
+  string temp=Path.Combine(path,Guid.NewGuid().ToString("N")+".exe");
+  bool pending=false;
+  try{
+   using(var embedded=Assembly.GetExecutingAssembly().GetManifestResourceStream(Installation.Reader)){
+    if(embedded==null||embedded.Length==0)throw new InvalidDataException();
+    using(var output=NewFile(temp)){pending=true;embedded.CopyTo(output);output.Flush(true);}
+   }
+   if(Installation.CompareVersion(temp)!=0)throw new InvalidDataException();
+   RequireStopped();
+   File.Replace(temp,reader,backup);
+   pending=false;
+  }finally{if(pending)File.Delete(temp);}
+ }
+ // An update may only retain the existing authorization. Only an explicitly
+ // requested --install can grant a different set of verified channels.
+ static void Update(int mask){
+  RequireStopped();
+  string path=Installation.CheckDirectory(Installation.DirectoryPath);
+  CheckProtected(path);
+  string app=Installation.CheckDirectory(AppDomain.CurrentDomain.BaseDirectory);
+  CheckUnlinked(Path.Combine(app,"ABox.exe"));
+  string reader=Path.Combine(path,Installation.Reader);
+  int approved;
+  using(var policy=File.Open(Installation.PolicyPath(),FileMode.Open,FileAccess.Read,FileShare.None))
+  using(var input=new StreamReader(policy)){
+   if(policy.Length>4096)throw new InvalidDataException();
+   var lines=new[]{input.ReadLine(),input.ReadLine(),input.ReadLine()};
+   approved=input.ReadLine()==null?Installation.Approval(FanLayout.Current,ControlBoard.Current.Identity,app,lines):0;
+   if(mask==0&&approved==0)throw new InvalidDataException();
+   int version=Installation.CompareVersion(reader);
+   if(version>0)throw new InvalidOperationException("Refusing to downgrade the fan service.");
+   if(version<0)UpgradeWorker(path,reader);
+  }
+  if(mask!=0&&mask!=approved)ReplacePolicy(mask);
+ }
  static void WritePolicy(FileStream file,int mask){
   string app=Installation.CheckDirectory(AppDomain.CurrentDomain.BaseDirectory);
   CheckUnlinked(Path.Combine(app,"ABox.exe"));
@@ -133,12 +206,10 @@ internal static class SensorSetup {
   bool pending=false;
   try{
    using(var stream=NewFile(temp)){pending=true;WritePolicy(stream,mask);}
-   using(var service=new ServiceController(Installation.Name)){
-    if(!Installation.Installed||service.Status!=ServiceControllerStatus.Stopped)throw new InvalidOperationException();
-    const uint replaceExisting=1,writeThrough=8;
-    if(!MoveFileEx(temp,target,replaceExisting|writeThrough))throw new Win32Exception();
-    pending=false;
-   }
+   RequireStopped();
+   const uint replaceExisting=1,writeThrough=8;
+   if(!MoveFileEx(temp,target,replaceExisting|writeThrough))throw new Win32Exception();
+   pending=false;
   }finally{if(pending)File.Delete(temp);}
  }
 #endif
@@ -148,7 +219,7 @@ internal static class SensorSetup {
   ControlBoard.RequireCurrent();
   if(!Installation.ValidMask(FanLayout.Current,mask))throw new InvalidDataException();
   Installation.CheckDirectory(Path.GetDirectoryName(path));
-  if(Installation.Installed){ReplacePolicy(mask);return;}
+  if(Installation.Installed){Update(mask);return;}
 #else
   CheckUnlinked(Path.GetDirectoryName(path));
 #endif
@@ -201,7 +272,7 @@ internal static class SensorSetup {
    if(install){
     if(args.Length!=3||!Int32.TryParse(args[2],NumberStyles.None,CultureInfo.InvariantCulture,out mask)||
        mask<=0||mask>=(1<<FanPort.Last))return 64;
-   }else if(args.Length!=2||args[0]!="--remove")return 64;
+   }else if(args.Length!=2||(args[0]!="--remove"&&args[0]!="--update"))return 64;
 #else
    if(args.Length!=2||(!install&&args[0]!="--remove"))return 64;
 #endif
@@ -209,6 +280,12 @@ internal static class SensorSetup {
     if(!new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)||
      args[1]!=user.User.Value||!user.Name.StartsWith(Environment.MachineName+@"\",StringComparison.OrdinalIgnoreCase))return 5;
    }
+#if FAN_SERVICE
+   if(args[0]=="--update"){
+    ControlBoard.RequireCurrent();
+    Update(0);return 0;
+   }
+#endif
    var manager=Checked(OpenSCManager(null,null,install?3u:1u));
    try{if(install)Install(manager,mask);else Remove(manager);}
    finally{CloseServiceHandle(manager);}

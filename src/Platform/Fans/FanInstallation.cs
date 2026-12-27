@@ -2,14 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Security.Principal;
 using Microsoft.Win32;
+
+#if FAN_SERVICE
+[assembly: AssemblyVersion(AWall.FanInstallation.ServiceVersion)]
+#endif
 
 namespace AWall {
 // The SCM owns the account binding. The same read-only policy check runs in
 // the interactive client and in the service, where the current SID is SYSTEM.
 internal static class FanInstallation {
  internal const string Name="ABoxFans",Reader="ABox.Service.exe",Setup="ABox.FanSetup.exe",Policy="channels.ini";
+ // Only bump for releases that require a new privileged worker. The original
+ // service had no explicit assembly version and reports 0.0.0.0.
+ internal const string ServiceVersion="1.0.0.0";
+ internal const string Backup=Reader+".previous";
+ static readonly Version Required=new Version(ServiceVersion);
  internal static string DirectoryPath {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ABox Fans");}}
  internal static string Owner {get{using(var id=WindowsIdentity.GetCurrent())return id.User.Value;}}
  internal static string Image {get{return "\""+Path.Combine(DirectoryPath,Reader)+"\" --service "+Owner;}}
@@ -22,6 +32,22 @@ internal static class FanInstallation {
    }
   }catch(UnauthorizedAccessException){return false;}catch(System.Security.SecurityException){return false;}catch(IOException){return false;}
  }}
+ internal static int CompareVersion(string path){
+  if((File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)throw new InvalidDataException();
+  return CompareMetadata(AssemblyName.GetAssemblyName(path));
+ }
+ internal static int CompareMetadata(AssemblyName name){
+  if(name.Name!=Path.GetFileNameWithoutExtension(Reader)||name.Version==null)throw new InvalidDataException();
+  return name.Version.CompareTo(Required);
+ }
+ static int? InstalledVersion {get{
+  if(!Installed)return null;
+  try{return CompareVersion(Path.Combine(CheckDirectory(DirectoryPath),Reader));}
+  catch(IOException){return null;}catch(InvalidDataException){return null;}catch(BadImageFormatException){return null;}
+  catch(UnauthorizedAccessException){return null;}catch(System.Security.SecurityException){return null;}
+ }}
+ internal static bool NeedsUpdate {get{return InstalledVersion<0;}}
+ internal static bool Compatible {get{return InstalledVersion==0;}}
  internal static bool ValidMask(FanLayout layout,int mask){
   if(layout==null||mask<=0||mask>=(1<<FanPort.Last))return false;
   var outputs=new HashSet<string>();
@@ -50,11 +76,14 @@ internal static class FanInstallation {
   if((File.GetAttributes(file)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)throw new InvalidDataException();
   return file;
  }
- internal static bool Matches(FanLayout layout,string board,string app,int mask,string[] lines){
+ internal static int Approval(FanLayout layout,string board,string app,string[] lines){
   int approved;
   return lines.Length==3&&lines[0]==board&&String.Equals(lines[1],app,StringComparison.OrdinalIgnoreCase)&&
    Int32.TryParse(lines[2],NumberStyles.None,CultureInfo.InvariantCulture,out approved)&&
-   ValidMask(layout,approved)&&mask>0&&(approved&mask)==mask;
+   ValidMask(layout,approved)?approved:0;
+ }
+ internal static bool Matches(FanLayout layout,string board,string app,int mask,string[] lines){
+  return mask>0&&(Approval(layout,board,app,lines)&mask)==mask;
  }
  internal static bool Allows(string appDirectory,int mask){
   try{

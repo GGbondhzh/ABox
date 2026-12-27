@@ -117,6 +117,11 @@ public class LightingOffline {
   FanWiring();
  }
  static void FanResume(FanLayout layout,string board,string saved){
+  var low=ControlSettings.Read<FanSettings>(saved,board);
+  Check(low.Edit(1,0,20)&&low.Edit(FanPort.Cpu,0,20));
+  low=ControlSettings.Read<FanSettings>(low.Encode(),board);
+  var active=low.Plan(layout,null,true);
+  Check(active.Length==4&&active.Select(a=>a.Curve[0]).SequenceEqual(new[]{20,90,20,56}));
   foreach(int length in new[]{40,32}){
    var f=ControlSettings.Read<FanSettings>(saved,board);
    f.Revision=new string('a',length)+"|"+board;

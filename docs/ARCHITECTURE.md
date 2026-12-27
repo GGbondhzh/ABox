@@ -174,9 +174,13 @@ F02 和配置单共用 `MemorySpecs`。保留 Windows 报告的厂商名，遇�
 
 `FanSettings` 在同一主板上保留旧版记录的启用状态和确认范围。只有 `Enabled` 为真且 `ResumeMask` 每一路都已确认、角色匹配并允许控制时，启动才恢复该组。水泵和混合接口沿用已确认的用途，更换用途清除相应的确认。启动过程不打开验证窗口或请求 UAC。未安装风扇服务时，旧版已启用的记录仅在 ABox 已有管理员权限时可调用同目录的一次性助手。普通权限下需手动完成一次服务授权。暂时失败时恢复监控，保留用户的启用选择。
 
+调速服务按程序集版本检查兼容性。旧版服务不会自动启动或升级。用户在设置中授权更新后，安装器以 `--update` 核对已停止的服务、账户、主板、目录、接线授权、文件权限和依赖，原子替换服务程序，保留 `ABox.Service.exe.previous` 和原 `channels.ini`。仍处于启用状态时，程序随后自动尝试接管。
+
 调速前暂停 ABox 的只读助手并等待退出。确认消息包含每路逻辑通道及校验过的四点曲线。助手重新选表，拒绝未知通道、重复输出、混合接口的双重角色或越界曲线。通过同一个 LHM 和 HAWK 会话控制多路，每秒采样一次所有控制器。先验证整组反馈，再按每路校准状态和独立下限写入。直到所有接口校准完成才发送 `RUN`。每次回传各路目标值、下限和整板读数。首次收到 `RUN` 后还需人工确认实际转速变化。
 
-界面仅在人工确认完成后允许更新运行中的曲线。主程序按本次接管的固定顺序发送 `CURVES`，只含各路的四点占空比。助手继续检查心跳，在下一轮采样前核对数量、各路下限、单调性和全速点，沿用原校准状态与降速限制。整组写入后才回传 `APPLIED`。主程序核对回执，连续编辑只保留最后一份待发值。异常或超时会结束会话并尝试交还控制。命令行和场景只能预览或停用。
+界面仅在校准和必要的人工确认完成后允许更新运行中的曲线。主程序按本次接管的固定顺序发送 `CURVES`，只含各路的四点占空比。每次有效编辑唤醒管道写入线程，等待回执时只保留最新待发值。助手收到修改后提前采样，连续编辑的额外采样间隔至少 100 毫秒。核对数量、各路下限、单调性、全速点和设备反馈后，按当前温度直接应用变更曲线，整组写入成功才回传 `APPLIED`。无需重新校准。未修改的接口仍按正常周期降速。命令行和场景只能预览或停用。
+
+心跳、周期采样与编辑分开计时。仅周期采样累计反馈偏差和读数冻结次数。CPU 温度及整组转速、占空比连续 60 次没有变化（全速温区 20 次）时退出。单路低于 250 RPM、必需读数缺失、写入失败或通信超时等异常仍会结束会话并尝试交还整组控制。
 
 界面按 `SensorPacket.FanIds` 核对通道。仅微星 NCT6687DR 允许用已核实进程身份的旧版 ABox 监控服务按名称显示接口。其他来源和品牌缺少标识时只保留原始读数。助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。
 
@@ -189,7 +193,7 @@ F02 和配置单共用 `MemorySpecs`。保留 Windows 报告的厂商名，遇�
 | NCT6701D | PRIME X870-P、ROG STRIX X870E-E GAMING WIFI、ROG STRIX X870E-E GAMING WIFI7 R2、ROG STRIX X870-I GAMING WIFI、ROG CROSSHAIR X870E HERO、TUF GAMING X870-PRO WIFI7 W NEO |
 | NCT6701D | ROG STRIX B850-A GAMING WIFI、TUF GAMING B850-BTF WIFI W、ROG STRIX B850-E GAMING WIFI、ROG STRIX B850-I GAMING WIFI、TUF GAMING B850M-PLUS II |
 
-助手按主板厂商检测调速冲突。微星检查 MSI Center（`DCv2`），华硕检查 Fan Xpert 和 AsusFanControlService，技嘉检查 GCC、SIV、EasyTune 和 EasyTuneEngineService。三家都检查 FanControl 和独立 LHM。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和已知启动占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
+助手按主板厂商检测调速冲突。微星检查 MSI Center（`DCv2`），华硕检查 Fan Xpert 和 AsusFanControlService，技嘉检查 GCC、SIV、EasyTune 和 EasyTuneEngineService。三家都检查 FanControl 和独立 LHM。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，自定义下限为 20%，接管前占空比只参与校准检查。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
 
 运行期间主板 CPU 温度达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，在 `finally` 中按相反顺序逐路交还曾尝试写入的接口。任一路恢复异常不影响其余接口的交还，也不会发送 `RELEASE`。
 
@@ -228,7 +232,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 
 如果 LHM [识别到技嘉辅助控制器](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/LpcIO.cs#L737-L753)，[设置 PWM](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L337-L340) 时可能暂停该芯片的自动调速，最后一个通道[交还时请求恢复](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L646-L649)。启用前提示同时留意其余接口。
 
-[IT87XX 自动调速](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L524-L549)可能返回空占空比。仅当接口与控制对象都存在、温度及转速有效时，允许首轮缺少该读数并请求全速。下一轮必须反馈至少 98%，否则尝试交还控制。该路径风扇下限为 45%，水泵为 90%。不将未知占空比显示为零或伪造采样值。
+[IT87XX 自动调速](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L524-L549)可能返回空占空比。仅当接口与控制对象都存在、温度及转速有效时，允许首轮缺少该读数并请求全速。下一轮必须反馈至少 98%，否则尝试交还控制。该路径沿用相同的风扇和水泵下限。不将未知占空比显示为零或伪造采样值。
 
 ### 系统工具与自动化
 
@@ -255,7 +259,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
 | `lighting.off` | `[zone=N]` | 本次启用后临时关闭指定灯区，默认全部 |
 | `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕与技嘉 USB 可能保留当前灯效 |
-| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。`scope` 指当前编辑范围，`all` 为总览，`selected` 对应 `channel` 指定的接口。`activeProfile`、`pending` 区分实际方案和待确认的更新，`ports` 含各路预览及生效曲线、参与状态和跳过原因。无接口表时总数为 `null` |
+| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。`scope` 指当前编辑范围，`all` 为总览，`selected` 对应 `channel` 指定的接口。`activeProfile`、`pending` 区分实际方案和待确认的更新，`ports` 含各路预览及生效曲线、参与状态、跳过原因、反馈 `duty`、目标 `target` 和下限 `floor`。`serviceUpdateRequired` 表示已安装的调速服务是否过旧。无接口表时总数为 `null` |
 | `fan.profile` | `name=silent\|balanced\|performance\|custom\|bios` | 已适配的主板可选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
 | `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |
 | `monitor.brightness` | `value=0..100 [display=1]` | 设置指定显示器的亮度并回读 |

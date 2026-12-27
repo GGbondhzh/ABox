@@ -11,7 +11,7 @@ public partial class MainWindow {
  const string MonitorSetting="sensors.auto";
  bool sensorInstalled,sensorSetupBusy;
  CheckBox monitorSwitch;
- Button monitorOnce,removeSensors,removeFanService;
+ Button monitorOnce,removeSensors,removeFanService,updateFanService;
  FrameworkElement fanServiceRow;
  TextBlock startupHint;
 
@@ -27,7 +27,11 @@ public partial class MainWindow {
   actions.Children.Add(monitorOnce);actions.Children.Add(removeSensors);actions.Children.Add(monitorSwitch);
   System.Windows.Automation.AutomationProperties.SetName(monitorSwitch,"启动 ABox 时监控主板");
   removeFanService=BoxButton("卸载调速服务",RemoveFanService);
-  fanServiceRow=Row("风扇调速服务","按需运行。停用风扇后可卸载，重新启用时需要再次授权。",removeFanService);
+  updateFanService=BoxButton("更新调速服务",UpdateFanService,true);
+  updateFanService.Margin=new Thickness(0,0,10,0);
+  var fanActions=new StackPanel{Orientation=Orientation.Horizontal};
+  fanActions.Children.Add(updateFanService);fanActions.Children.Add(removeFanService);
+  fanServiceRow=Row("风扇调速服务","停用后可更新或卸载。更新保留接线授权和曲线。",fanActions);
   startupHint=Footnote("");
   startupHint.IsVisibleChanged+=delegate{
    if(startupHint.IsVisible){
@@ -47,6 +51,7 @@ public partial class MainWindow {
   monitorSwitch.IsChecked=SensorInstallation.AutoConnect(sensorInstalled,LoadSetting(MonitorSetting));
   removeSensors.Visibility=sensorInstalled?Visibility.Visible:Visibility.Collapsed;
   fanServiceRow.Visibility=!testMode&&FanInstallation.Installed?Visibility.Visible:Visibility.Collapsed;
+  updateFanService.Visibility=!testMode&&FanInstallation.NeedsUpdate?Visibility.Visible:Visibility.Collapsed;
   RefreshMonitorStatus();
  }
  // The reader reports the first sample and connection failures on a worker thread.
@@ -61,7 +66,7 @@ public partial class MainWindow {
   string missing=active||automatic||sensorInstalled?null:SensorLink.Missing();
   bool available=!sensorSetupBusy&&!testMode&&!FanInUse;
   monitorSwitch.IsEnabled=removeSensors.IsEnabled=available;
-  removeFanService.IsEnabled=available;
+  removeFanService.IsEnabled=updateFanService.IsEnabled=available;
   bool retry=automatic&&SensorLink.LastError!=null;
   monitorOnce.Content=retry?"重试监控":"仅本次监控";
   bool showAction=!active&&!sensorSetupBusy&&(!automatic||retry);
@@ -118,12 +123,21 @@ public partial class MainWindow {
    SetStatus("已卸载风扇调速服务。");
   }catch(Exception e){SetStatus(e.GetBaseException().Message);}
  }
- async Task ConfigureFanService(int mask){
+ async void UpdateFanService(){
+  if(testMode||boxStopped||sensorSetupBusy||FanInUse||!FanInstallation.NeedsUpdate)return;
+  try{
+   await ConfigureFanService(0,true);
+   SetStatus("调速服务已更新。");
+   if(fanSettings.Enabled)EnableFan(true);
+  }catch(OperationCanceledException){SetStatus("已取消更新调速服务。");}
+  catch(Exception e){SetStatus(e.GetBaseException().Message);}
+ }
+ async Task ConfigureFanService(int mask,bool update=false){
   if(testMode||boxStopped||exiting||sensorSetupBusy||updateState=="updating"||fanClient.Busy)
    throw new InvalidOperationException("当前不能配置风扇调速服务。");
   sensorSetupBusy=true;RefreshStartupCard();
   try{
-   await Task.Run(()=>RunServiceSetup(mask!=0,true,mask));
+   await Task.Run(()=>RunServiceSetup(update?"--update":mask!=0?"--install":"--remove",true,mask));
   }catch(Win32Exception ex){
    if(ex.NativeErrorCode==1223)throw new OperationCanceledException();
    throw;
@@ -132,11 +146,12 @@ public partial class MainWindow {
    if(!boxStopped)RefreshStartupCard();
   }
  }
- static void RunServiceSetup(bool install,bool fan=false,int mask=0){
+ static void RunServiceSetup(string operation,bool fan=false,int mask=0){
   string setup=AppPaths.InBase(fan?FanInstallation.Setup:SensorInstallation.Setup);
   if(!File.Exists(setup))throw new FileNotFoundException("缺少服务安装程序，请更新 ABox。");
-  string args=(install?"--install ":"--remove ")+(fan?FanInstallation.Owner:SensorInstallation.Owner);
-  if(fan&&install)args+=" "+mask.ToString(System.Globalization.CultureInfo.InvariantCulture);
+  bool install=operation!="--remove";
+  string args=operation+" "+(fan?FanInstallation.Owner:SensorInstallation.Owner);
+  if(fan&&operation=="--install")args+=" "+mask.ToString(System.Globalization.CultureInfo.InvariantCulture);
   var start=new ProcessStartInfo(setup,args){
    UseShellExecute=true,Verb="runas",WorkingDirectory=AppPaths.BaseDir,WindowStyle=ProcessWindowStyle.Hidden};
   using(var child=Process.Start(start)){
@@ -144,7 +159,7 @@ public partial class MainWindow {
    if(child.ExitCode==5)throw new InvalidOperationException("请使用当前本机管理员账户进行授权。");
    if(child.ExitCode==13)throw new InvalidDataException("服务依赖或接口校验失败。");
    if(child.ExitCode!=0||(fan?FanInstallation.Installed:SensorInstallation.Installed)!=install||
-      (fan&&install&&!FanInstallation.Allows(AppPaths.BaseDir,mask)))
+      (fan&&install&&(!FanInstallation.Compatible||mask!=0&&!FanInstallation.Allows(AppPaths.BaseDir,mask))))
     throw new InvalidOperationException("服务配置失败，错误码 "+child.ExitCode+"。请检查现有服务和安装目录。");
   }
  }
@@ -157,7 +172,7 @@ public partial class MainWindow {
   bool reconnect=SensorLink.UsingService;
   if(!install&&reconnect)SensorLink.Stop();
   try{
-   await Task.Run(()=>RunServiceSetup(install));
+   await Task.Run(()=>RunServiceSetup(install?"--install":"--remove"));
    if(boxStopped)return;
    SensorLink.Stop();
    AppSettings.Set(MonitorSetting,install?"on":"off");

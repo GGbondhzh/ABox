@@ -28,6 +28,23 @@ foreach ($kind in 'Sensor','Fan') {
                 if ($auto.Invoke($null,@($installed,$choice)) -ne ($installed -and $choice -ne 'off')) { throw 'Unexpected startup policy.' }
             }
         }
+    } else {
+        # Compare metadata only. Never invoke the install/update/remove commands.
+        $version = [Version]$policy.GetField('ServiceVersion',$flags).GetValue($null)
+        $worker = [Reflection.AssemblyName]::GetAssemblyName($hostPath)
+        $compare = $policy.GetMethod('CompareMetadata',$flags)
+        if ($worker.Version -ne $version -or $assembly.GetName().Version -ne $version -or
+            $policy.GetMethod('CompareVersion',$flags).Invoke($null,@([string]$hostPath)) -ne 0) {
+            throw 'Fan setup and worker versions differ.'
+        }
+        $worker.Version = [Version]'0.0.0.0'
+        if ($compare.Invoke($null,@($worker)) -ge 0) { throw 'Original fan worker is not marked for upgrade.' }
+        $worker.Version = [Version]::new(($version.Major + 1),0,0,0)
+        if ($compare.Invoke($null,@($worker)) -le 0) { throw 'Newer fan worker could be downgraded.' }
+        $rejected = $false
+        try { $null = $compare.Invoke($null,@($assembly.GetName())) }
+        catch { if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) { throw }; $rejected = $true }
+        if (!$rejected) { throw 'Accepted setup executable as the worker.' }
     }
     if ($policy.GetField('Name',$flags).GetValue($null) -cne "ABox$group") { throw "Unexpected $kind service name." }
     $image = $policy.GetProperty('Image',$flags).GetValue($null,$null)
@@ -54,4 +71,4 @@ foreach ($kind in 'Sensor','Fan') {
         throw "Accepted a malformed $kind endpoint."
     }
 }
-Write-Output 'PASS sensor startup policy, sensor and fan service permissions, local endpoints and embedded payloads.'
+Write-Output 'PASS sensor startup policy, fan worker versions, service permissions, local endpoints and embedded payloads.'

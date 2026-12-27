@@ -34,20 +34,25 @@ internal interface IFanOutput {
 }
 
 internal static class FanSession {
- // Each output has its own feedback, starting floor and calibration state.
+ // Each output has its own feedback, minimum duty and calibration state.
  sealed class Track {
   readonly IFanOutput device;
   readonly bool pump;
   bool startedWithoutDuty;
-  int previous,misses,unchanged,flatTemp;
-  double initialRpm,fullRpm,lastRpm=-1,lastCpu=-1;
+  int previous,misses;
+  double initialRpm,fullRpm,lastRpm=-1,lastDuty=-1;
   internal bool Calibrating,Changed;
   internal int Target,Floor;
   internal Track(IFanOutput output,FanApproval approval){
    if(approval.Channel!=output.Channel)throw new InvalidOperationException("接口顺序不匹配");
    device=output;pump=FanPort.IsPump(output.Channel);
   }
-  internal void Evaluate(int tick,double cpu,FanCurve curve){
+  internal bool FeedbackChanged(){
+   bool changed=lastRpm!=device.Rpm||lastDuty!=device.Duty;
+   lastRpm=device.Rpm;lastDuty=device.Duty;
+   return changed;
+  }
+  internal void Evaluate(int tick,double cpu,FanCurve curve,bool periodic,bool edited){
    double rpm=device.Rpm,duty=device.Duty;
    // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
    if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
@@ -61,15 +66,10 @@ internal static class FanSession {
      throw new InvalidOperationException("接口或曲线无效");
     if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
     startedWithoutDuty=autoStart;
-    Floor=pump?FanCurve.PumpMinimum:autoStart?FanCurve.Minimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
+    // The firmware's output at takeover is not a measured stall threshold.
+    Floor=FanCurve.MinimumFor(device.Channel);
     initialRpm=rpm;
    }
-   // A flat temperature cannot lower the requested duty on the full-speed plateau.
-   // Still require fresh RPM feedback and the expected control readback there.
-   unchanged=lastRpm==rpm?unchanged+1:0;
-   flatTemp=lastCpu==cpu&&cpu<FanCurve.FullSpeedCelsius?flatTemp+1:0;
-   if(unchanged>=20||flatTemp>=60)throw new InvalidOperationException("传感器读数长时间未更新");
-   lastCpu=cpu;lastRpm=rpm;
    // A pump at 100% has no upward headroom. Only after explicit pump
    // approval, verify a small reduction AND a return to full speed.
    Calibrating=tick<(pump?11:5);
@@ -85,11 +85,15 @@ internal static class FanSession {
     if(tick==11&&(duty<98||rpm<fullRpm*.95))throw new InvalidOperationException("水泵未恢复全速");
    }else if(tick==5&&(rpm<initialRpm*1.05||duty<95))
     throw new InvalidOperationException("校准未通过，请核对转速反馈和接线");
-   if(tick>0){
+   if(periodic&&tick>0){
     misses=Math.Abs(duty-previous)>(pump?2:6)?misses+1:0;
     if(misses>=3)throw new InvalidOperationException("目标和反馈不符，可能有其他软件正在调速");
    }
-   Target=Calibrating?(pump&&tick>=4&&tick<8?FanCurve.PumpMinimum:100):curve.Next(cpu,previous,Floor);
+   if(Calibrating)Target=pump&&tick>=4&&tick<8?FanCurve.PumpMinimum:100;
+   else if(edited)Target=Math.Max(Floor,curve.Target(cpu));
+   else if(periodic)Target=curve.Next(cpu,previous,Floor);
+   // Extra samples may raise other outputs, but must not accelerate their cooldown.
+   else Target=Math.Max(previous,curve.Target(cpu));
   }
   internal void Apply(){
    if(previous==Target)return;
@@ -98,25 +102,41 @@ internal static class FanSession {
    previous=Target;
   }
  }
- public static void Run(IFanDevice device,FanApproval[] group,Func<bool> alive,Action wait,Action<string> report,Func<string> revision=null){
-  bool armed=false,running=false;
+ // wait returns true for a regular sample and false for an early edit notification.
+ public static void Run(IFanDevice device,FanApproval[] group,Func<bool> alive,Func<bool> wait,Action<string> report,Func<string> revision=null){
+  bool armed=false,running=false,periodic=true;
+  int tick=0,unchanged=0;
+  double lastCpu=double.NaN;
   var curves=group.Select(a=>a.Curve).ToArray();
   var json=new JavaScriptSerializer{MaxJsonLength=16384};
   var outputs=device.Outputs;
   if(group.Length==0||group.Length!=outputs.Length)throw new InvalidOperationException("接口清单不匹配");
   var tracks=outputs.Select((output,i)=>new Track(output,group[i])).ToArray();
   try{
-   for(int tick=0;alive();tick++){
+   for(;alive();periodic=wait()){
     string next=running&&revision!=null?revision():null;
+    if(!periodic&&next==null)continue;
+    var previous=curves;
     if(next!=null){
      curves=FanApproval.Revision(next,group);
      if(curves==null)throw new InvalidOperationException("调速曲线更新无效");
     }
     device.Sample();
     // Validate the entire snapshot before the first write of each tick.
+    bool fresh=lastCpu!=device.Cpu;
     for(int i=0;i<tracks.Length;i++){
-     try{tracks[i].Evaluate(tick,device.Cpu,curves[i]);}
+     bool edited=next!=null&&!curves[i].SamePoints(previous[i]);
+     try{tracks[i].Evaluate(tick,device.Cpu,curves[i],periodic,edited);}
      catch(InvalidOperationException ex){throw new InvalidOperationException(outputs[i].Name+" · "+ex.Message);}
+     if(periodic)fresh|=tracks[i].FeedbackChanged();
+    }
+    // A single steady tachometer or a quantized CPU temperature is normal.
+    // Count a frozen snapshot only when the entire group's feedback is static.
+    if(periodic){
+     lastCpu=device.Cpu;
+     unchanged=fresh?0:unchanged+1;
+     if(unchanged>=(lastCpu>=FanCurve.FullSpeedCelsius?20:60))
+      throw new InvalidOperationException("整组温度、转速和占空比读数长时间未更新");
     }
     for(int i=0;i<tracks.Length;i++){
      if(!alive())return;
@@ -128,7 +148,7 @@ internal static class FanSession {
     if(tick>0||!outputs.Any(o=>o.InitialDutyUnavailable))
      report((running?"RUN ":"CAL ")+String.Join(",",tracks.Select(t=>t.Target))+" "+
       String.Join(",",tracks.Select(t=>t.Floor))+" "+json.Serialize(device.Sensors));
-    wait();
+    if(periodic)tick++;
    }
   }finally{
    // A failed restore must never prevent a different output from being released.
@@ -272,9 +292,28 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  }
 }
 
+// Keep the one-second safety clock independent of UI activity. A drag can
+// wake the controller early, at most ten times a second, without starving it.
+internal sealed class FanSampleClock {
+ readonly Stopwatch period=Stopwatch.StartNew();
+ readonly Stopwatch edit=new Stopwatch();
+ readonly WaitHandle[] signals;
+ internal FanSampleClock(WaitHandle stop,WaitHandle changed){signals=new[]{stop,changed};}
+ internal bool Wait(){
+  int remaining=(int)Math.Max(0,1000-period.ElapsedMilliseconds);
+  if(remaining>0&&WaitHandle.WaitAny(signals,remaining)==1){
+   if(edit.IsRunning&&edit.ElapsedMilliseconds<100)
+    signals[0].WaitOne((int)Math.Max(0,100-edit.ElapsedMilliseconds));
+   if(period.ElapsedMilliseconds<1000){edit.Restart();return false;}
+  }
+  period.Restart();return true;
+ }
+}
+
 internal static class FanService {
  static volatile bool stop;
  static string pending;
+ static readonly AutoResetEvent changed=new AutoResetEvent(false);
  static int heartbeat;
  static bool Alive(){return !stop&&unchecked((uint)(Environment.TickCount-Volatile.Read(ref heartbeat)))<4500u;}
  // Limit client input before allocating a line. Commands are ASCII and LF terminated.
@@ -294,10 +333,11 @@ internal static class FanService {
     if(line=="PING")Interlocked.Exchange(ref heartbeat,Environment.TickCount);
     else if(line.StartsWith("CURVES ",StringComparison.Ordinal)){
      if(Interlocked.CompareExchange(ref pending,line.Substring(7),null)!=null)break;
+     changed.Set();
     }else break;
    }
   }
-  catch(IOException){}catch(ObjectDisposedException){}finally{stop=true;}
+  catch(IOException){}catch(ObjectDisposedException){}finally{stop=true;changed.Set();}
  }
  [DllImport("kernel32.dll")]static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out uint pid);
  static bool OwnerIsApp(NamedPipeClientStream pipe){
@@ -335,8 +375,9 @@ internal static class FanService {
     new Thread(new ThreadStart(delegate{Listen(input);})){IsBackground=true}.Start();
     using(var device=new LocalFanDevice(group)){
      try{device.Open();}catch{send("NOOP");throw;}
+     var clock=new FanSampleClock(shutdown.WaitHandle,changed);
      FanSession.Run(device,group,()=>!shutdown.IsCancellationRequested&&Alive(),
-      delegate{shutdown.WaitHandle.WaitOne(1000);},send,()=>Interlocked.Exchange(ref pending,null));
+      clock.Wait,send,()=>Interlocked.Exchange(ref pending,null));
     }
     return 0;
    }

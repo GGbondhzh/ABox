@@ -49,7 +49,7 @@ internal sealed class FanApproval {
 }
 // The curve editor and the fan worker share the same validated points.
 internal sealed class FanCurve {
- public const int Minimum=45, PumpMinimum=90, FullSpeedCelsius=85;
+ public const int Minimum=20, PumpMinimum=90, FullSpeedCelsius=85;
  public static int MinimumFor(int channel){return FanPort.IsPump(channel)?PumpMinimum:Minimum;}
  public static readonly int[] Degrees={35,55,70,FullSpeedCelsius};
  readonly int[] duty;
@@ -84,6 +84,7 @@ internal sealed class FanCurve {
   return result[point]==duty[point]?this:new FanCurve("custom",result);
  }
  public override string ToString(){return string.Join(",",duty);}
+ internal bool SamePoints(FanCurve other){return duty.SequenceEqual(other.duty);}
  public int Target(double celsius){
   if(double.IsNaN(celsius)||double.IsInfinity(celsius))throw new ArgumentOutOfRangeException("celsius");
   if(celsius<=Degrees[0])return duty[0];

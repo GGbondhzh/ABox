@@ -31,7 +31,7 @@ class WrongSignature {
 class FanTests : IFanDevice,IFanOutput {
  public IFanOutput[] Outputs{get{return new IFanOutput[]{this};}}
  public int Tick,End=16,Restores;
- public bool NoRpmChange,FreezeRpm,FailWrite,FailSensor,Stuck,FailRestore;
+ public bool NoRpmChange,FreezeRpm,FailWrite,FailSensor,Stuck,FailRestore,StallAtMinimum;
  public Func<int,double> Temperature=t=>40+t%8;
  public List<string> Messages=new List<string>();
  public double Cpu{get{return Temperature(Tick);}}
@@ -50,7 +50,7 @@ class FanTests : IFanDevice,IFanOutput {
  }}
  double output;
  public double Duty{get{return (Tick==0&&NullDuty)||(Tick>0&&AfterMissing)?double.NaN:Tick==1&&AfterWrong?70:output;}private set{output=value;}}
- public double Rpm{get{return NoRpmChange?800:FreezeRpm&&Tick>=8?1608:output*16+Tick;}}
+ public double Rpm{get{return StallAtMinimum&&output==20?249:NoRpmChange?800:FreezeRpm&&Tick>=8?1608:output*16+Tick;}}
  public List<int> History=new List<int>();
  public FanTests(int channel=4){Channel=channel;Duty=FanPort.IsPump(channel)?100:57;}
  public void Sample(){if(FailSensor&&Tick==7)throw new InvalidOperationException();}
@@ -65,7 +65,7 @@ class FanTests : IFanDevice,IFanOutput {
  void Run(bool shouldFail){
   bool failed=false;
   try{
-   FanSession.Run(this,new[]{new FanApproval(Channel,FanCurve.Preset("silent",Channel))},()=>Tick<End,()=>Tick++,Messages.Add);
+   FanSession.Run(this,new[]{new FanApproval(Channel,FanCurve.Preset("silent",Channel))},()=>Tick<End,()=>{Tick++;return true;},Messages.Add);
   }catch(InvalidOperationException){failed=true;}
   Check(shouldFail==failed);
   Check(Restores==(Messages.Contains("ARMED")?1:0));
@@ -182,7 +182,7 @@ class FanTests : IFanDevice,IFanOutput {
    group=FanApproval.Decode(FanApproval.Encode(group),FanLayout.Mortar);
    Check(group.Length==Fans.Length);
    bool failed=false;
-   try{FanSession.Run(this,group,()=>Tick<22,()=>Tick++,Events.Add);}
+   try{FanSession.Run(this,group,()=>Tick<22,()=>{Tick++;return true;},Events.Add);}
    catch(InvalidOperationException){failed=true;}
    Check(failed==fail);
   }
@@ -223,7 +223,7 @@ class FanTests : IFanDevice,IFanOutput {
    foreach(var f in bank.Fans){f.Messages=bank.Events;if(f.Channel!=6)f.Duty=45;}
    bool failed=false;
    try{
-    FanSession.Run(bank,initial,()=>bank.Tick<30,()=>bank.Tick++,bank.Events.Add,
+    FanSession.Run(bank,initial,()=>bank.Tick<30,()=>{bank.Tick++;return true;},bank.Events.Add,
      ()=>bank.Tick==13?(bad?"bad":FanApproval.Points(changes.Current)):null);
    }catch(InvalidOperationException){failed=true;}
    Check(failed==bad&&bank.Fans.All(f=>f.Restores==1)&&bank.Events.Last()=="RELEASE");
@@ -232,7 +232,49 @@ class FanTests : IFanDevice,IFanOutput {
    if(!bad)Check(bank.Fans.Select(f=>f.Duty).SequenceEqual(new double[]{70,100,70}));
   }
  }
+ static void LiveEditTests(){
+  using(var stop=new System.Threading.ManualResetEvent(false))
+  using(var edit=new System.Threading.AutoResetEvent(true)){
+   var clock=new FanSampleClock(stop,edit);
+   Check(!clock.Wait());
+  }
+  var bank=new Bank();
+  foreach(var f in bank.Fans){f.Messages=bank.Events;if(f.Channel!=FanPort.Pump)f.Duty=60;}
+  var initial=bank.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Preset("balanced",f.Channel))).ToArray();
+  int edits=0,applied=0;
+  string next=null;
+  FanSession.Run(bank,initial,()=>bank.Tick<12,()=>{
+   if(bank.Tick==11&&edits<80){
+    // Updates interleaved with the normal sample must neither use the initial 60% as a floor
+    // nor defer small decreases, advance the other fans' cooldown or trip the stale counter.
+    int value=20+edits++%2;
+    next="50,65,80,100 95,95,100,100 "+value+","+value+",45,100";
+    return false;
+   }
+   bank.Tick++;return true;
+  },message=>{
+   bank.Events.Add(message);
+   if(message.StartsWith("APPLIED ")){
+    Check(bank.Tick==11&&bank.Fans[2].Duty==20+applied++%2);
+    Check(bank.Fans[0].Duty==65&&bank.Fans[1].Duty==95);
+   }
+  },()=>{string revision=next;next=null;return revision;});
+  Check(applied==80&&bank.Fans.All(f=>f.Restores==1));
+  Check(bank.Events.Count(e=>e=="ARMED")==1&&bank.Events.Count(e=>e.StartsWith("CAL "))==11);
+  Check(bank.Events.Any(e=>e.StartsWith("RUN 65,95,20 20,90,20 ")));
+  var stall=new Bank();
+  stall.Fans[2].StallAtMinimum=true;
+  var low=(FanApproval[])initial.Clone();
+  low[2]=new FanApproval(1,FanCurve.Parse("20,20,20,100"));
+  stall.Run("custom",true,low);
+  Check(stall.Fans[2].History.Last()==20&&stall.Fans.All(f=>f.Restores==1)&&stall.Events.Last()=="RELEASE");
+  var hot=new FanTests{Temperature=t=>t<6?40:85};
+  FanSession.Run(hot,new[]{new FanApproval(hot.Channel,FanCurve.Preset("balanced"))},()=>hot.Tick<7,
+   ()=>{hot.Tick++;return true;},hot.Messages.Add,()=>hot.Tick==6?"20,20,20,100":null);
+  Check(hot.Messages.Contains("APPLIED 20,20,20,100")&&hot.Duty==100&&hot.Restores==1);
+ }
  static void GroupTests(){
+  LiveEditTests();
   RevisionTests();
   var all=new Bank{Fans=FanLayout.Mortar.Ports.Where(p=>p.Channel!=0).Select(p=>new FanTests(p.Channel)).ToArray()};
   var custom=all.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Parse(FanPort.IsPump(f.Channel)?
@@ -266,7 +308,85 @@ class FanTests : IFanDevice,IFanOutput {
   var pump=new Bank();pump.Fans[1].NoRpmChange=true;pump.Run("performance",true);
   Check(pump.Fans.All(f=>f.Restores==1)&&!pump.Events.Any(e=>e.StartsWith("RUN")));
  }
+ static void ExchangeTests(){
+  // Exercise only the duplex protocol. Never call Begin, Work or any service entry point.
+  var bank=new Bank();
+  var ports=bank.Fans.Select(f=>f.Layout.Find(f.Channel)).ToArray();
+  var initial=bank.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Preset("balanced",f.Channel))).ToArray();
+  var client=new FanClient();
+  const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+  Action<string,object> inject=(field,value)=>typeof(FanClient).GetField(field,flags).SetValue(client,value);
+  inject("receipt",new FanReceipt());
+  inject("revisions",new FanRevisions(initial));
+  inject("ports",ports);
+  var exchange=typeof(FanClient).GetMethod("Exchange",flags);
+  var wake=typeof(FanClient).GetField("wake",flags);
+  string name="ABox.FanTests."+Guid.NewGuid().ToString("N");
+  var mode=System.IO.Pipes.PipeDirection.InOut;
+  var options=System.IO.Pipes.PipeOptions.Asynchronous;
+  using(var changed=new System.Threading.AutoResetEvent(false))
+  using(var server=new System.IO.Pipes.NamedPipeServerStream(name,mode,1,System.IO.Pipes.PipeTransmissionMode.Byte,options))
+  using(var peer=new System.IO.Pipes.NamedPipeClientStream(".",name,mode,options)){
+   var connected=server.WaitForConnectionAsync();
+   peer.Connect(2000);Check(connected.Wait(2000));
+   client.Changed+=delegate{changed.Set();};
+   var utf8=new System.Text.UTF8Encoding(false);
+   using(var input=new System.IO.StreamReader(server,utf8)){
+    var worker=new System.Threading.Tasks.Task(()=>exchange.Invoke(client,new object[]{server,input}),
+     System.Threading.Tasks.TaskCreationOptions.LongRunning);
+    inject("session",worker);
+    inject("heartbeat",unchecked(Environment.TickCount-500));
+    worker.Start();
+    using(var reader=new System.IO.StreamReader(peer,utf8,false,1024,true))
+    using(var writer=new System.IO.StreamWriter(peer,utf8,1024,true){NewLine="\n",AutoFlush=true}){
+     Func<string> receive=()=>{
+      var line=reader.ReadLineAsync();
+      Check(line.Wait(2000));
+      return line.Result;
+     };
+     string sensors=new JavaScriptSerializer().Serialize(bank.Sensors);
+     writer.WriteLine("ARMED");
+     writer.WriteLine("RUN 65,95,60 20,90,20 "+sensors);
+     Check(changed.WaitOne(2000)&&client.Running&&!client.Pending);
+     Check(ports.Select(p=>client.Target(p).Value).SequenceEqual(new[]{65,95,60}));
+     Check(ports.Select(p=>client.Floor(p).Value).SequenceEqual(new[]{20,90,20}));
+     Check(ports[0].Duty(bank.Sensors)==57&&client.Target(FanLayout.Mortar.Find(2))==null);
+
+     // Synchronize with the idle pipe thread. The edit must wake it even if no
+     // telemetry arrives. Observe its signal instead of asserting wall-clock latency.
+     client.Pulse();Check(receive()=="PING");
+     Check(System.Threading.SpinWait.SpinUntil(()=>wake.GetValue(client)!=null,1000));
+     var idle=(System.Threading.Tasks.TaskCompletionSource<bool>)wake.GetValue(client);
+     client.Update(ch=>FanCurve.Preset("silent",ch),0);
+     Check(idle.Task.IsCompleted);
+     var first=receive();
+     Check(first=="CURVES 45,55,70,100 90,90,95,100 45,45,60,100");
+     client.Update(ch=>FanCurve.Preset("balanced",ch),FanPort.Cpu);
+     client.Update(ch=>FanCurve.Preset("performance",ch),FanPort.Cpu);
+     client.Update(ch=>FanCurve.Parse("20,20,70,100"),1);
+     int now=Environment.TickCount;
+     Check(System.Threading.SpinWait.SpinUntil(()=>Environment.TickCount!=now,1000));
+     client.Pulse();Check(receive()=="PING"&&client.Pending&&client.Active==initial);
+     writer.WriteLine("APPLIED "+first.Substring(7));
+     Check(changed.WaitOne(2000)&&client.Pending&&client.Active.All(a=>a.Curve.Name=="silent"));
+     var second=receive();
+     Check(second=="CURVES 65,80,95,100 90,90,95,100 20,20,70,100");
+     writer.WriteLine("APPLIED "+second.Substring(7));
+     Check(changed.WaitOne(2000)&&!client.Pending&&FanApproval.Points(client.Active)==second.Substring(7));
+     writer.WriteLine("RUN 80,90,20 20,90,20 "+sensors);
+     Check(changed.WaitOne(2000)&&client.Target(ports[0])==80&&client.Target(ports[2])==20&&client.Floor(ports[2])==20);
+     client.Stop();Check(receive()=="STOP");
+     writer.WriteLine("RELEASE");
+    }
+    peer.Close();
+    Check(worker.Wait(2000));
+    client.Pulse();
+    Check(!client.Busy&&client.State=="release_requested"&&client.Target(ports[0])==null&&client.Floor(ports[1])==null);
+   }
+  }
+ }
  public static void Main(){
+  ExchangeTests();
   GroupTests();
   MsiTests();
   GigabyteTests();
@@ -392,11 +512,14 @@ class FanTests : IFanDevice,IFanOutput {
    Check(custom.Edit(0,101,1)[0]==curve[1]);
    Check(custom.Edit(2,1,1)[2]==curve[1]);
   }
-  foreach(string s in new[]{"30,50,80,100","45,50,80,95","45,90,60,100","45,50,800,100","45,55,70","bad","","0"})
+  Check(FanApproval.Decode("CONFIRM PWM 5 20,20,20,100 1 20,30,40,100",headers).Length==2);
+  Check(FanApproval.Decode("CONFIRM PWM 6 89,95,98,100",headers)==null);
+  Check(original.Edit(0,1,1)[0]==20&&FanCurve.Preset("balanced",6).Edit(0,20,6)[0]==90);
+  foreach(string s in new[]{"19,50,80,100","45,50,80,95","45,90,60,100","45,50,800,100","45,55,70","bad","","0"})
    Check(FanCurve.Parse(s)==null);
   var fan=new FanTests();
   fan.Run(false);
-  Check(fan.History[0]==100&&fan.History[fan.History.Count-1]==57);
+  Check(fan.History[0]==100&&fan.History.Last()==45);
   for(int i=1;i<fan.History.Count;i++)Check(fan.History[i-1]-fan.History[i]<=5);
   new FanTests{End=0}.Run(false);
   new FanTests{End=2}.Run(false);
@@ -408,7 +531,7 @@ class FanTests : IFanDevice,IFanOutput {
    var fields=hot.Messages[t+1].Split(' ');
    Check(fields[0]=="RUN"&&fields[1]=="100");
   }
-  Check(hot.Messages[74].Split(' ')[1]=="95"&&hot.Duty==57);
+  Check(hot.Messages[74].Split(' ')[1]=="95"&&hot.Duty==45);
   var cpu=new FanTests(FanPort.Cpu);cpu.Run(false);
   var water=new FanTests(FanPort.Pump){End=26,Temperature=t=>t<19?40+t%6:85};
   water.Run(false);
@@ -427,13 +550,15 @@ class FanTests : IFanDevice,IFanOutput {
   Check(stale.Tick==28);
   foreach(double bad in new[]{double.NaN,double.PositiveInfinity,0,127})
    new FanTests{Temperature=t=>t==7?bad:40+t}.Run(true);
-  new FanTests{End=72,Temperature=t=>40}.Run(true);
+  new FanTests{End=72,Temperature=t=>40}.Run(false);
+  new FanTests{End=90,FreezeRpm=true}.Run(false);
+  new FanTests{End=90,Temperature=t=>40,FreezeRpm=true}.Run(true);
   new FanTests{NoRpmChange=true}.Run(true);
   new FanTests{FailWrite=true}.Run(true);
   new FanTests{FailRestore=true}.Run(true);
   new FanTests{FailSensor=true}.Run(true);
   new FanTests{Stuck=true}.Run(true);
-  Console.WriteLine("PASS: concurrent PWM calibration and rollback, locked profiles, Gigabyte ITE dual controllers, hybrid roles, automatic PWM handoff, MSI model and PCB layouts, empty headers, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
+  Console.WriteLine("PASS: 20% custom PWM and stall recovery, live edits, pipe wakeups and acknowledgements, group calibration and rollback, locked profiles, Gigabyte ITE dual controllers, hybrid roles, automatic PWM handoff, MSI model and PCB layouts, empty headers, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
  }
 }
 '@
