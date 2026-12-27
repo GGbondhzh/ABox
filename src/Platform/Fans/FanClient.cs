@@ -9,7 +9,7 @@ namespace AWall {
 internal sealed class FanReceipt {
  volatile bool armed,invalid,active;
  volatile string terminal;
- public bool Active{get{return active;}}
+ public bool Active{get{return active&&!invalid&&terminal==null;}}
  public string Result{get{return invalid||terminal==null?"unconfirmed":terminal=="NOOP"?"bios":"release_requested";}}
  public void Accept(string token){
   if(token=="ERROR")return;
@@ -32,6 +32,12 @@ internal sealed class FanClient {
  string approvedCurve;
  public string ActiveCurve {get{return State=="active"?"SYS_FAN"+channel+" "+approvedCurve+" %":null;}}
  public bool Busy{get{return child!=null;}}
+ public bool Running{get{return State=="active"&&!finished&&failure.Length==0&&!child.HasExited;}}
+ public static bool ReaderRunning(){
+  var readers=Process.GetProcessesByName("ABox.Sensors");
+  foreach(var reader in readers)reader.Dispose();
+  return readers.Length!=0;
+ }
  public string State{get{return Busy?(stopping?"stopping":receipt.Active?"active":"checking"):receipt==null?"bios":receipt.Result;}}
  public string Status{get{
   string note=State=="unconfirmed"?"未收到有效的交还反馈，请立即核对转速和 BIOS 设置。":

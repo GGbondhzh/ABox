@@ -45,6 +45,8 @@ public partial class MainWindow {
    var panel=(FrameworkElement)window.Content;
    window.TestDeviceConfiguration();
    log.AppendLine("OK device configuration, disk mapping, usage updates, missing data and plain text");
+   TestControlSettings();
+   log.AppendLine("OK hardware controls, revision and channel confirmation, saved profiles and disabled startup");
    HardwareSampler.WaitForCommand("hardware.status");
    window.TestLocalNavigation();
    log.AppendLine("OK local navigation, direct routes, cached panes and settings return");
@@ -170,6 +172,53 @@ public partial class MainWindow {
    throw new InvalidOperationException("Unexpected sensor control in a local pane or missing offline guard");
   if(open("nonexistent")||LightsEnabled||fanClient.Busy||SensorLink.Active)
    throw new InvalidOperationException("Unexpected route or device state");
+  foreach(string tab in new[]{"fans","lighting"}){
+   var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();
+   if(buttons.Count(b=>Equals(b.Content,"启用"))!=1||
+      buttons.Any(b=>Equals(b.Content,"重新检测")||Equals(b.Content,"启用本次控制")||Equals(b.Content,"校准并启用"))||
+      TestElements<TextBlock>(views[tab]).Any(t=>t.Text=="主板灯控"||t.Text=="ABox 未接管风扇"))
+    throw new InvalidOperationException("Unexpected control actions "+tab);
+  }
+ }
+ static void TestControlSettings(){
+  var fan=ControlSettings.Read<FanSettings>(null,"first");
+  fan.Channel=4;fan.Curve="49,55,72,100";
+  if(fan.Enabled||fan.Confirmed)throw new InvalidOperationException("Unconfirmed fan");
+  fan.Accept();
+  var saved=fan.Encode();
+  fan=ControlSettings.Read<FanSettings>(saved,"first");
+  if(!fan.Enabled||!fan.Confirmed||fan.Channel!=4||fan.Draft.ToString()!=fan.Curve)
+   throw new InvalidOperationException("Fan could not resume");
+  fan.Enabled=false;
+  fan=ControlSettings.Read<FanSettings>(fan.Encode(),"first");
+  if(fan.Enabled||!fan.Confirmed)throw new InvalidOperationException("Explicit fan disable lost");
+  fan.Channel=1;
+  if(fan.Confirmed)throw new InvalidOperationException("Reused wiring check on a different fan");
+  fan=ControlSettings.Read<FanSettings>(saved,"next");
+  if(fan.Enabled||fan.Confirmed||fan.Channel!=4||fan.Curve!="49,55,72,100")
+   throw new InvalidOperationException("Fan approval survived an update or lost its draft");
+  var light=ControlSettings.Read<LightSettings>(null,"first");
+  light.Remember(1,new LightEffect{Mode=4,Color=0x33EE99,Level=2});
+  light.Remember(3,new LightEffect{Mode=0});
+  light.OnLock=light.Follow=true;
+  if(light.Confirmed||light.Enabled)throw new InvalidOperationException("Unconfirmed lighting");
+  light.Verified=light.Enabled=true;
+  saved=light.Encode();
+  light=ControlSettings.Read<LightSettings>(saved,"first");
+  if(!light.Enabled||!light.Confirmed||!light.Follow||!light.OnLock||light.Zone!=3||light.Preview.Color!=0x33EE99||
+     light.Applied[0].Mode!=4||light.Applied[0].Level!=2||light.Applied[1]!=null||light.Applied[2].Mode!=0)
+   throw new InvalidOperationException("Light effect, zone or links lost");
+  light.Enabled=false;
+  light=ControlSettings.Read<LightSettings>(light.Encode(),"first");
+  if(light.Enabled||!light.Confirmed)throw new InvalidOperationException("Explicit lighting disable lost");
+  light=ControlSettings.Read<LightSettings>(saved,"next");
+  if(light.Enabled||light.Confirmed||light.Applied[0].Color!=0x33EE99)
+   throw new InvalidOperationException("Lighting approval survived an update or lost its effect");
+  foreach(var malformed in new[]{"{", "null", "{\"Revision\":\"first\",\"Channel\":7,\"VerifiedChannels\":15,\"Enabled\":true}",
+    "{\"Revision\":\"first\",\"Verified\":true,\"Applied\":[],\"Enabled\":true}"}){
+   if(ControlSettings.Read<LightSettings>(malformed,"first").Enabled||ControlSettings.Read<FanSettings>(malformed,"first").Enabled)
+    throw new InvalidOperationException("Invalid control state accepted");
+  }
  }
  static IEnumerable<T> TestElements<T>(DependencyObject element) where T:DependencyObject{
   if(element is T)yield return (T)element;
@@ -237,7 +286,7 @@ public partial class MainWindow {
    log.AppendLine("OK asynchronous device inventory and cache");
    return;
   }
-  log.AppendLine(key=="lighting"?"HID: "+lightInfo.Text:"Monitor rows: "+monitorRows.Children.Count);
+  log.AppendLine(key=="lighting"?"HID: "+lightDevice:"Monitor rows: "+monitorRows.Children.Count);
  }
 }
 }

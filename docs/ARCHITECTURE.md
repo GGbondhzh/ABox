@@ -62,7 +62,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 规则
 
-- **命令优先**：新功能先在命令表里注册，按钮和托盘复用命令。`MainWindow.Commands.cs` 通过 `RegisterBoxCommands` 调用各页面的注册方法。灯控授权与风扇接管需要在界面确认，命令行不能跳过。
+- **命令优先**：新功能先在命令表里注册，按钮和托盘复用命令。`MainWindow.Commands.cs` 通过 `RegisterBoxCommands` 调用各页面的注册方法。灯控与风扇的首次验证只能在界面完成，命令行不能开启控制或跳过验证。
 - **界面只订阅状态**：`WallpaperService` 与 `IdleOverlay` 不认识主窗口，通过事件通知界面更新。
 - 编译器是 .NET Framework 4.x 自带的 C# 5：不能用字符串插值、`?.`、`nameof`、表达式体成员、`out var`。
 - 只编译 `src/<层>/` 下的文件，放在 `src/` 顶层的 `.cs` 不参与编译。`build.ps1` 分别构建窗口程序、命令行工具、传感器助手和风扇助手。
@@ -110,7 +110,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 只读传感器助手
 
-登录自启沿用当前用户 Run 键中的 `AWall` 兼容项，启动参数为 `--autostart`。桌面版会修复同一源码目录里的旧入口。手动和登录启动共用一次 `MainWindow.Startup`。已安装当前账户的只读服务且 `sensors.auto` 未设为 `off` 时，启动后调用 `SensorLink.StartService()`。从托盘唤回或切换分区不会再次触发自动连接。关闭自动监控开关或退出 ABox 可结束监控。测试、命令查询和普通启动不会发起 UAC。
+登录自启沿用当前用户 Run 键中的 `AWall` 兼容项，启动参数为 `--autostart`。桌面版会修复同一源码目录里的旧入口。手动和登录启动共用一次 `MainWindow.Startup`。已安装当前账户的只读服务且 `sensors.auto` 未设为 `off` 时，启动后调用 `SensorLink.StartService()`，自动恢复风扇调速时延后到释放控制之后。从托盘唤回或切换分区不会再次触发自动连接。关闭自动监控开关或退出 ABox 可结束监控。测试、命令查询和普通启动不会发起 UAC。
 
 首次启用时，`ABox.SensorSetup.exe` 经 UAC 授权，将内嵌的 `ABox.Sensors.exe` 和逐一核对过的 16 个依赖复制到 `%ProgramFiles%\ABox Sensors`。安装和卸载需使用同一个本机管理员账户。该目录由管理员和 SYSTEM 管理。安装器使用 [CreateService](https://learn.microsoft.com/windows/win32/api/winsvc/nf-winsvc-createservicew) 注册手动启动的 `ABoxSensors`，以 LocalSystem 单独运行，固定程序路径和所有者 SID。普通权限的该用户只有[启动及查询状态权限](https://learn.microsoft.com/windows/win32/services/service-security-and-access-rights)。升级桌面版保留已安装服务，如需更新服务请在设置中卸载并重新开启监控。
 
@@ -122,17 +122,21 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `SensorPacket` 对 AMD 优先取 `Core (Tctl/Tdie)`，其次为 Tdie、Package 和 Tctl，缺失时使用主板 CPU Core 并标明来源。NCT6687DR 的 System 通道报告主板温度。原始通道名、RPM、占空比和来源可从 `hardware.status` 的 `BoardSensors` 或 `fan.status` 的 `sensors` 查看。温度和转速不能识别实体接线。
 
+### 硬件控制的启用与恢复
+
+`settings.ini` 的 `control.light` 和 `control.fan` 分别保存控制参数、启用状态和运行版本对应的人工确认记录。风扇记录按 SYS_FAN 接口区分。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+
 ### 灯光会话
 
 `MsiLightPort` 只读检测微星 `MAG B850M MORTAR MAX WIFI (MS-7E92)`，要求 SMBIOS 中的主板版本为 `2.0`。`0DB0:0076` 是多个控制器共用的 USB 标识，还需匹配唯一接口、序列号前缀、HID 描述符和有效的 `0x50` 报告。控制器的最大特征报告为 761 字节，其中 `0x50` 的有效长度为 290 字节。
 
-`LightingSession` 在界面启用本次控制时记录原灯效。应用前重新读取当前报告，发现其他程序已修改就拒绝覆盖。只修改所选接口的临时设置，关闭持久化标志，保留其他字段。用户可选择主屏壁纸切换时取色一次，或 Windows 锁屏时关灯、解锁时恢复。手动设置会停止跟随壁纸。正常退出时尝试恢复，选择“仅释放”则保留当前灯效。控制器接受报告并不能证明灯具已连接或实体颜色正确。
+`LightingSession` 每次启用时记录原灯效。首次验证让所选灯光先变蓝，再变橙。自动恢复时将各接口最后应用的参数合并到新读取的报告，一次发送。预览和锁屏暂时关灯不会覆盖已保存的灯效。应用前重新读取当前报告，发现其他程序已修改就拒绝覆盖。只修改所选接口的临时设置，关闭持久化标志，保留其他字段。用户可选择主屏壁纸切换时取色一次，或 Windows 锁屏时关灯、解锁时恢复。手动设置会停止跟随壁纸。正常退出时尝试恢复，恢复失败时可选“仅释放”保留当前灯效。控制器接受报告并不能证明灯具已连接或实体颜色正确。
 
 写入时排除其他写入句柄，检查已知冲突进程和持久化标志。每次发送后核对完整 290 字节报告，回读未确认时暂停继续写入，恢复时只接受原始状态或本次已知状态。独立验证脚本在整个短时测试期间保留写入句柄，在 `finally` 中尝试恢复并再次核对。
 
 ### 风扇会话
 
-`FanCurve` 按 35、55、70、85 °C 四个点插值。预览与模拟无需控制库，保存在 `fan-curve.ini` 的曲线不会在下次启动时自动接管。实际控制要求同目录的 `ABox.Service.exe`、`lhm\LibreHardwareMonitorLib.dll` 及其依赖，还需要兼容的本机硬件访问驱动与权限。主窗口在用户确认单个普通机箱风扇的接线并启动校准后，才通过重定向的标准输入输出与助手通信。助手按需启动，不注册 Windows 服务。
+`FanCurve` 按 35、55、70、85 °C 四个点插值。预览与模拟无需控制库，旧版 `fan-curve.ini` 只用于首次读取预览曲线。调速前暂停 ABox 的只读助手并等待退出，助手仍在运行时拒绝接管。实际控制要求同目录的 `ABox.Service.exe`、`lhm\LibreHardwareMonitorLib.dll` 及其依赖，还需要兼容的本机硬件访问驱动与权限。界面取得接线确认后，通过重定向的标准输入输出与助手通信。首次校准收到 `RUN` 后还需人工确认实际转速变化。助手按需启动，不注册 Windows 服务。
 
 助手核对主板（MS-7E92，SMBIOS 主板版本 2.0）、NCT6687DR、指定 `SYS_FAN1–4` 的控制与测速通道及潜在冲突进程。只允许选择一路已核实为 PWM 的四针机箱风扇，禁止接入 CPU 风扇、水泵或分线器。确认框关闭时再次核对通道、曲线和页面状态。初始读数有效且满足校准条件后，全速验证约 5 秒。调速下限取 45% 和启动时占空比的较高值。CPU 温度达到 85 °C、反馈异常、心跳中断或主动停止时，已写入的会话会在 `finally` 中尝试交还控制。
 

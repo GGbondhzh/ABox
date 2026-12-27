@@ -5,6 +5,10 @@ using System.Linq;
 using System.Threading;
 
 namespace AWall {
+internal sealed class LightEffect {
+ public int Color=0xFF8800,Mode=2,Level=5;
+ internal bool Valid {get{return (Mode==0||Mode==2||Mode==4)&&Color>=0&&Color<=0xFFFFFF&&Level>=1&&Level<=5;}}
+}
 // Only session-scoped firmware effects. No EEPROM, advanced/per-LED or firmware reports.
 internal static class MsiLightReport {
  internal const int Size=290, Store=289;
@@ -101,7 +105,7 @@ internal sealed class LightingSession {
   throw new IOException("灯光回读未确认更改，请尝试恢复原灯效。");
  }
  void Send(byte[] report) {
-  if(!Enabled)throw new InvalidOperationException("请先在“本机”的“灯光”中启用本次控制。");
+  if(!Enabled)throw new InvalidOperationException("请先在“本机”的“灯光”中启用控制。");
   if(NeedsRecovery)throw new InvalidOperationException("上次设置尚未确认，请先恢复或释放控制。");
   if(!report.SequenceEqual(last)) {
    try {port.Replace(last,report);}
@@ -113,9 +117,19 @@ internal sealed class LightingSession {
   pending=null;
  }
  internal void Apply(int zone,int mode,int color,int brightness) {
-  if(!Enabled)throw new InvalidOperationException("请先在“本机”的“灯光”中启用本次控制。");
+  if(!Enabled)throw new InvalidOperationException("请先在“本机”的“灯光”中启用控制。");
   if(Suspended)throw new InvalidOperationException("锁屏期间暂停手动灯效。");
   Send(MsiLightReport.Change(last,zone,mode,color,brightness));
+ }
+ // Compose all saved ports on the freshly read report, never replay a previous raw HID report.
+ internal void ApplySaved(LightEffect[] effects){
+  if(!Enabled||Suspended||effects==null||effects.Length!=4)throw new InvalidOperationException("无法恢复灯光设置。");
+  var report=last;
+  for(int i=0;i<effects.Length;i++){
+   var e=effects[i];
+   if(e!=null)report=MsiLightReport.Change(report,i+1,e.Mode,e.Color,e.Level);
+  }
+  Send(report);
  }
  internal void Lock() {
   if(!Enabled || Suspended)return;

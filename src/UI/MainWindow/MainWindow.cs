@@ -220,7 +220,7 @@ public partial class MainWindow : Window {
   if(testMode){Hide();var a=Environment.GetCommandLineArgs();int at=Array.IndexOf(a,"--test-file");if(at>=0&&at+1<a.Length){string f=Path.GetFullPath(a[at+1]);items=new List<Item>{new Item(){Title=Path.GetFileName(f),Type=Item.TypeOf(f),File=f,Preview=""}};Bind();library.SelectedIndex=0;}if(a.Contains("--test-transitions"))TestTransitions();else if(a.Contains("--test-library"))TestLibrary();else RunTest();return;}
   if(DesktopIcons.RecoverAfterCrash())SetStatus("上次 ABox 隐藏桌面图标后异常退出，已恢复桌面图标。");
   RepairAutostart();wallpaper.ResetRotationClock();StartAutomation();
-  StartMonitoring(Environment.GetCommandLineArgs().Contains("--connect-sensors"));
+  RestoreControls(Environment.GetCommandLineArgs().Contains("--connect-sensors"));
   if(autostartLaunch)RestoreAfterLogin();else RestoreLayout();
  }
  // Create the window handle (tray, shell hooks) without showing the main window.

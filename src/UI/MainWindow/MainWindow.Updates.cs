@@ -15,7 +15,7 @@ public partial class MainWindow {
  void RegisterUpdateCommands(){
   commands.Register("app.update.status",null,"读取安装版本、最近一次检查结果和可更新的提交",delegate{
    return CommandResult.Success(updateHint.Text,new {state=updateState,revision=AppUpdate.Revision,
-    configuringService=sensorSetupBusy,hardwareControl=fanClient.Busy||LightsEnabled,
+    configuringService=sensorSetupBusy,hardwareControl=FanInUse||LightsEnabled||lightAttempt!=null,
     verifyingFiles=hashWork!=null||catalogBusy!=0||storageHashBusy!=0,recording=GameRecordingActive,
     latest=updateInfo==null?null:updateInfo.latest,count=updateInfo==null?0:updateInfo.count,
     summary=updateInfo==null?null:updateInfo.summary});
@@ -70,7 +70,7 @@ public partial class MainWindow {
  void EnsureCanRestart(){
   if(sensorSetupBusy)throw new InvalidOperationException("请等待传感器服务配置完成。");
   if(GameRecordingActive)throw new InvalidOperationException("请先结束游戏监控记录。");
-  if(boxStopped||exiting||fanClient.Busy||LightsEnabled||hashWork!=null||catalogBusy!=0||storageHashBusy!=0)
+  if(boxStopped||exiting||FanInUse||LightsEnabled||lightAttempt!=null||hashWork!=null||catalogBusy!=0||storageHashBusy!=0)
    throw new InvalidOperationException("请先释放硬件控制并结束文件校验，再检查更新。");
  }
  async void InstallUpdate(){

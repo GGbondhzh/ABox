@@ -1,0 +1,58 @@
+using System;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+namespace AWall {
+// Keep the applied values and the decision to resume them in one atomic settings entry.
+internal abstract class ControlSettings {
+ public string Revision;
+ public bool Enabled;
+ internal abstract bool Valid {get;}
+ internal abstract bool Confirmed {get;}
+ protected abstract void ForgetConfirmation();
+
+ internal static T Read<T>(string value,string revision) where T:ControlSettings,new(){
+  T result=null;
+  if(!String.IsNullOrEmpty(value)&&value.Length<=4096){
+   try{result=new JavaScriptSerializer{RecursionLimit=8}.Deserialize<T>(value);}
+   catch(ArgumentException){}catch(InvalidOperationException){}catch(OverflowException){}catch(FormatException){}
+  }
+  if(result==null||!result.Valid)result=new T();
+  if(String.IsNullOrEmpty(revision)||result.Revision!=revision){
+   result.ForgetConfirmation();
+   result.Revision=revision;
+  }
+  result.Enabled=result.Enabled&&result.Confirmed;
+  return result;
+ }
+ internal string Encode(){
+  if(!Valid||(Enabled&&!Confirmed))throw new InvalidOperationException("硬件控制设置无效。");
+  return new JavaScriptSerializer().Serialize(this);
+ }
+}
+internal sealed class FanSettings:ControlSettings {
+ public int Channel,VerifiedChannels;
+ public string Curve="balanced";
+ internal FanCurve Draft {get{return FanCurve.Preset(Curve)??FanCurve.Parse(Curve);}}
+ internal override bool Valid {get{return Channel>=0&&Channel<=4&&VerifiedChannels>=0&&VerifiedChannels<=15&&Draft!=null;}}
+ internal override bool Confirmed {get{return Channel>=1&&Channel<=4&&(VerifiedChannels&(1<<(Channel-1)))!=0;}}
+ protected override void ForgetConfirmation(){VerifiedChannels=0;}
+ internal void Accept(){VerifiedChannels|=1<<(Channel-1);Enabled=true;}
+}
+internal sealed class LightSettings:ControlSettings {
+ public bool Verified,Follow,OnLock;
+ public int Zone;
+ public LightEffect Preview=new LightEffect();
+ // Null means this port has never been set by the user. Leave it untouched on startup.
+ public LightEffect[] Applied=new LightEffect[4];
+ internal override bool Valid {get{return Zone>=0&&Zone<=4&&Preview!=null&&Preview.Valid&&Preview.Mode!=0&&
+  Applied!=null&&Applied.Length==4&&Applied.All(x=>x==null||x.Valid);}}
+ internal override bool Confirmed {get{return Verified&&Applied.Any(x=>x!=null);}}
+ protected override void ForgetConfirmation(){Verified=false;}
+ internal void Remember(int zone,LightEffect effect){
+  Zone=zone;
+  if(effect.Mode!=0)Preview=effect;
+  for(int i=0;i<4;i++)if(zone==0||zone==i+1)Applied[i]=effect;
+ }
+}
+}

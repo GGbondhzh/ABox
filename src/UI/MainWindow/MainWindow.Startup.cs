@@ -35,7 +35,7 @@ public partial class MainWindow {
   RefreshStartupCard();
   return Group("启动与监控",startupHint,
    Row("开机自动启动","登录 Windows 后在托盘启动 ABox，并恢复上次的壁纸。",autostartSwitch),
-   Row("启动 ABox 时监控主板","读取 CPU 和主板温度、风扇转速。监控期间无法校准风扇。",actions));
+   Row("启动 ABox 时监控主板","读取 CPU 和主板温度、风扇转速。启用风扇调速时会暂停只读监控。",actions));
  }
  void RefreshStartupCard(){
   sensorInstalled=SensorInstallation.Installed;
@@ -54,7 +54,7 @@ public partial class MainWindow {
  void RefreshMonitorStatus(){
   bool active=SensorLink.Active,automatic=monitorSwitch.IsChecked==true;
   string missing=active||automatic||sensorInstalled?null:SensorLink.Missing();
-  bool available=!sensorSetupBusy&&!testMode&&!fanClient.Busy;
+  bool available=!sensorSetupBusy&&!testMode&&!FanInUse;
   monitorSwitch.IsEnabled=removeSensors.IsEnabled=available;
   bool retry=automatic&&SensorLink.LastError!=null;
   monitorOnce.Content=retry?"重试监控":"仅本次监控";
@@ -62,7 +62,7 @@ public partial class MainWindow {
   monitorOnce.Visibility=showAction?Visibility.Visible:Visibility.Collapsed;
   monitorOnce.IsEnabled=available&&showAction&&missing==null;
   if(sensorSetupBusy)startupHint.Text="正在等待 Windows 授权和服务配置…";
-  else if(fanClient.Busy)startupHint.Text="风扇助手正在提供读数。释放控制后可开启主板监控。";
+  else if(FanInUse)startupHint.Text="风扇调速期间暂停只读监控，停用后按原设置恢复。";
   else if(SensorLink.Connecting)startupHint.Text=SensorLink.UsingService?"正在连接只读服务…":"等待 Windows 授权和传感器响应…";
   else if(active)startupHint.Text=automatic?"关闭窗口后继续监控，从托盘退出 ABox 后停止。":
    "本次监控已开启。退出 ABox 后停止，下次启动时不会自动开启。";
@@ -71,7 +71,7 @@ public partial class MainWindow {
    "仅本次监控需要临时授权。开启自动监控时，需授权安装只读服务。");
  }
  void StartMonitoring(bool manual){
-  if(testMode||boxStopped||exiting||fanClient.Busy||SensorLink.Active||sensorSetupBusy)return;
+  if(testMode||boxStopped||exiting||FanInUse||SensorLink.Active||sensorSetupBusy)return;
   if(updateState=="updating"){SetStatus("请等待应用更新完成。");return;}
   try{
    sensorInstalled=SensorInstallation.Installed;
@@ -83,7 +83,7 @@ public partial class MainWindow {
  }
  void SetMonitorStartup(bool on){
   if(testMode||boxStopped||sensorSetupBusy)return;
-  if(fanClient.Busy||updateState=="updating"){
+  if(FanInUse||updateState=="updating"){
    SetStatus("请先结束调速或等待更新完成。");RefreshStartupCard();return;
   }
   if(on&&!SensorInstallation.Installed){ConfigureSensors(true);return;}
@@ -117,7 +117,7 @@ public partial class MainWindow {
  }
  async void ConfigureSensors(bool install){
   if(testMode||boxStopped||sensorSetupBusy)return;
-  if(fanClient.Busy||updateState=="updating"){
+  if(FanInUse||updateState=="updating"){
    SetStatus("请先结束调速或等待更新完成。");RefreshStartupCard();return;
   }
   sensorSetupBusy=true;RefreshStartupCard();

@@ -75,6 +75,12 @@ public class LightingOffline {
   VerifyRecovery(original);
   var fake=new Fake{Data=original};
   var session=new LightingSession(fake);
+  var profile=new LightEffect[]{new LightEffect{Mode=4,Level=2,Color=0x331199},null,new LightEffect{Mode=0},null};
+  Reject(()=>session.ApplySaved(profile));
+  session.Enable();session.ApplySaved(profile);
+  Check(fake.Writes==1&&fake.Data[1]==4&&fake.Data[2]==0x33&&fake.Data[33]==0);
+  Check(fake.Data.Skip(17).Take(16).SequenceEqual(original.Skip(17).Take(16))&&fake.Data.Skip(49).SequenceEqual(original.Skip(49)));
+  session.Restore();Check(fake.Data.SequenceEqual(original));fake.Writes=0;
   Reject(()=>session.Apply(0,2,0xFF8800,5));session.Lock();session.Restore();
   session.Enable();Check(fake.Writes==0);
   session.Apply(2,2,0xFF8800,4);
