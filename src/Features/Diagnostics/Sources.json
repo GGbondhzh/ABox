@@ -24,7 +24,7 @@
     },
     {
       "id": "F02",
-      "title": "内存插槽、容量与速率",
+      "title": "内存检测 · 厂商、插槽、容量、速率与时序",
       "group": "本机",
       "samples": [
         "SB552AFF6D3",
@@ -37,9 +37,13 @@
         "界面提交 0a6d074": "https://github.com/irusanov/ZenTimings/blob/0a6d07403f6ab562ef9b503e2ed50816acdddb29/WPF/MainWindow.xaml.cs#L346-L353",
         "时序入口": "https://github.com/irusanov/ZenTimings/blob/0a6d07403f6ab562ef9b503e2ed50816acdddb29/WPF/MainWindow.xaml.cs#L568-L573",
         "核心提交 999cdb6": "https://github.com/irusanov/ZenStates-Core/blob/999cdb6dec5ccb6dcde37a02ad1d6d878cb55cbf/DRAM/MemoryConfig.cs#L266-L290",
-        "Windows 内存字段": "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory"
+        "Windows 内存字段": "https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory",
+        "SMBIOS Type 17 模组厂商编码": "https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.8.0.pdf#page=106",
+        "光威 24 GiB 参考档位": "https://pakt.cc/files/KITS_4.00_2026_RU.pdf#page=110",
+        "光威 6400 档位对照": "https://valid.x86.fr/2hsy00",
+        "AMD Ryzen Master SDK": "https://www.amd.com/en/developer/ryzen-master-monitoring-sdk.html"
       },
-      "check": "同料号两条各 16 GiB 应合计 32 GiB。缺失配置速度时不得用标称速度代替，更不能把它标作实时 MCLK 或 SPD 实测。"
+      "check": "同料号两条各 16 GiB 应合计 32 GiB。按插槽核对模组厂商。缺失配置速度时不得用标称速度代替。料号参考档位与控制器当前主时序分列。"
     },
     {
       "id": "F03",

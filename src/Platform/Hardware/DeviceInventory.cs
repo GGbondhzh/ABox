@@ -9,6 +9,7 @@ using Microsoft.Win32;
 namespace AWall {
 internal sealed class MemoryModule {
  public string Slot="",Bank="",Maker="",Part="",Kind="",RateUnit="";
+ public string MakerSource="Win32_PhysicalMemory.Manufacturer",Profile="";
  public uint Speed,Configured;
  public ulong Bytes;
  public static bool HasRate(uint speed){return speed>0&&speed!=65535&&speed!=UInt32.MaxValue;}
@@ -16,8 +17,10 @@ internal sealed class MemoryModule {
  public string Location{get{return (Slot+" "+Bank).Trim();}}
  public string Summary{
   get{
-   return String.Join(" ",new[]{Location,Maker,Part,Bytes>0?(Bytes/1073741824.0).ToString("0.##")+" GiB":"容量未知",
-    Kind,"配置 "+Rate(Configured)}.Where(t=>!String.IsNullOrWhiteSpace(t)));
+   string description=String.Join(" ",new[]{Location,Maker,Part,Bytes>0?(Bytes/1073741824.0).ToString("0.##")+" GiB":"容量未知",
+    Kind}.Where(t=>!String.IsNullOrWhiteSpace(t)));
+   string rate="配置 "+Rate(Configured);
+   return description+(Profile.Length>0?Environment.NewLine+rate+"  ·  参考时序 "+Profile:" "+rate);
   }
  }
 }
@@ -48,6 +51,10 @@ internal sealed class DeviceInventory {
     Part=Clean(r["PartNumber"]),Kind=MemoryType(Convert.ToUInt32(r["SMBIOSMemoryType"])),RateUnit=result.RateUnit,
     Speed=Convert.ToUInt32(r["Speed"]),Configured=Convert.ToUInt32(r["ConfiguredClockSpeed"]),Bytes=bytes==UInt64.MaxValue?0:bytes});
   });
+  byte[] table=null;
+  if(modules.Any(m=>MemorySpecs.NeedsMaker(m.Maker)))
+   Query("SELECT SMBiosData FROM MSSmBios_RawSMBiosTables",r=>table=r["SMBiosData"] as byte[],@"root\wmi");
+  MemorySpecs.Resolve(modules,table);
   result.SetModules(modules,complete);
   int slots=0;
   bool known=true;

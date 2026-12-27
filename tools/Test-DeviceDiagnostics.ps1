@@ -11,6 +11,8 @@ $files = @(
     'src\Platform\Hardware\GraphicsInventory.cs'
     'src\Platform\Hardware\SystemSensors.cs'
     'src\Platform\Hardware\DeviceInventory.cs'
+    'src\Platform\Hardware\MemorySpecs.cs'
+    'src\Platform\Hardware\RyzenTimings.cs'
     'src\Platform\Hardware\Nvme.cs'
     'src\Platform\Hardware\DiskLink.cs'
     'src\Platform\Hardware\AtaSmart.cs'
@@ -37,6 +39,56 @@ using System.Numerics;
 public static class DeviceTests {
  static void Check(bool ok,string test){if(!ok)throw new Exception(test);}
  static void Put(byte[] buf,int pos,uint value){Buffer.BlockCopy(BitConverter.GetBytes(value),0,buf,pos,4);}
+ static byte[] Dimm(string slot,string part,byte bank,byte vendor){
+  var record=new byte[46];
+  record[0]=17;record[1]=46;record[13]=64;
+  record[16]=1;record[17]=2;record[24]=3;record[26]=4;
+  record[44]=bank;record[45]=vendor;
+  return record.Concat(System.Text.Encoding.ASCII.GetBytes(slot+"\0Bank\0private-serial\0"+part+"   \0\0")).ToArray();
+ }
+ static void Memory(){
+  var a=new MemoryModule{Slot="DIMMA2",Bank="Bank",Part="same"};
+  var b=new MemoryModule{Slot="DIMMB2",Bank="Bank",Part="same"};
+  var modules=new List<MemoryModule>{a,b};
+  var first=Dimm("DIMMA2","same",8,0x13);
+  var second=Dimm("DIMMB2","same",0x80,0xAD);
+  MemorySpecs.Resolve(modules,new byte[]{0,4,0,0,0,0}.Concat(second).Concat(first).ToArray());
+  Check(a.Maker.StartsWith("Gloway")&&b.Maker.StartsWith("SK hynix")&&a.MakerSource.Contains("JEP106"),"Match identical parts by location, skip unrelated records");
+  a.Maker="";
+  for(int i=0;i<first.Length;i++)MemorySpecs.Resolve(modules,first.Take(i).ToArray());
+  MemorySpecs.Resolve(modules,first.Concat(first).ToArray());
+  MemorySpecs.Resolve(modules,Dimm("DIMMA2","mismatch",8,0x13));
+  Check(a.Maker==""&&!a.Summary.Contains("private-serial"),"Ignore duplicate, truncated and mismatched records");
+  a.Maker="Reported maker";b.Maker="0x0198000000";
+  MemorySpecs.Resolve(modules,first);
+  Check(a.Maker=="Reported maker"&&b.Maker.StartsWith("Kingston"),"Respect named maker and decode padded vendor bytes");
+  var glow=new MemoryModule{Slot="DIMMA2",Bank="Bank",Kind="DDR5",Bytes=24UL<<30,Part="VGM5UH64C32CG-DVDASM",Configured=6000,RateUnit="MT/s"};
+  var other=new MemoryModule{Slot="DIMMB2",Kind="DDR5",Bytes=24UL<<30,Part=glow.Part+"X"};
+  modules=new List<MemoryModule>{glow,other};
+  MemorySpecs.Resolve(modules,null);
+  Check(glow.MakerSource.EndsWith(".PartNumber")&&glow.Maker.StartsWith("Gloway")&&glow.Profile=="6400 MT/s \u00b7 32-39-39-102","Exact profile fallback");
+  Check(other.Profile==""&&other.Maker==""&&other.Configured==0,"No inference from a partial match");
+  var info=new DeviceInventory();info.SetModules(modules,true);
+  var sample=new HardwareSample{CapturedUtc=DateTime.UtcNow.ToString("o")};
+  var snap=DeviceSnapshot.Capture(sample,info);
+  var reading=new DiagnosticReadings();reading.Memory(info,"30-38-38-76");
+  Check(reading.ToString().Contains("30-38-38-76")&&reading.ToString().Contains(glow.Profile)&&
+   snap.Sheet.Contains(glow.Profile)&&snap.Sheet.Contains("6000 MT/s")&&!snap.Sheet.Contains("30-38-38-76")&&
+   snap.Fields.Count(f=>f.Source==glow.MakerSource)==1,"Distinct configuration, model profile and controller timings");
+  other.Part=glow.Part;other.Bytes=16UL<<30;
+  MemorySpecs.Resolve(modules,null);
+  Check(other.Profile=="","Conflicting capacity");
+  other.Bytes=glow.Bytes;other.Maker="Other";
+  MemorySpecs.Resolve(modules,null);
+  Check(other.Profile==""&&other.Maker=="Other","Conflicting manufacturer");
+  Check(RyzenTimings.Parse("GetMemCtrlTcl","GetMemCtrlTcl .......... 30 Memory clock cycles\r\n")==30&&
+   RyzenTimings.Parse("GetMemCtrlTcl","GetMemCtrlTrp ... 30 Memory clock cycles")==0&&
+   RyzenTimings.Parse("GetMemCtrlTcl","GetMemCtrlTcl ... Error 2")==0,"Validate AMD getter and units");
+  Check(RyzenTimings.Unpack(RyzenTimings.Pack(32,39,39,102))=="32-39-39-102"&&
+   RyzenTimings.Unpack(RyzenTimings.Pack(30,38,0,76))==null&&RyzenTimings.Unpack(RyzenTimings.Pack(30,38,38,255))==null&&
+   RyzenTimings.Unpack(1)==null&&RyzenTimings.Unpack(-1)==null,"Do not display errors or incomplete controller data");
+  Console.WriteLine("F02: SMBIOS matching, maker fallback, profile, privacy and controller timings passed.");
+ }
  static void Inventory(string folder){
   var info=new DeviceInventory{Bios="v1.0"};
   var a=new MemoryModule{Bytes=16UL<<30,Part="P-100",Slot="DIMM-B",Speed=4800,RateUnit="MT/s"};
@@ -177,11 +229,12 @@ public static class DeviceTests {
   Console.WriteLine("F13: capacity, separate remaining charge, mixed units and weighted aggregation passed.");
  }
  public static void Run(string folder,bool probe){
-  Inventory(folder);Storage();Monitor();Battery();
+  Inventory(folder);Memory();Storage();Monitor();Battery();
   if(!probe)return;
   foreach(string id in new[]{"F01","F02","F04","F09","F13"}){
    var reading=DiagnosticReadings.Read(id);
    Check(!String.IsNullOrWhiteSpace(reading.ToString()),"Missing result "+id);
+   if(id=="F02")Console.WriteLine(reading.ToString());
    Console.WriteLine(id+" read-only probe: "+(reading.Snapshot==null?reading.Sections.Count+" groups":reading.Snapshot.Fields.Count+" fields"));
   }
  }

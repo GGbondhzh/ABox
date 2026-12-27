@@ -102,6 +102,7 @@ internal sealed class SensorService : IDisposable {
   }
  }
  public static int Main(string[] args){
+  if(args.Length==1&&args[0]=="--memory-timings")return RyzenTimings.RunHelper();
   if(args.Length==2&&args[0]=="--service")return SensorWindowsService.RunAsSystem(args[1]);
   if(args.Length==1&&args[0]=="--verify-library"){
    try{

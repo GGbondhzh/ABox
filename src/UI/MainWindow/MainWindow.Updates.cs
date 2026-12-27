@@ -15,7 +15,7 @@ public partial class MainWindow {
  void RegisterUpdateCommands(){
   commands.Register("app.update.status",null,"读取安装版本、最近一次检查结果和可更新的提交",delegate{
    return CommandResult.Success(updateHint.Text,new {state=updateState,revision=AppUpdate.Revision,
-    configuringService=sensorSetupBusy,hardwareControl=FanInUse||LightsEnabled||lightAttempt!=null,
+    configuringService=sensorSetupBusy,readingTimings=memoryTimingBusy,hardwareControl=FanInUse||LightsEnabled||lightAttempt!=null,
     verifyingFiles=hashWork!=null||catalogBusy!=0||storageHashBusy!=0,recording=GameRecordingActive,benchmarking=diskBenchmarkWork!=null,
     latest=updateInfo==null?null:updateInfo.latest,count=updateInfo==null?0:updateInfo.count,
     summary=updateInfo==null?null:updateInfo.summary});
@@ -68,6 +68,7 @@ public partial class MainWindow {
   }catch(Exception e){if(!boxStopped)UpdateView("failed","检查失败   ·   "+e.GetBaseException().Message);}
  }
  void EnsureCanRestart(){
+  if(memoryTimingBusy)throw new InvalidOperationException("请等待内存时序读取完成。");
   if(diskBenchmarkWork!=null)throw new InvalidOperationException("请先停止磁盘测速并等待清理完成。");
   if(sensorSetupBusy)throw new InvalidOperationException("请等待传感器服务配置完成。");
   if(GameRecordingActive)throw new InvalidOperationException("请先结束游戏监控记录。");

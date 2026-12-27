@@ -13,6 +13,7 @@ using Microsoft.Win32;
 
 namespace AWall {
 public partial class MainWindow {
+ bool memoryTimingBusy;
  void BuildDeviceDiagnostics(DiagnosticPage p,string id){
   var statusLine=p.Note("正在读取设备…");
   var result=new StackPanel();p.Body.Children.Add(result);
@@ -21,20 +22,24 @@ public partial class MainWindow {
   var diff=p.Output("");diff.Visibility=Visibility.Collapsed;
   var details=p.Output("");details.Visibility=Visibility.Collapsed;
   DiagnosticReadings data=null;
+  Button timingButton=null;
   var actions=new List<Button>();
   bool pending=false,busy=false;
-  Action refresh=null;
-  refresh=async delegate{
+  Action<bool> acquire=null;
+  Action refresh=()=>acquire(false);
+  acquire=async requestTimings=>{
    if(!p.Active)return;
    if(busy){pending=true;return;}
    busy=true;
+   if(requestTimings)memoryTimingBusy=true;
    foreach(var action in actions)action.IsEnabled=false;
    result.Children.Clear();details.Visibility=diff.Visibility=Visibility.Collapsed;
    if(disks!=null)disks.Selector.Children.Clear();
-   statusLine.Text="正在读取设备…";statusLine.Visibility=Visibility.Visible;
+   statusLine.Text=requestTimings?"正在等待授权并读取内存控制器时序…":"正在读取设备…";statusLine.Visibility=Visibility.Visible;
    try{
-    data=await Task.Run(()=>DiagnosticReadings.Read(id));
+    data=await Task.Run(()=>DiagnosticReadings.Read(id,requestTimings));
     if(!p.Active)return;
+    if(timingButton!=null)timingButton.Visibility=data.CanReadTimings?Visibility.Visible:Visibility.Collapsed;
     statusLine.Text=data.Time.ToString("yyyy-MM-dd HH:mm:ss")+"   ·   "+data.Hint;
     if(data.Snapshot!=null){
      result.Children.Add(DiagnosticText(data.Snapshot.Sheet));
@@ -44,21 +49,43 @@ public partial class MainWindow {
      disks.Show(data.Disks,data.Time);
      statusLine.Visibility=Visibility.Collapsed;
      result.Children.Add(disks);
-    }else foreach(var section in data.Sections){
-     if(result.Children.Count>0)result.Children.Add(BoxDivider());
-     var table=new HardwareTable(this,BoxHeading(section.Title));
-     foreach(var row in section.Rows)table.Row(row.Key,row.Value);
-     table.Finish();result.Children.Add(table);
+    }else{
+     var slots=id=="F02"&&data.Sections.Count>2?new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Margin=new Thickness(-12,0,-12,0)}:null;
+     foreach(var section in data.Sections){
+      var table=new HardwareTable(this,BoxHeading(section.Title));
+      foreach(var row in section.Rows)table.Row(row.Key,row.Value);
+      table.Finish();
+      if(slots!=null&&section!=data.Sections[0]){
+       table.Margin=new Thickness(12,0,12,8);
+       slots.Children.Add(table);
+      }else{
+       if(result.Children.Count>0)result.Children.Add(BoxDivider());
+       result.Children.Add(table);
+      }
+     }
+     if(slots!=null){result.Children.Add(BoxDivider());result.Children.Add(slots);}
     }
     foreach(var action in actions)action.IsEnabled=true;
    }catch(Exception e){
     if(p.Active){statusLine.Text="读取设备失败。"+e.GetBaseException().Message;actions[0].IsEnabled=true;}
    }finally{
+    if(requestTimings)memoryTimingBusy=false;
     busy=false;
     if(pending){pending=false;refresh();}
    }
   };
   actions.Add(p.AddAction("刷新",refresh));
+  if(id=="F02"){
+   timingButton=p.AddAction("读取当前时序",delegate{
+    if(testMode||busy||boxStopped||exiting||!p.Active)return;
+    if(memoryTimingBusy){SetStatus("正在读取内存时序，请稍候。");return;}
+    if(updateState=="updating"||sensorSetupBusy||FanInUse){SetStatus("请先结束更新、服务配置或风扇调速。");return;}
+    acquire(true);
+   });
+   timingButton.Visibility=Visibility.Collapsed;
+   timingButton.ToolTip="管理员授权后通过本机 AMD Ryzen Master SDK 只读查询主时序，不调整内存参数";
+   actions.Add(timingButton);
+  }
   actions.Add(p.AddAction(id=="F01"?"复制配置单":disks!=null?"复制全部":"复制结果",delegate{
    Clipboard.SetText(data.ToString());SetStatus("已复制到剪贴板。");
   }));

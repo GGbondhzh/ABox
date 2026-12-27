@@ -45,12 +45,13 @@ internal sealed class DeviceSnapshot {
   snapshot.Add("内存槽数",info.Slots.ToString(),"Win32_PhysicalMemoryArray","个");
   foreach(var module in info.Modules){
    var slot="内存 "+(module.Location.Length>0?module.Location:"未知插槽")+" · ";
-   snapshot.Add(slot+"厂商",module.Maker,memory);
+   snapshot.Add(slot+"厂商",module.Maker,module.MakerSource);
    snapshot.Add(slot+"料号",module.Part,memory);
    snapshot.Add(slot+"类型",module.Kind,memory);
    snapshot.Add(slot+"容量",Number(module.Bytes),memory,"B");
    snapshot.Add(slot+"标称速率",MemoryModule.HasRate(module.Speed)?Number(module.Speed):"",memory+".Speed",module.RateUnit);
    snapshot.Add(slot+"配置速率",MemoryModule.HasRate(module.Configured)?Number(module.Configured):"",memory+".ConfiguredClockSpeed",module.RateUnit);
+   if(module.Profile.Length>0)snapshot.Add(slot+"参考时序",module.Profile,memory+".PartNumber · 型号资料");
   }
   var adapters=new List<string>();
   foreach(var card in sample.StaticGpus??sample.Gpus){

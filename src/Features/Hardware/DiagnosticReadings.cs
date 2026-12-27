@@ -13,6 +13,7 @@ internal sealed class DiagnosticReadings {
  public readonly List<Section> Sections=new List<Section>();
  public string Hint;
  public DeviceSnapshot Snapshot;
+ public bool CanReadTimings;
  public DiskReport[] Disks;
  public DateTime Time;
  Section Add(string title){
@@ -23,7 +24,7 @@ internal sealed class DiagnosticReadings {
   return Time.ToString("yyyy-MM-dd HH:mm:ss")+Environment.NewLine+String.Join(Environment.NewLine,Sections.Select(s=>
    s.Title+Environment.NewLine+String.Join(Environment.NewLine,s.Rows.Select(r=>r.Key+"   "+r.Value))))+Environment.NewLine+Hint;
  }
- internal static DiagnosticReadings Read(string id){
+ internal static DiagnosticReadings Read(string id,bool requestTimings=false){
   var data=new DiagnosticReadings();
   switch(id){
    case "F01":
@@ -32,7 +33,11 @@ internal sealed class DiagnosticReadings {
     data.Snapshot=DeviceSnapshot.Capture(devices,inventory);
     data.Hint="文本和长图只含设备规格。快照另存字段来源与时间、磁盘标识摘要，用于对比。均不导出序列号、账户和设备路径。";
     break;
-   case "F02":data.Memory(DeviceInventory.Read(true));break;
+   case "F02":
+    var memory=DeviceInventory.Read(true);
+    data.CanReadTimings=memory.Modules.Length>0&&RyzenTimings.Available();
+    data.Memory(memory,requestTimings&&data.CanReadTimings?RyzenTimings.Request():null);
+    break;
    case "F04":data.Drives(Nvme.Read());break;
    case "F09":data.Panels(PanelEdid.Read());break;
    case "F13":
@@ -43,17 +48,23 @@ internal sealed class DiagnosticReadings {
   data.Time=DateTime.Now;
   return data;
  }
- void Memory(DeviceInventory inventory){
-  Hint="来自 Win32_PhysicalMemory。速率沿用 SMBIOS 17 型记录的单位，3.1 起使用 MT/s。这里不测实时内存时钟或 SPD。";
-  var overview=Add(inventory.Modules.Length>0?"已识别 "+inventory.Modules.Length+" 条内存":"未读取到内存条信息");
+ internal void Memory(DeviceInventory inventory,string current){
+  Hint="主时序按 CL-tRCD-tRP-tRAS 排列，参考值按料号匹配。";
+  string slots=inventory.Slots.HasValue?"  ·  共 "+inventory.Slots+" 个插槽，可能空余 "+(inventory.Slots-inventory.Modules.Length)+" 个":"  ·  插槽总数未知";
+  var overview=Add(inventory.Modules.Length>0?"已识别 "+inventory.Modules.Length+" 条内存"+slots:"未读取到内存条信息");
   overview.Row("总容量",inventory.InstalledBytes>0?HardwareSampler.GiB(inventory.InstalledBytes)+"  ·  "+inventory.InstalledBytes+" B":"未完整报告容量");
-  overview.Row("插槽",inventory.Slots.HasValue?"共 "+inventory.Slots+" 个，可能空余 "+(inventory.Slots-inventory.Modules.Length)+" 个":"未报告完整拓扑");
+  if(inventory.Modules.Length==0)return;
+  overview.Row("当前主时序",current??(CanReadTimings?"点击“读取当前时序”，按提示授权一次":"未检测到兼容的 AMD Ryzen Master SDK 和运行中的驱动"));
   foreach(var module in inventory.Modules){
    var section=Add(module.Location.Length==0?"插槽未标明":module.Location);
-   section.Row("厂商",module.Maker);section.Row("料号",module.Part);
+   string maker=module.Maker;
+   if(module.MakerSource.Contains("JEP106"))maker+="  ·  JEDEC 编码";
+   if(module.MakerSource.EndsWith(".PartNumber",StringComparison.Ordinal))maker+="  ·  料号匹配";
+   section.Row("厂商",maker);section.Row("料号",module.Part);
    section.Row("容量 / 类型",(module.Bytes==0?"未知":HardwareSampler.GiB(module.Bytes))+"  ·  "+Known(module.Kind));
-   section.Row("固件标称",module.Rate(module.Speed)+"  ·  Speed");
-   section.Row("配置速率",module.Rate(module.Configured)+"  ·  ConfiguredClockSpeed");
+   section.Row("配置速率",module.Rate(module.Configured));
+   section.Row("参考时序",module.Profile.Length>0?module.Profile:"未匹配到此型号的时序资料");
+   section.Row("固件标称",module.Rate(module.Speed));
   }
  }
  static string Known(string value){return String.IsNullOrWhiteSpace(value)?"未知":value;}
