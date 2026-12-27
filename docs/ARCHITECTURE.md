@@ -124,7 +124,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 硬件控制的启用与恢复
 
-`settings.ini` 的 `control.light` 和 `control.fan` 分别保存控制参数、启用状态和运行版本对应的人工确认记录。风扇记录按 SYS_FAN 接口区分。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 的 `control.light` 和 `control.fan` 分别保存控制参数、启用状态和运行版本对应的人工确认记录。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 
@@ -136,9 +136,13 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 风扇会话
 
-`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，旧版 `fan-curve.ini` 只用于首次读取预览曲线。调速前暂停 ABox 的只读助手并等待退出，助手仍在运行时拒绝接管。实际控制要求同目录的 `ABox.Service.exe`、`lhm\LibreHardwareMonitorLib.dll` 及其依赖，还需要兼容的本机硬件访问驱动与权限。界面取得接线确认后，通过重定向的标准输入输出与助手通信。首次校准收到 `RUN` 后还需人工确认实际转速变化。助手按需启动，不注册 Windows 服务。
+`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，旧版 `fan-curve.ini` 只用于首次读取预览曲线。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息只接受已知通道、PWM 和经过校验的曲线。助手通过固定版本 LHM 和 HAWK 控制一路，每秒回传整个主板的转速及占空比。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
 
-助手核对主板（MS-7E92，SMBIOS 主板版本 2.0）、NCT6687DR、指定 `SYS_FAN1–4` 的控制与测速通道及潜在冲突进程。只允许选择一路已核实为 PWM 的四针机箱风扇，禁止接入 CPU 风扇、水泵或分线器。确认框关闭时再次核对通道、曲线和页面状态。初始读数有效且满足校准条件后，全速验证约 5 秒。调速下限取 45% 和启动时占空比的较高值。调速期间，CPU 温度达到或超过 85 °C 时保持 100% 占空比。持续高温时即使温度数值不变也继续控制，仍检查转速更新和占空比反馈。降温后按曲线逐步降低占空比，每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
+助手核对 MS-7E92（SMBIOS 主板版本 2.0）、NCT6687DR、测速与控制的标识和名称。风扇页采用本机 MSI Center 酷冷指南的七路布局。[固定版本 LHM 的通道表](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L656-L684)中，`SYS_FAN1–4` 对应索引 10–13，CPU 为 0，水泵为 1，EZ Conn 为 3。水泵的测速名为 `Pump Fan #1`，控制名为 `Pump Fan`。ABox 保留机箱接口设置编号 1–4，CPU 和水泵为 5、6，EZ Conn 仅监测。芯片通用的 Chipset 和 SYS 5、6 只保留在原始数据中。
+
+MSI Center 应用（`DCv2`）、FanControl 或独立 LHM 运行时禁止调速。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和启动时占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
+
+运行期间主板 CPU Core 达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
 
 LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs#L1193-L1279)会在这些通道重写整条曲线，只保存一个原始值。助手在打开设备之前检查[直接 PWM 实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/master/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs)的接口和通道映射字段，遇到旧实现或无法识别的库拒绝校准。结构校验不能代替实机验证。
 

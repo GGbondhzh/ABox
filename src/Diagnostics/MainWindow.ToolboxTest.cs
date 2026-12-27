@@ -175,6 +175,26 @@ public partial class MainWindow {
   if(!TestElements<Slider>(views["fans"]).SequenceEqual(fanDials)||
      TestElements<TextBlock>(views["fans"]).Any(t=>t.Text.Contains("模拟 CPU")||t.Text.Contains("目标占空比")))
    throw new InvalidOperationException("Unexpected fan simulator or missing curve controls");
+  if(fanPorts.Length!=7||fanPorts[6].IsEnabled||fanRun.IsEnabled)
+   throw new InvalidOperationException("Unexpected fan port list or test mode could start control");
+  var sample=new SensorPacket{Source="offline"};
+  sample.Add(FanPort.SuperIo+"/fan/0","CPU Fan",909);
+  sample.Add(FanPort.SuperIo+"/fan/1","Pump Fan #1",3234);
+  sample.Add(FanPort.SuperIo+"/control/1","Pump Fan",100);
+  sample.Add(FanPort.SuperIo+"/fan/10","System Fan #1",0);
+  BoardTelemetry.Session(true);
+  try{
+   BoardTelemetry.Publish(sample,sample.FormatFans());
+   fanPorts[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanSettings.Channel!=FanPort.Pump||fanDials[0].Minimum!=90||fanDraft[0]<90||
+      fanSpeeds[0].Text!="909 RPM"||fanSpeeds[1].Text!="3234 RPM"||fanDuties[1].Text!="100%"||
+      fanSpeeds[2].Text!="0 RPM"||fanSpeeds[3].Text!="—"||fanRun.IsEnabled)
+    throw new InvalidOperationException("Pump selection, RPM, duty or missing values incorrect");
+   fanDials[0].Value=90;
+   fanPorts[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanSettings.Channel!=FanPort.Cpu||fanDials[0].Minimum!=45||fanDraft[0]!=50)
+    throw new InvalidOperationException("CPU curve inherited pump settings");
+  }finally{BoardTelemetry.Session(false);}
   foreach(string tab in new[]{"fans","lighting"}){
    var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();
    if(buttons.Count(b=>Equals(b.Content,"启用"))!=1||
@@ -200,6 +220,14 @@ public partial class MainWindow {
   fan=ControlSettings.Read<FanSettings>(saved,"next");
   if(fan.Enabled||fan.Confirmed||fan.Channel!=4||fan.Curve!="49,55,72,100")
    throw new InvalidOperationException("Fan approval survived an update or lost its draft");
+  fan.Channel=FanPort.Cpu;fan.SetDraft(FanCurve.Preset("performance"));fan.Accept();
+  fan.Enabled=false;fan.Channel=FanPort.Pump;
+  fan.SetDraft(FanCurve.Parse("90,91,97,100"));
+  fan=ControlSettings.Read<FanSettings>(fan.Encode(),"next");
+  if(fan.Confirmed||fan.Draft[0]!=90||fan.CpuCurve!="performance"||fan.Curve!="49,55,72,100")
+   throw new InvalidOperationException("CPU and pump settings mixed");
+  fan.PumpCurve="55,60,70,100";
+  if(fan.Valid)throw new InvalidOperationException("Unsafe pump curve");
   var light=ControlSettings.Read<LightSettings>(null,"first");
   light.Remember(1,new LightEffect{Mode=4,Color=0x33EE99,Level=2});
   light.Remember(3,new LightEffect{Mode=0});

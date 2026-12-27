@@ -33,7 +33,7 @@ public partial class MainWindow {
  // The first action permits a bounded trial only. Neither the driver's feedback nor
  // closing the window counts as a human confirmation of a physical change.
  bool VerifyControl(string title,string instructions,string running,string question,
-                    CancellationTokenSource attempt,Func<Task> trial,Func<bool> stillValid){
+                    CancellationTokenSource attempt,Func<Task> trial,Func<bool> stillValid,bool resume=true,Func<string> feedback=null){
   var dialog=new Window{Title=title,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
    ShowInTaskbar=false,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.Height,
    Width=452,FontFamily=FontFamily,UseLayoutRounding=true};
@@ -42,6 +42,8 @@ public partial class MainWindow {
   var content=new StackPanel{Margin=new Thickness(24,20,24,20)};
   content.Children.Add(BoxHeading(title));
   var text=BoxText(instructions,14);text.LineHeight=23;text.MinHeight=92;content.Children.Add(text);
+  var live=BoxText("",13,"Accent",true);
+  if(feedback!=null)content.Children.Add(live);
   var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
    Margin=new Thickness(0,22,0,0)};
   var cancel=BoxButton("取消",delegate{dialog.DialogResult=false;});
@@ -54,6 +56,7 @@ public partial class MainWindow {
   Func<bool> expired=()=>elapsed.Elapsed.TotalSeconds>=(ready?30:45);
   var check=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
   check.Tick+=delegate{
+   if(started&&feedback!=null)live.Text=feedback();
    if(dialog.IsVisible&&(attempt.IsCancellationRequested||boxStopped||exiting||expired()||
       (ready&&!stillValid()))){
     attempt.Cancel();
@@ -73,7 +76,7 @@ public partial class MainWindow {
     if(!dialog.IsVisible||attempt.IsCancellationRequested)return;
     if(expired()||!stillValid()){dialog.DialogResult=false;return;}
     elapsed.Restart();
-    text.Text=question+"\n\n30 秒内未确认将自动取消。确认后，ABox 会在下次启动时恢复控制。点击「停用」可关闭自动恢复。";
+    text.Text=question+"\n\n30 秒内未确认将自动取消。"+(resume?"确认后，ABox 会在下次启动时恢复控制。点击「停用」可关闭自动恢复。":"本次退出后交还控制，下次启动需手动启用。");
     cancel.Content="没有变化，取消";accept.Content="已观察到变化，启用";
     ready=true;accept.IsEnabled=true;cancel.Focus();
    }catch(Exception ex){

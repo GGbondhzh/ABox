@@ -6,6 +6,8 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $test = @'
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Web.Script.Serialization;
 using AWall;
 class DirectPwm {
  public int[] FAN_CONTROL_MODE_BIT=new int[16];
@@ -32,11 +34,19 @@ class FanTests : IFanDevice {
  public Func<int,double> Temperature=t=>40+t%8;
  public List<string> Messages=new List<string>();
  public double Cpu{get{return Temperature(Tick);}}
- public double? Board{get{return 35;}}
+ public int Channel{get;set;}
+ public SensorPacket Sensors{get{
+  var s=new SensorPacket{Core=Cpu,Board=35};
+  foreach(var port in FanPort.Ports){
+   s.Add(port.RpmId,port.RpmName,port.Channel==Channel?Rpm:0);
+   s.Add(port.DutyId,port.DutyName,port.Channel==Channel?Duty:50);
+  }
+  return s;
+ }}
  public double Duty{get;private set;}
  public double Rpm{get{return NoRpmChange?800:FreezeRpm&&Tick>=8?1608:Duty*16+Tick;}}
  public List<int> History=new List<int>();
- public FanTests(){Duty=57;}
+ public FanTests(int channel=4){Channel=channel;Duty=channel==FanPort.Pump?100:57;}
  public void Sample(){if(FailSensor&&Tick==7)throw new InvalidOperationException();}
  public void Set(int n){
   Check(Messages.Count>0&&Messages[0]=="ARMED");
@@ -45,17 +55,17 @@ class FanTests : IFanDevice {
   if(!Stuck||Tick<6)Duty=n;
  }
  public void Restore(){Restores++;if(FailRestore)throw new InvalidOperationException();}
- static void Check(bool ok){if(!ok)throw new Exception("Fan test failed");}
+ static void Check(bool ok,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){if(!ok)throw new Exception("Fan test failed on line "+line);}
  void Run(bool shouldFail){
   bool failed=false;
   try{
-   FanSession.Run(this,FanCurve.Preset("silent"),()=>Tick<End,()=>Tick++,Messages.Add);
+   FanSession.Run(this,FanCurve.Preset("silent",Channel),()=>Tick<End,()=>Tick++,Messages.Add);
   }catch(InvalidOperationException){failed=true;}
   Check(shouldFail==failed);
-  Check(Restores==(End==0?0:1));
+  Check(Restores==(Messages.Contains("ARMED")?1:0));
   var receipt=new FanReceipt();
   foreach(var message in Messages)receipt.Accept(message.Split(' ')[0]);
-  Check(receipt.Result==(End==0?"bios":FailRestore?"unconfirmed":"release_requested"));
+  Check(receipt.Result==(Restores==0?"bios":FailRestore?"unconfirmed":"release_requested"));
  }
  public static void Main(){
   Check(LocalFanDevice.SupportsDirectPwm(typeof(DirectPwm)));
@@ -73,13 +83,29 @@ class FanTests : IFanDevice {
   Check(!ticket.Valid(2,original,true,true));
   int ch;FanCurve parsed;
   Check(FanApproval.Decode("CONFIRM PWM 2 "+original,out ch,out parsed)&&ch==2);
-  foreach(string bad in new[]{"CONFIRM DC 2 ","CONFIRM UNKNOWN 2 ","CONFIRM 2 ","CONFIRM PWM 0 ","CONFIRM PWM 5 "})
+  foreach(string bad in new[]{"CONFIRM DC 2 ","CONFIRM UNKNOWN 2 ","CONFIRM 2 ","CONFIRM PWM 0 ","CONFIRM PWM 6 ","CONFIRM PWM 7 "})
    Check(!FanApproval.Decode(bad+original,out ch,out parsed));
+  Check(FanApproval.Decode("CONFIRM PWM 5 "+original,out ch,out parsed)&&ch==FanPort.Cpu);
+  Check(FanApproval.Decode("CONFIRM PWM 6 90,92,96,100",out ch,out parsed)&&ch==FanPort.Pump);
+  Check(!new FanApproval(6,original).Valid(6,original,true,false));
+  Check(FanPort.Ports.Length==7&&FanPort.Find(0)==null&&FanPort.Find(7)==null);
+  var readings=new SensorPacket();
+  readings.Add("/lpc/nct6687dr/0/fan/1","Pump Fan #1",3234);
+  readings.Add("/lpc/nct6687dr/0/control/1","Pump Fan",100);
+  readings.Add("/lpc/nct6687dr/0/fan/10","System Fan #1",0);
+  var pump=FanPort.Find(FanPort.Pump);
+  Check(pump.Rpm(readings)==3234&&pump.Duty(readings)==100);
+  Check(FanPort.Find(1).Rpm(readings)==0&&FanPort.Find(2).Rpm(readings)==null);
+  Check(FanPort.Find(FanPort.Cpu).RpmId==FanPort.SuperIo+"/fan/0"&&pump.DutyId==FanPort.SuperIo+"/control/1");
+  Check(FanPort.Find(4).DutyId==FanPort.SuperIo+"/control/13"&&FanPort.Ports[6].RpmId==FanPort.SuperIo+"/fan/3");
+  Check(FanConflict.Reason("MSI.CentralServer",true)==null&&FanConflict.Reason("DCv2",false)!=null);
+  Check(FanConflict.Reason("ABox.Sensors",true)!=null&&FanConflict.Reason("ABox.Sensors",false)==null);
+  Check(FanConflict.Reason("FanControl",false)!=null);
   const string maker="Micro-Star International Co., Ltd.",model="MAG B850M MORTAR MAX WIFI (MS-7E92)";
-  Check(LocalFanDevice.SupportedBoard(maker,model,"2.0"));
-  Check(!LocalFanDevice.SupportedBoard(maker,model,"1.0"));
-  Check(!LocalFanDevice.SupportedBoard(maker,model,null));
-  Check(!LocalFanDevice.SupportedBoard(maker,"MS-7E61","2.0"));
+  Check(FanPort.SupportedBoard(maker,model,"2.0"));
+  Check(!FanPort.SupportedBoard(maker,model,"1.0"));
+  Check(!FanPort.SupportedBoard(maker,model,null));
+  Check(!FanPort.SupportedBoard(maker,"MS-7E61","2.0"));
   var aborted=new FanReceipt();
   aborted.Accept("ERROR");Check(aborted.Result=="unconfirmed");
   aborted.Accept("ARMED");aborted.Accept("RUN");aborted.Accept("ERROR");
@@ -114,9 +140,22 @@ class FanTests : IFanDevice {
   Check(hot.Tick==hot.End&&hot.Messages.Count==hot.End+2&&hot.Messages[hot.End+1]=="RELEASE");
   for(int t=7;t<73;t++){
    var fields=hot.Messages[t+1].Split(' ');
-   Check(fields[0]=="RUN"&&fields[5]=="100");
+   Check(fields[0]=="RUN"&&fields[1]=="100");
   }
-  Check(hot.Messages[74].Split(' ')[5]=="95"&&hot.Duty==57);
+  Check(hot.Messages[74].Split(' ')[1]=="95"&&hot.Duty==57);
+  var cpu=new FanTests(FanPort.Cpu);cpu.Run(false);
+  var water=new FanTests(FanPort.Pump){End=26,Temperature=t=>t<19?40+t%6:85};
+  water.Run(false);
+  Check(water.History.Take(3).SequenceEqual(new[]{100,90,100})&&water.History.Min()>=90&&water.History.Last()==100);
+  var last=water.Messages[water.Messages.Count-2].Split(new[]{' '},4);
+  var packet=new JavaScriptSerializer().Deserialize<SensorPacket>(last[3]);
+  Check(last[0]=="RUN"&&pump.Rpm(packet)>0&&pump.Duty(packet)==100&&packet.Rpm.Count==7&&packet.Duty.Count==7);
+  new FanTests(FanPort.Pump){NoRpmChange=true}.Run(true);
+  new FanTests(FanPort.Pump){End=6}.Run(false);
+  new FanTests(FanPort.Pump){Temperature=t=>t>=6?75:45}.Run(true);
+  var tooHot=new FanTests(FanPort.Pump){Temperature=t=>65};tooHot.Run(true);
+  Check(tooHot.History.Count==0);
+  var idle=new FanTests{Duty=0};idle.Run(true);Check(idle.History.Count==0);
   var stale=new FanTests{End=35,Temperature=t=>t<7?40+t:85,FreezeRpm=true};
   stale.Run(true);
   Check(stale.Tick==28);
@@ -128,14 +167,14 @@ class FanTests : IFanDevice {
   new FanTests{FailRestore=true}.Run(true);
   new FanTests{FailSensor=true}.Run(true);
   new FanTests{Stuck=true}.Run(true);
-  Console.WriteLine("PASS: direct PWM API guard, curves, confirmation, PWM, board version, receipt ordering, calibration, heartbeat, sustained full speed, cooldown, sensor, write and recovery failures");
+  Console.WriteLine("PASS: seven ports, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
  }
 }
 '@
 $source = Join-Path $out 'FanTests.cs'
 $binary = Join-Path $out 'FanTests.exe'
 Set-Content -LiteralPath $source -Value $test -Encoding UTF8
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
 if ($LASTEXITCODE -ne 0) { throw 'Fan test compile failed' }
 & $binary
 if ($LASTEXITCODE -ne 0) { throw 'Fan tests failed' }

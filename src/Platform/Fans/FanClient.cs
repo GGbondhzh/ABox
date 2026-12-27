@@ -1,8 +1,15 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Microsoft.Win32.SafeHandles;
 
 namespace AWall {
 // Interpret only protocol tokens. Messages, including localized errors, are display text.
@@ -23,16 +30,26 @@ internal sealed class FanReceipt {
  }
 }
 internal sealed class FanClient {
- Process child;
+ Task session;
  volatile string feedback="",failure="";
- volatile bool finished;
  FanReceipt receipt;
- bool stopping;
- int channel;
+ volatile bool stopping;
+ volatile int heartbeat;
+ FanPort port;
  string approvedCurve;
- public string ActiveCurve {get{return State=="active"?"SYS_FAN"+channel+" "+approvedCurve+" %":null;}}
- public bool Busy{get{return child!=null;}}
- public bool Running{get{return State=="active"&&!finished&&failure.Length==0&&!child.HasExited;}}
+ public string ActiveCurve {get{return State=="active"?port.Name+" "+approvedCurve+" %":null;}}
+ public bool Busy{get{return session!=null;}}
+ public bool Running{get{return State=="active"&&!session.IsCompleted&&failure.Length==0;}}
+ public static bool Elevated {get{
+  using(var self=WindowsIdentity.GetCurrent())return new WindowsPrincipal(self).IsInRole(WindowsBuiltInRole.Administrator);
+ }}
+ public static bool SupportedBoard {get{
+  try{
+   using(var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
+    return key!=null&&FanPort.SupportedBoard(key.GetValue("BaseBoardManufacturer") as string,
+     key.GetValue("BaseBoardProduct") as string,key.GetValue("BaseBoardVersion") as string);
+  }catch(Exception){return false;}
+ }}
  public static bool ReaderRunning(){
   var readers=Process.GetProcessesByName("ABox.Sensors");
   foreach(var reader in readers)reader.Dispose();
@@ -51,25 +68,63 @@ internal sealed class FanClient {
  }
  public void Begin(FanApproval approval,bool confirmedPwm){
   if(Busy||!approval.Valid(approval.Channel,approval.Curve,confirmedPwm,false)||Missing()!="")throw new InvalidOperationException("调速助手不可用。");
-  var proc=new Process{StartInfo=new ProcessStartInfo(AppPaths.InBase("ABox.Service.exe"),"--fan-session"){
-   WorkingDirectory=AppPaths.BaseDir,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
-   RedirectStandardOutput=true,StandardOutputEncoding=new UTF8Encoding(false)}};
-  proc.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){
-   if(!Object.ReferenceEquals(child,sender))return;
-   if(e.Data==null){finished=true;return;}
-   try{Message(e.Data);}catch(Exception){failure="调速助手返回了无效反馈，正在退出。";}
-  };
+  feedback=Elevated?"正在核对主板与通道…":"等待 Windows 授权…";failure="";stopping=false;
+  port=FanPort.Find(approval.Channel);approvedCurve=approval.Curve.ToString();
+  receipt=new FanReceipt();heartbeat=Environment.TickCount;
+  BoardTelemetry.Session(true);
+  try{session=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
+  catch{BoardTelemetry.Session(false);throw;}
+ }
+ [DllImport("kernel32.dll")]static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out uint pid);
+ bool Live{get{return !stopping&&unchecked((uint)(Environment.TickCount-heartbeat))<4000u;}}
+ static void Send(NamedPipeServerStream pipe,string text){
+  var bytes=Encoding.UTF8.GetBytes(text+"\n");
+  if(!pipe.WriteAsync(bytes,0,bytes.Length).Wait(1500))throw new IOException("调速通信超时。");
+ }
+ void Work(){
+  bool requested=false;
   try{
-   if(!proc.Start())throw new IOException("无法启动助手。");
-   feedback="正在核对主板与通道…";failure="";finished=stopping=false;channel=approval.Channel;
-   approvedCurve=approval.Curve.ToString();receipt=new FanReceipt();child=proc;
-   BoardTelemetry.Session(true);
-   proc.BeginOutputReadLine();
-   proc.StandardInput.WriteLine("CONFIRM PWM "+channel+" "+approval.Curve);
-  }catch{
-   if(child!=null){Stop();DisposeProcess();}else proc.Dispose();
-   throw;
-  }
+   string token=Guid.NewGuid().ToString("N");
+   var security=new PipeSecurity();
+   security.SetAccessRuleProtection(true,false);
+   using(var self=WindowsIdentity.GetCurrent())
+    security.AddAccessRule(new PipeAccessRule(self.User,PipeAccessRights.FullControl,AccessControlType.Allow));
+   security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid,null),PipeAccessRights.FullControl,AccessControlType.Deny));
+   using(var pipe=new NamedPipeServerStream("ABox.Fans."+token,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,16384,4096,security)){
+    if(!Live)return;
+    var start=new ProcessStartInfo(AppPaths.InBase("ABox.Service.exe"),"--fan-session "+token){
+     WorkingDirectory=AppPaths.BaseDir,UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden};
+    using(var worker=Process.Start(start)){
+     if(!Live)return;
+     feedback="正在核对主板与通道…";
+     uint pid;
+     if(!pipe.WaitForConnectionAsync().Wait(6000)||!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out pid)||
+        pid!=(uint)worker.Id)throw new IOException("无法验证调速助手，请使用当前账户授权。");
+     if(!Live)return;
+     requested=true;
+     Send(pipe,"CONFIRM PWM "+port.Channel+" "+approvedCurve);
+     using(var reader=new StreamReader(pipe,Encoding.UTF8,false,4096,true)){
+      bool sentStop=false;
+      int sent=heartbeat;
+      while(true){
+       var read=reader.ReadLineAsync();
+       var timer=Stopwatch.StartNew();
+       while(!read.Wait(100)){
+        if(timer.ElapsedMilliseconds>8000)throw new IOException("调速助手未响应。");
+        if(sentStop)continue;
+        if(!Live){Send(pipe,"STOP");sentStop=true;}
+        else if(sent!=heartbeat){sent=heartbeat;Send(pipe,"PING");}
+       }
+       if(read.Result==null)break;
+       Message(read.Result);
+      }
+     }
+    }
+   }
+  }catch(System.ComponentModel.Win32Exception ex){
+   failure=ex.NativeErrorCode==1223?"已取消调速授权。":ex.Message;
+  }catch(Exception ex){failure=ex.GetBaseException().Message;}
+  finally{if(!requested)Message("NOOP");}
  }
  void Message(string line){
   if(line.StartsWith("ERROR ")){failure=line.Substring(6);return;}
@@ -78,39 +133,30 @@ internal sealed class FanClient {
    feedback=line=="ARMED"?"准备校准…":line=="NOOP"?"本次未接管。":"已请求交还控制，请核对风扇转速。";
    return;
   }
-  string[] fields=line.Split(' ');
-  if(fields.Length!=7||(fields[0]!="CAL"&&fields[0]!="RUN"))throw new InvalidDataException();
+  string[] fields=line.Split(new[]{' '},4);
+  if(fields.Length!=4||(fields[0]!="CAL"&&fields[0]!="RUN"))throw new InvalidDataException();
+  var detail=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=5}.Deserialize<SensorPacket>(fields[3]);
+  if(!detail.Core.HasValue||!port.Rpm(detail).HasValue||!port.Duty(detail).HasValue)throw new InvalidDataException();
+  BoardTelemetry.Publish(detail,detail.FormatFans());
+  feedback=port.Name+(fields[0]=="CAL"?" 校准中":" 运行中")+" · "+port.Rpm(detail)+" RPM · 目标 "+fields[1]+"% · 保护下限 "+fields[2]+"%";
   receipt.Accept(fields[0]);
-  double cpu=Double.Parse(fields[1],CultureInfo.InvariantCulture);
-  double? board=fields[2]=="-"?(double?)null:Double.Parse(fields[2],CultureInfo.InvariantCulture);
-  string fans="SYS_FAN"+channel+"   "+fields[3]+" RPM   ·   反馈 "+fields[4]+"%";
-  var detail=new SensorPacket{Source="LHM · 本地助手",Core=cpu,Board=board};
-  double rpm;
-  if(Double.TryParse(fields[3],NumberStyles.Float,CultureInfo.InvariantCulture,out rpm)&&rpm>=0&&rpm<50000)
-   detail.Rpm["SYS_FAN"+channel]=(int)Math.Round(rpm);
-  BoardTelemetry.Publish(detail,fans);
-  feedback=(fields[0]=="CAL"?"校准中 · 全速验证":"运行中 · 目标 "+fields[5]+"%")+"   ·   起始保护下限 "+fields[6]+"%";
  }
  public void Pulse(){
   if(!Busy)return;
-  if(finished){DisposeProcess();return;}
-  if(failure.Length>0){Stop();return;}
-  if(!stopping)try{child.StandardInput.WriteLine("PING");}catch(IOException){Stop();}
+  if(session.IsCompleted){session=null;BoardTelemetry.Session(false);return;}
+  if(failure.Length>0)Stop();
+  heartbeat=Environment.TickCount;
  }
  public void Stop(){
   if(!Busy||stopping)return;
   stopping=true;feedback="正在释放风扇控制…";
-  try{child.StandardInput.Close();}catch(IOException){}
- }
- void DisposeProcess(){
-  child.Dispose();child=null;BoardTelemetry.Session(false);
  }
  public void Close(){
   if(!Busy)return;
   Stop();
-  // Do not kill a worker that may still need to restore firmware control.
-  if(child.WaitForExit(1800))child.WaitForExit();
-  DisposeProcess();
+  // Never terminate the helper while it may be restoring firmware control.
+  session.Wait(2200);
+  BoardTelemetry.Session(false);
  }
 }
 }

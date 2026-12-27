@@ -9,31 +9,33 @@ internal sealed class FanApproval {
  public readonly FanCurve Curve;
  public FanApproval(int channel,FanCurve curve){Channel=channel;Curve=curve;}
  public bool Valid(int channel,FanCurve curve,bool confirmedPwm,bool unavailable){
-  return !unavailable&&confirmedPwm&&Channel>=1&&Channel<=4&&Channel==channel&&
-   Curve!=null&&Object.ReferenceEquals(Curve,curve);
+  return !unavailable&&confirmedPwm&&FanPort.Find(Channel)!=null&&Channel==channel&&
+   Curve!=null&&Curve[0]>=FanCurve.MinimumFor(channel)&&Object.ReferenceEquals(Curve,curve);
  }
  public static bool Decode(string line,out int channel,out FanCurve curve){
   string[] fields=(line??"").Split(' ');
   channel=0;curve=null;
   if(fields.Length!=4||fields[0]!="CONFIRM"||fields[1]!="PWM"||
-     !Int32.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out channel)||channel<1||channel>4)return false;
+     !Int32.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out channel)||FanPort.Find(channel)==null)return false;
   curve=FanCurve.Parse(fields[3]);
-  return curve!=null;
+  return curve!=null&&curve[0]>=FanCurve.MinimumFor(channel);
  }
 }
 // The curve editor and the fan worker share the same validated points.
 internal sealed class FanCurve {
- public const int Minimum=45, FullSpeedCelsius=85;
+ public const int Minimum=45, PumpMinimum=90, FullSpeedCelsius=85;
+ public static int MinimumFor(int channel){return channel==FanPort.Pump?PumpMinimum:Minimum;}
  public static readonly int[] Degrees={35,55,70,FullSpeedCelsius};
  readonly int[] duty;
  public readonly string Name;
  FanCurve(string name,params int[] values){Name=name;duty=values;}
  public int this[int i]{get{return duty[i];}}
- public static FanCurve Preset(string name){
+ public static FanCurve Preset(string name,int channel=0){
+  bool pump=channel==FanPort.Pump;
   switch((name??"").Trim().ToLowerInvariant()){
-   case "quiet": case "silent":return new FanCurve("silent",45,50,70,100);
-   case "balanced":return new FanCurve("balanced",50,65,82,100);
-   case "performance":return new FanCurve("performance",65,80,95,100);
+   case "quiet": case "silent":return pump?new FanCurve("silent",90,90,95,100):new FanCurve("silent",45,50,70,100);
+   case "balanced":return pump?new FanCurve("balanced",92,94,97,100):new FanCurve("balanced",50,65,82,100);
+   case "performance":return pump?new FanCurve("performance",96,98,100,100):new FanCurve("performance",65,80,95,100);
    default:return null;
   }
  }

@@ -62,7 +62,7 @@ internal static class BoardTelemetry {
    var packet=new SensorPacket{Source="LibreHardwareMonitor · WMI"};
    var options=new EnumerationOptions{Timeout=TimeSpan.FromSeconds(2),ReturnImmediately=true};
    using(var search=new ManagementObjectSearcher(@"root\LibreHardwareMonitor",
-    "SELECT Name,Identifier,SensorType,Value FROM Sensor WHERE SensorType='Temperature' OR SensorType='Fan'",options))
+    "SELECT Name,Identifier,SensorType,Value FROM Sensor WHERE SensorType='Temperature' OR SensorType='Fan' OR SensorType='Control'",options))
    using(var rows=search.Get()){
     foreach(ManagementBaseObject item in rows)using(item){
      if(item["Value"]==null)continue;

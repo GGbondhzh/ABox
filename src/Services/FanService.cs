@@ -1,22 +1,28 @@
-// Short-lived, unelevated worker for one verified case fan. No service installation,
+// Short-lived, elevated worker for one verified PWM header. No service installation,
 // listening socket, arbitrary file name, register, device ID or driver command.
 using System;
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
 using System.Management;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
+using Microsoft.Win32.SafeHandles;
 
 namespace AWall {
 internal interface IFanDevice {
  void Sample();
+ int Channel{get;}
+ SensorPacket Sensors{get;}
  double Cpu{get;}
  double Rpm{get;}
  double Duty{get;}
- double? Board{get;}
  void Set(int percent);
  void Restore();
 }
@@ -24,8 +30,10 @@ internal interface IFanDevice {
 internal static class FanSession {
  public static void Run(IFanDevice device,FanCurve curve,Func<bool> alive,Action wait,Action<string> report){
   bool changed=false;
+  bool pump=device.Channel==FanPort.Pump;
+  var json=new JavaScriptSerializer{MaxJsonLength=16384};
   int previous=0,floor=0,misses=0,unchanged=0,flatTemp=0;
-  double initialRpm=0,lastRpm=-1,lastCpu=-1;
+  double initialRpm=0,fullRpm=0,lastRpm=-1,lastCpu=-1;
   try{
    for(int tick=0;alive();tick++){
     device.Sample();
@@ -35,8 +43,10 @@ internal static class FanSession {
     if(!(rpm>=250&&rpm<20000&&duty>0&&duty<=100))throw new InvalidOperationException("转速过低或反馈丢失");
     if(!alive())return;
     if(tick==0){
-     if(duty>85||cpu>=75)throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
-     floor=Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
+     if(FanPort.Find(device.Channel)==null||curve[0]<FanCurve.MinimumFor(device.Channel))
+      throw new InvalidOperationException("接口或曲线无效");
+     if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
+     floor=pump?FanCurve.PumpMinimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
      initialRpm=rpm;
     }
     // A flat temperature cannot lower the requested duty on the full-speed plateau.
@@ -45,22 +55,34 @@ internal static class FanSession {
     flatTemp=lastCpu==cpu&&cpu<FanCurve.FullSpeedCelsius?flatTemp+1:0;
     if(unchanged>=20||flatTemp>=60)throw new InvalidOperationException("传感器读数长时间未更新");
     lastCpu=cpu;lastRpm=rpm;
-    bool calibrating=tick<5;
-    if(tick==5&&(rpm<initialRpm*1.05||duty<95))
+    // A pump at 100% has no upward headroom. Only after explicit pump
+    // approval, verify a small reduction AND a return to full speed.
+    bool calibrating=tick<(pump?11:5);
+    if(pump){
+     if(tick==4){
+      if(duty<98||rpm<initialRpm*.9||cpu>=65)throw new InvalidOperationException("水泵全速或温度检查未通过");
+      fullRpm=rpm;
+     }
+     if(tick>=4&&tick<8&&cpu>=65)throw new InvalidOperationException("温度升高，取消水泵降速验证");
+     if(fullRpm>0&&rpm<fullRpm*.75)throw new InvalidOperationException("水泵转速异常下降");
+     if(tick==8&&(Math.Abs(duty-FanCurve.PumpMinimum)>2||rpm>fullRpm*.98))
+      throw new InvalidOperationException("水泵未响应 PWM，请核对接线、型号和 BIOS 模式");
+     if(tick==11&&(duty<98||rpm<fullRpm*.95))throw new InvalidOperationException("水泵未恢复全速");
+    }else if(tick==5&&(rpm<initialRpm*1.05||duty<95))
      throw new InvalidOperationException("校准未通过，请核对转速反馈和接线");
-    if(!calibrating){
-     misses=Math.Abs(duty-previous)>6?misses+1:0;
+    if(tick>0){
+     misses=Math.Abs(duty-previous)>(pump?2:6)?misses+1:0;
      if(misses>=3)throw new InvalidOperationException("目标和反馈不符，可能有其他软件正在调速");
     }
-    int target=calibrating?100:curve.Next(cpu,previous,floor);
+    int target=calibrating?(pump&&tick>=4&&tick<8?FanCurve.PumpMinimum:100):curve.Next(cpu,previous,floor);
     if(previous!=target){
      if(!changed)report("ARMED");
      changed=true;
      device.Set(target);
      previous=target;
     }
-    report(String.Format(CultureInfo.InvariantCulture,"{0} {1:0.0} {2} {3:0} {4:0} {5} {6}",
-     calibrating?"CAL":"RUN",cpu,device.Board.HasValue?device.Board.Value.ToString("0.0",CultureInfo.InvariantCulture):"-",rpm,duty,target,floor));
+    report(String.Format(CultureInfo.InvariantCulture,"{0} {1} {2} {3}",
+     calibrating?"CAL":"RUN",target,floor,json.Serialize(device.Sensors)));
     wait();
    }
   }finally{
@@ -73,15 +95,16 @@ internal static class FanSession {
 }
 
 internal sealed class LocalFanDevice:IFanDevice,IDisposable {
- const string SuperIo="/lpc/nct6687dr/0";
+ const string SuperIo=FanPort.SuperIo;
  object computer,chip,control;
  readonly LhmLibrary library=new LhmLibrary();
- readonly int channel;
+ readonly FanPort port;
+ public int Channel{get{return port.Channel;}}
+ public SensorPacket Sensors{get;private set;}
  public double Cpu{get;private set;}
  public double Rpm{get;private set;}
  public double Duty{get;private set;}
- public double? Board{get;private set;}
- public LocalFanDevice(int ch){channel=ch;}
+ public LocalFanDevice(int ch){port=FanPort.Find(ch);}
  static object Get(object o,string key){
   var prop=o.GetType().GetProperty(key);
   if(prop==null)throw new InvalidOperationException("不兼容的 LHM 属性 "+key);
@@ -89,10 +112,6 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  }
  static void Call(object o,string method,params object[] args){
   o.GetType().InvokeMember(method,BindingFlags.Instance|BindingFlags.Public|BindingFlags.InvokeMethod,null,o,args);
- }
- internal static bool SupportedBoard(string manufacturer,string product,string version){
-  return manufacturer=="Micro-Star International Co., Ltd."&&
-         product=="MAG B850M MORTAR MAX WIFI (MS-7E92)"&&version=="2.0";
  }
  // Older LHM builds replace all curve points for manual control. Reject that path
  // before constructing Computer, even when a fork advertises a newer version.
@@ -117,22 +136,21 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   using(var query=new ManagementObjectSearcher("SELECT Manufacturer,Product,Version FROM Win32_BaseBoard"))
   using(var rows=query.Get()){
    if(rows.Count==1)foreach(ManagementBaseObject row in rows)using(row){
-    if(SupportedBoard(Convert.ToString(row["Manufacturer"]),Convert.ToString(row["Product"]),Convert.ToString(row["Version"])))return;
+    if(FanPort.SupportedBoard(Convert.ToString(row["Manufacturer"]),Convert.ToString(row["Product"]),Convert.ToString(row["Version"])))return;
    }
   }
   throw new InvalidOperationException("仅支持 MS-7E92 且 SMBIOS 主板版本为 2.0");
  }
  public void Open(){
-  if(channel<1||channel>4)throw new InvalidOperationException("只允许 SYS_FAN1–4");
+  if(port==null)throw new InvalidOperationException("不支持此调速接口");
   RequireBoard();
-  foreach(string name in new[]{"ABox.Sensors","LibreHardwareMonitor","FanControl","MSI.CentralServer","MSI_Central_Service","MSI_Case_Service"}){
-   var processes=Process.GetProcessesByName(name);
-   foreach(var p in processes)p.Dispose();
-   if(processes.Length>0)throw new InvalidOperationException("请先退出可能占用控制器的 "+name);
-  }
+  FanConflict.Check(true);
   var lib=library.Load();
   if(!SupportsDirectPwm(lib.GetType("LibreHardwareMonitor.Hardware.Motherboard.Lpc.Nct677X",false)))
    throw new InvalidOperationException("此 LHM 未通过 NCT6687DR 独立 PWM 控制检查。0.9.6 等旧实现会覆盖风扇曲线，已拒绝接管。");
+  var driver=lib.GetType("LibreHardwareMonitor.KernelDriver.HardwareDriver",true);
+  var kind=driver.GetProperty("Kind",BindingFlags.Static|BindingFlags.Public);
+  kind.SetValue(null,Enum.Parse(kind.PropertyType,"Hawk"),null);
   var type=lib.GetType("LibreHardwareMonitor.Hardware.Computer",true);
   computer=Activator.CreateInstance(type);
   type.GetProperty("IsMotherboardEnabled").SetValue(computer,true,null);
@@ -153,27 +171,26 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   return value==null?double.NaN:Convert.ToDouble(value,CultureInfo.InvariantCulture);
  }
  public void Sample(){
+  FanConflict.Check(true);
   Call(chip,"Update");
-  Cpu=Rpm=Duty=double.NaN;Board=null;
+  Sensors=new SensorPacket{Source="LHM · HAWK · NCT6687D-R 调速助手"};
+  Cpu=Rpm=Duty=double.NaN;
   object next=null;
-  string index=(channel+9).ToString(CultureInfo.InvariantCulture),label="System Fan #"+channel;
   foreach(var s in (IEnumerable)Get(chip,"Sensors")){
    string id=Get(s,"Identifier").ToString(),name=Get(s,"Name").ToString();
-   if(id==SuperIo+"/temperature/0"&&name=="CPU Core")Cpu=Number(s);
-   if(id==SuperIo+"/temperature/1"&&name=="System"){
-    double value=Number(s);if(value>0&&value<120)Board=value;
-   }
-   if(name!=label)continue;
-   if(id==SuperIo+"/fan/"+index)Rpm=Number(s);
-   if(id==SuperIo+"/control/"+index){
-    Duty=Number(s);next=Get(s,"Control");
+   double value=Number(s);
+   Sensors.Add(id,name,value);
+   if(id==SuperIo+"/temperature/0"&&name=="CPU Core")Cpu=value;
+   if(id==port.RpmId&&name==port.RpmName)Rpm=value;
+   if(id==port.DutyId&&name==port.DutyName){
+    Duty=value;next=Get(s,"Control");
    }
   }
-  if(next==null||(control!=null&&!Object.ReferenceEquals(next,control)))throw new InvalidOperationException("没有可验证的同一 SYS_FAN 转速与控制通道");
+  if(next==null||(control!=null&&!Object.ReferenceEquals(next,control)))throw new InvalidOperationException("无法核对 "+port.Name+" 的控制通道");
   control=next;
  }
  public void Set(int percent){
-  if(percent<FanCurve.Minimum||percent>100)throw new ArgumentOutOfRangeException("percent");
+  if(percent<FanCurve.MinimumFor(Channel)||percent>100)throw new ArgumentOutOfRangeException("percent");
   Call(control,"SetSoftware",(float)percent);
  }
  public void Restore(){
@@ -189,45 +206,61 @@ internal static class FanService {
  static volatile bool stop;
  static int heartbeat;
  static bool Alive(){return !stop&&unchecked((uint)(Environment.TickCount-Volatile.Read(ref heartbeat)))<4500u;}
- static void Listen(){
-  try{while(Console.ReadLine()=="PING")Interlocked.Exchange(ref heartbeat,Environment.TickCount);}
-  catch(IOException){}finally{stop=true;}
+ static void Listen(StreamReader input){
+  try{while(input.ReadLine()=="PING")Interlocked.Exchange(ref heartbeat,Environment.TickCount);}
+  catch(IOException){}catch(ObjectDisposedException){}finally{stop=true;}
  }
- static void Send(string text){Console.WriteLine(text);Console.Out.Flush();}
- static bool ParentIsApp(){
-  int id=Process.GetCurrentProcess().Id;
-  using(var query=new ManagementObjectSearcher("SELECT ParentProcessId FROM Win32_Process WHERE ProcessId="+id))
-  using(var rows=query.Get()){
-   foreach(ManagementBaseObject row in rows)using(row)
-   using(var parent=Process.GetProcessById(Convert.ToInt32(row["ParentProcessId"]))){
-    string path=parent.MainModule.FileName;
-    return (parent.ProcessName=="ABox"||parent.ProcessName=="AWall")&&
-      String.Equals(Path.GetDirectoryName(path),Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),StringComparison.OrdinalIgnoreCase);
-   }
+ [DllImport("kernel32.dll")]static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out uint pid);
+ static bool OwnerIsApp(NamedPipeClientStream pipe){
+  uint pid;
+  if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out pid)||pid==0)return false;
+  using(var owner=Process.GetProcessById((int)pid)){
+   string path=owner.MainModule.FileName;
+   return (owner.ProcessName=="ABox"||owner.ProcessName=="AWall")&&
+    String.Equals(Path.GetDirectoryName(path),Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),StringComparison.OrdinalIgnoreCase);
   }
-  return false;
  }
- public static int Main(string[] args){
-  if(args.Length!=1||args[0]!="--fan-session"||!Console.IsInputRedirected||!Console.IsOutputRedirected)return 64;
-  Console.OutputEncoding=new UTF8Encoding(false);
+ static int Serve(NamedPipeClientStream pipe){
+  var input=new StreamReader(pipe,Encoding.UTF8,false,1024,true);
+  Action<string> send=delegate(string line){
+   var bytes=Encoding.UTF8.GetBytes(line+"\n");
+   if(!pipe.WriteAsync(bytes,0,bytes.Length).Wait(1500))throw new IOException("调速通信超时");
+  };
   try{
    bool created;
    using(var gate=new Mutex(true,@"Global\ABox.FanSession",out created)){
-    if(!created||!ParentIsApp()){Send("NOOP");Send("ERROR 非法会话或已有调速助手");return 1;}
+    if(!created){send("NOOP");send("ERROR 已有调速助手");return 1;}
     int channel;FanCurve curve;
-    if(!FanApproval.Decode(Console.ReadLine(),out channel,out curve)){Send("NOOP");Send("ERROR 未确认 PWM 模式或曲线无效");return 64;}
+    var request=input.ReadLineAsync();
+    if(!request.Wait(5000)||!FanApproval.Decode(request.Result,out channel,out curve)){
+     send("NOOP");send("ERROR 未确认 PWM 模式或曲线无效");return 64;
+    }
     heartbeat=Environment.TickCount;
-    new Thread(Listen){IsBackground=true}.Start();
+    new Thread(new ThreadStart(delegate{Listen(input);})){IsBackground=true}.Start();
     using(var device=new LocalFanDevice(channel)){
-     try{device.Open();}catch{Send("NOOP");throw;}
-     FanSession.Run(device,curve,Alive,delegate{Thread.Sleep(1000);},Send);
+     try{device.Open();}catch{send("NOOP");throw;}
+     FanSession.Run(device,curve,Alive,delegate{Thread.Sleep(1000);},send);
     }
     return 0;
    }
   }catch(Exception ex){
-   try{Send("ERROR "+ex.GetBaseException().Message.Replace('\n',' ').Replace('\r',' '));}catch(IOException){}
+   send("ERROR "+ex.GetBaseException().Message.Replace('\n',' ').Replace('\r',' '));
    return 1;
   }
+ }
+ public static int Main(string[] args){
+  Guid token;
+  if(args.Length!=2||args[0]!="--fan-session"||!Guid.TryParseExact(args[1],"N",out token))return 64;
+  try{
+   using(var self=WindowsIdentity.GetCurrent())
+    if(!new WindowsPrincipal(self).IsInRole(WindowsBuiltInRole.Administrator))return 65;
+   using(var pipe=new NamedPipeClientStream(".","ABox.Fans."+token.ToString("N"),PipeDirection.InOut,
+       PipeOptions.Asynchronous,TokenImpersonationLevel.Identification)){
+    pipe.Connect(5000);
+    if(!OwnerIsApp(pipe))return 65;
+    return Serve(pipe);
+   }
+  }catch(Exception){return 1;}
  }
 }
 }

@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +26,12 @@ public partial class MainWindow {
  static readonly string[] FanProfiles={"silent","balanced","performance"};
  Canvas fanGraph;
  ListBox fanChoices;
- Button fanSelect,fanRun;
+ Button fanRun;
+ readonly bool fanBoard=FanClient.SupportedBoard;
+ readonly Button[] fanPorts=new Button[FanPort.Ports.Length];
+ readonly TextBlock[] fanSpeeds=new TextBlock[FanPort.Ports.Length],fanDuties=new TextBlock[FanPort.Ports.Length];
+ TextBlock fanHint,fanSelection;
+ string fanFailure;
 
  void RegisterFanCommands(){
   string saved=testMode?null:LoadSetting(FanKey);
@@ -38,13 +43,17 @@ public partial class MainWindow {
     if((FanCurve.Preset(legacy)??FanCurve.Parse(legacy))!=null)fanSettings.Curve=legacy;
    }
   }catch(IOException){}catch(UnauthorizedAccessException){}
+  if(!fanBoard||!FanClient.Elevated||fanSettings.Channel==FanPort.Pump)fanSettings.Enabled=false;
   fanDraft=fanSettings.Draft;
   commands.Register("fan.status",null,"查看风扇控制状态、温度、转速与待用曲线",delegate{
    var r=BoardTelemetry.Read();
    return CommandResult.Success((fanClient.State=="bios"?"ABox 未接管":fanClient.Status)+" · "+r.Source,
     new{mode=fanClient.State,channel=fanSettings.Channel,confirmed=fanSettings.Confirmed,resume=fanSettings.Enabled,
+        ports=!fanBoard?null:FanPort.Ports.Select(p=>new{name=p.Name,channel=p.Channel,rpm=p.Rpm(r.Detail),
+         duty=p.Duty(r.Detail),readOnly=p.Channel==0}).ToArray(),
+        conflict=testMode?null:FanConflict.Current(false),requiresElevation=!FanClient.Elevated,
         profile=fanDraft.Name,degrees=FanCurve.Degrees,duty=fanDraft.ToString(),
-        cpuC=r.Cpu,boardC=r.Board,rpm=r.Fans,sensors=r.Detail,source=r.Source,detail=fanClient.Status,missing=FanClient.Missing(),
+        cpuC=r.Cpu,boardC=r.Board,rpm=r.Fans,sensors=r.Detail,source=r.Source,detail=fanFailure??fanClient.Status,missing=FanClient.Missing(),
         reading=SensorLink.Active,readerError=SensorLink.LastError,usingService=SensorLink.UsingService});
   });
   commands.Register("fan.profile","fan.profile name=silent|balanced|performance|bios","选择预览曲线或交回原控制器。命令不会接管风扇",delegate(CommandArgs args){
@@ -56,7 +65,7 @@ public partial class MainWindow {
     fanClient.Stop();RefreshFans();
     return CommandResult.Success(wasActive?"已请求释放风扇控制。":fanClient.State=="bios"?"ABox 未接管风扇。":fanClient.Status);
    }
-   var next=FanCurve.Preset(name);
+   var next=FanCurve.Preset(name,fanSettings.Channel);
    if(next==null)return CommandResult.Fail("支持 silent、quiet、balanced、performance 和 bios。");
    if(FanInUse)return CommandResult.Fail("请先交回 BIOS 调速。");
    ApplyFanDraft(next);
@@ -70,7 +79,8 @@ public partial class MainWindow {
      fanSettings.Enabled=false;
      SaveControl(FanKey,fanSettings);
     }
-    SetStatus(fanClient.Status);
+    fanFailure=fanClient.Status;
+    SetStatus(fanFailure);
     ResumeMonitoring();
    }
    if(fanPageActive){HardwareSampler.Request();RefreshFans();}
@@ -82,7 +92,7 @@ public partial class MainWindow {
  }
  void ApplyFanDraft(FanCurve next){
   fanDraft=next;
-  fanSettings.Curve=next.Name=="custom"?next.ToString():next.Name;
+  fanSettings.SetDraft(next);
   SaveControl(FanKey,fanSettings);
   ShowFanDraft();
  }
@@ -93,10 +103,13 @@ public partial class MainWindow {
    fanChoices.SelectedIndex=Array.IndexOf(FanProfiles,fanDraft.Name);
    for(int i=0;i<fanPointLabels.Length;i++){
     fanPointLabels[i].Text=fanDraft[i]+"%";
-    if(i<fanDials.Length)fanDials[i].Value=fanDraft[i];
+    if(i<fanDials.Length){
+     fanDials[i].Minimum=FanCurve.MinimumFor(fanSettings.Channel);
+     fanDials[i].Value=fanDraft[i];
+    }
    }
   }finally{fanSync=false;}
-  fanPreset.Text=fanDraft.Name=="custom"?"自定义曲线":"调速曲线";
+  fanPreset.Text=(fanSettings.Channel==FanPort.Pump?"水泵 · 90–100%  ":"")+(fanDraft.Name=="custom"?"自定义曲线":"调速曲线");
   DrawFans();
  }
  Slider FanSlider(string name,int min,int max,int value){
@@ -106,12 +119,13 @@ public partial class MainWindow {
  }
  FrameworkElement BuildFansPage(){
   var page=new StackPanel();
-  var header=new DockPanel();
-  var controls=FanControls();
-  DockPanel.SetDock(controls,Dock.Right);header.Children.Add(controls);
-  header.Children.Add(FanReadings());
-  page.Children.Add(BoxCard(header));
-  page.Children.Add(BoxCard(FanEditor()));
+  var hardware=new StackPanel();
+  hardware.Children.Add(FanReadings());
+  hardware.Children.Add(FanControls());
+  var readout=BoxCard(hardware);
+  var editor=BoxCard(FanEditor());
+  readout.Padding=editor.Padding=new Thickness(18,12,18,12);
+  page.Children.Add(readout);page.Children.Add(editor);
   ShowFanDraft();RefreshFans();
   return page;
  }
@@ -140,7 +154,7 @@ public partial class MainWindow {
   var chart=new Grid();
   chart.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(3,GridUnitType.Star)});
   chart.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(2,GridUnitType.Star),MinWidth=240});
-  fanGraph=new Canvas{Height=146,Margin=new Thickness(0,0,24,0),ClipToBounds=true};
+  fanGraph=new Canvas{Height=134,Margin=new Thickness(0,0,24,0),ClipToBounds=true};
   fanGraph.SizeChanged+=delegate{DrawFans();};
   chart.Children.Add(fanGraph);
   var inputs=new UniformGrid{Rows=4,Columns=1};
@@ -167,26 +181,42 @@ public partial class MainWindow {
   return editor;
  }
  FrameworkElement FanControls(){
-  var top=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+  var panel=new StackPanel{Margin=new Thickness(0,12,0,0)};
+  var row=new UniformGrid{Rows=1,Columns=fanPorts.Length,Margin=new Thickness(-3,0,-3,12)};
+  if(fanBoard||testMode)panel.Children.Add(row);
+  for(int i=0;i<fanPorts.Length;i++){
+   var port=FanPort.Ports[i];
+   var button=fanPorts[i]=BoxButton("",delegate{
+    if(FanInUse||port.Channel==0)return;
+    fanSettings.Channel=port.Channel;fanDraft=fanSettings.Draft;fanFailure=null;
+    SaveControl(FanKey,fanSettings);ShowFanDraft();RefreshFans();
+   });
+   button.Margin=new Thickness(3,0,3,0);button.Padding=new Thickness(0,7,0,7);
+   var cell=new StackPanel();
+   var name=BoxText(port.Name,12,"Muted");
+   var speed=fanSpeeds[i]=BoxText("",14,"Text",true);
+   speed.Margin=new Thickness(0,3,0,2);
+   var duty=fanDuties[i]=BoxText("",12,"Muted");
+   foreach(var label in new[]{name,speed,duty}){
+    label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.NoWrap;cell.Children.Add(label);
+   }
+   button.Content=cell;
+   button.ToolTip=(port.Channel==0?"EZ Conn · JAF_1 仅监测":"选择 "+port.Name+" 调速")+"\n百分比为占空比，0 RPM 可能表示未接、停转或无反馈。";
+   ToolTipService.SetShowOnDisabled(button,true);
+   row.Children.Add(button);
+  }
+  var top=new DockPanel();
   fanRun=BoxButton("启用",delegate{
    if(FanInUse)Run("fan.profile",new CommandArgs().Set("name","bios"));
    else EnableFan(false);
   },true);
-  fanRun.MinWidth=84;
-  fanSelect=PopupButton(delegate{
-   var choices=new List<MenuChoice>();
-   for(int i=1;i<=4;i++){
-    int channel=i;
-    choices.Add(new MenuChoice("SYS_FAN"+channel,fanSettings.Channel==channel,delegate{
-     if(FanInUse)return;
-     fanSettings.Channel=channel;SaveControl(FanKey,fanSettings);RefreshFans();
-    }));
-   }
-   return choices;
-  });
-  fanSelect.Margin=new Thickness(0,0,10,0);fanSelect.MinHeight=32;fanSelect.Height=36;
-  top.Children.Add(fanSelect);top.Children.Add(fanRun);
-  return top;
+  fanRun.MinWidth=84;fanRun.Margin=new Thickness(12,0,0,0);
+  DockPanel.SetDock(fanRun,Dock.Right);top.Children.Add(fanRun);
+  fanSelection=BoxText("",14,"Text",true);fanSelection.Margin=new Thickness(0,0,12,0);
+  top.Children.Add(fanSelection);
+  fanHint=BoxText("",12,"Muted");top.Children.Add(fanHint);
+  panel.Children.Add(top);
+  return panel;
  }
  void DrawFans(){
   if(fanGraph==null)return;
@@ -195,8 +225,9 @@ public partial class MainWindow {
   fanGraph.Children.Clear();
   double minTemp=FanCurve.Degrees[0]-5,maxTemp=FanCurve.FullSpeedCelsius+5;
   Func<double,double> x=t=>44+(w-54)*(t-minTemp)/(maxTemp-minTemp);
-  Func<double,double> y=v=>fanGraph.Height-28-(v-40)*(fanGraph.Height-40)/60;
-  foreach(int level in new[]{40,60,80,100}){
+  int min=fanSettings.Channel==FanPort.Pump?88:40;
+  Func<double,double> y=v=>fanGraph.Height-28-(v-min)*(fanGraph.Height-40)/(100-min);
+  for(int level=min;level<=100;level+=(100-min)/3){
    var label=BoxText(level+"%",12,"Muted");Canvas.SetTop(label,y(level)-8);fanGraph.Children.Add(label);
    var line=new Line{X1=x(minTemp),X2=x(maxTemp),Y1=y(level),Y2=y(level),StrokeThickness=1};
    line.SetResourceReference(Shape.StrokeProperty,"Line");fanGraph.Children.Add(line);
@@ -207,12 +238,12 @@ public partial class MainWindow {
   for(int i=0;i<FanCurve.Degrees.Length;i++)plot.Points.Add(new Point(x(FanCurve.Degrees[i]),y(fanDraft[i])));
   plot.Points.Add(new Point(x(maxTemp),y(100)));
   var area=new Polygon{Points=new PointCollection(plot.Points),Opacity=.12};
-  area.Points.Add(new Point(x(maxTemp),y(40)));area.Points.Add(new Point(x(minTemp),y(40)));
+  area.Points.Add(new Point(x(maxTemp),y(min)));area.Points.Add(new Point(x(minTemp),y(min)));
   area.SetResourceReference(Shape.FillProperty,"Accent");fanGraph.Children.Add(area);fanGraph.Children.Add(plot);
   for(int i=0;i<FanCurve.Degrees.Length;i++){
    int t=FanCurve.Degrees[i];
    var label=BoxText(t+" °C",12,"Muted");label.Width=50;label.TextAlignment=TextAlignment.Center;
-   Canvas.SetLeft(label,x(t)-25);Canvas.SetTop(label,y(40)+8);fanGraph.Children.Add(label);
+   Canvas.SetLeft(label,x(t)-25);Canvas.SetTop(label,y(min)+8);fanGraph.Children.Add(label);
    var dot=new Ellipse{Width=10,Height=10,StrokeThickness=2,ToolTip=t+" °C  ·  "+fanDraft[i]+"%"};
    dot.SetResourceReference(Shape.FillProperty,"ButtonBack");dot.SetResourceReference(Shape.StrokeProperty,"Accent");
    Canvas.SetLeft(dot,x(t)-5);Canvas.SetTop(dot,y(fanDraft[i])-5);fanGraph.Children.Add(dot);
@@ -226,6 +257,7 @@ public partial class MainWindow {
  async Task StartFanTrial(FanApproval approved,bool automatic,bool pwmConfirmed,CancellationToken token){
   token.ThrowIfCancellationRequested();
   if(!FanContext(approved,automatic,pwmConfirmed)||fanClient.Busy)throw new OperationCanceledException();
+  FanConflict.Check(false);
   if(SensorLink.Connecting&&!SensorLink.UsingService)throw new InvalidOperationException("请等待临时监控授权完成。");
   if(SensorLink.Active){
    resumeMonitor=SensorLink.UsingService;
@@ -241,13 +273,15 @@ public partial class MainWindow {
   fanClient.Begin(approved,pwmConfirmed);fanTick.Start();
   for(int n=0;!fanClient.Running;n++){
    if(!fanClient.Busy||fanClient.State=="stopping")throw new InvalidOperationException(fanClient.Status);
-   if(n==100)throw new TimeoutException("风扇校准超时。");
+   if(n==270)throw new TimeoutException("风扇授权或校准超时。");
    await Task.Delay(160,token);
   }
  }
  async void EnableFan(bool automatic){
   if(testMode||FanInUse||boxStopped||exiting)return;
-  if(fanSettings.Channel==0){SetStatus("请先选择机箱风扇接口。");return;}
+  var port=FanPort.Find(fanSettings.Channel);
+  if(!fanBoard||port==null){SetStatus("请先选择支持调速的主板接口。");return;}
+  fanFailure=null;
   var approved=new FanApproval(fanSettings.Channel,fanDraft);
   var attempt=fanAttempt=new CancellationTokenSource();
   var token=attempt.Token;
@@ -256,24 +290,31 @@ public partial class MainWindow {
   try{
    string missing=FanClient.Missing();
    if(missing!="")throw new InvalidOperationException(missing);
+   FanConflict.Check(false);
    if(automatic&&(!fanSettings.Enabled||!fanSettings.Confirmed))return;
-   bool pwmConfirmed=fanSettings.Confirmed;
+   bool pump=port.Channel==FanPort.Pump;
+   bool pwmConfirmed=fanSettings.Confirmed&&!pump;
    Func<Task> start=()=>StartFanTrial(approved,automatic,pwmConfirmed,token);
    Func<bool> ready=()=>!token.IsCancellationRequested&&fanClient.Running&&FanContext(approved,automatic,pwmConfirmed);
    if(pwmConfirmed)await start();
    else{
-    string channel="SYS_FAN"+approved.Channel;
+    string device=pump?"水泵":port.Channel==FanPort.Cpu?"CPU 风扇":"机箱风扇";
+    string caution=pump?"请核对水泵说明书，须明确支持 90%–100% PWM 连续运行。三针、仅测速、要求恒定全速或型号不明时请取消。":"接有水泵、集线器或接线不明时请取消。";
+    string trial=pump?"先全速，再以 90% 运行约 4 秒，回到全速后":"全速约 5 秒后";
     if(!VerifyControl("验证风扇调速",
-     "请确认 "+channel+" 只接了一把四针机箱风扇，BIOS 已设为 PWM，并已退出其他调速软件。水泵、CPU 风扇、集线器或接线不明时请取消。\n\n开始测试会暂停主板监控，风扇全速运行约 5 秒后切换到"+FanName()+"曲线。",
-     "正在校准 "+channel+"，请观察机箱风扇转速。","你观察到 "+channel+" 的风扇转速发生变化了吗？",
-     attempt,delegate{pwmConfirmed=true;return start();},ready)){SetStatus("已取消风扇调速。");return;}
+     "请确认 "+port.Name+" 仅直连一个四针 "+device+"，BIOS 已设为 PWM，其他调速已关闭。"+caution+
+     "\n\n测试会暂停只读监控，授权后"+trial+"切换到"+FanName()+"曲线。",
+     "请按 Windows 提示授权，观察 "+port.Name+" 的转速。","你观察到 "+port.Name+" 的转速发生变化了吗？",
+     attempt,delegate{pwmConfirmed=true;return start();},ready,!pump&&FanClient.Elevated,
+     ()=>fanClient.Busy?fanClient.Status:"等待调速助手…")){SetStatus("已取消风扇调速。");return;}
    }
    if(!ready())throw new OperationCanceledException();
    accepted=true;fanSettings.Accept();
-   SetStatus("已启用 SYS_FAN"+approved.Channel+" 调速。");
+   fanSettings.Enabled=!pump&&FanClient.Elevated;
+   SetStatus("已启用 "+port.Name+" 调速。");
    SaveControl(FanKey,fanSettings);
   }catch(OperationCanceledException){SetStatus("已取消风扇调速。");}
-  catch(Exception ex){SetStatus("无法启用风扇。"+ex.GetBaseException().Message);}
+  catch(Exception ex){fanFailure=ex.GetBaseException().Message;SetStatus("无法启用风扇。"+fanFailure);}
   finally{
    attempt.Cancel();attempt.Dispose();fanAttempt=null;
    if(!accepted){
@@ -297,15 +338,36 @@ public partial class MainWindow {
   fanMetrics[1].Text=HardwareSampler.Celsius(r.Board);
   fanMetrics[2].Text=HardwareSampler.Celsius(HardwareSampler.LastGpuTemperature);
   fanMetrics[3].Text=HardwareSampler.Value(HardwareSampler.LastGpuFanRpm," RPM");
-  string label=fanSettings.Channel>0?"SYS_FAN"+fanSettings.Channel:"机箱风扇接口";
-  SetPopupText(fanSelect,label);AutomationProperties.SetName(fanSelect,fanSettings.Channel>0?"机箱风扇接口 "+label:label);
-  fanSelect.IsEnabled=fanChoices.IsEnabled=!FanInUse;
+  for(int i=0;i<fanPorts.Length;i++){
+   var item=FanPort.Ports[i];
+   var button=fanPorts[i];
+   bool selected=item.Channel>0&&item.Channel==fanSettings.Channel;
+   var value=item.Rpm(r.Detail);
+   fanSpeeds[i].Text=value.HasValue?value+" RPM":"—";
+   fanDuties[i].Text=HardwareSampler.Percent(item.Duty(r.Detail));
+   button.SetResourceReference(Button.BorderBrushProperty,selected?"Accent":"ButtonLine");
+   button.BorderThickness=new Thickness(selected?2:1);
+   button.IsEnabled=!FanInUse&&item.Channel>0;
+   button.Opacity=button.IsEnabled||selected||item.Channel==0?1:.68;
+   AutomationProperties.SetName(button,item.Name+" "+fanSpeeds[i].Text+" "+fanDuties[i].Text+
+    (selected?" 已选择":item.Channel==0?" 仅监测":""));
+  }
+  var port=FanPort.Find(fanSettings.Channel);
+  var rpm=port==null?null:port.Rpm(r.Detail);
+  fanSelection.Text=!fanBoard&&!testMode?"主板风扇":port==null?"选择接口":port.Name;
+  string blocked=!fanBoard&&!testMode?"此主板暂不支持调速。":port==null?"请选择调速接口。":
+   rpm.HasValue&&rpm.Value<250?"转速过低，无法校准。":null;
+  string conflict=testMode||FanInUse||!fanBoard?null:FanConflict.Current(false);
+  fanHint.Text=FanInUse||fanClient.State=="unconfirmed"?fanClient.Status:
+   !fanBoard&&!testMode?(String.IsNullOrEmpty(r.Fans)?blocked:r.Fans):
+   conflict??fanFailure??(r.Detail==null?r.Source:blocked??"0 RPM 表示未接、停转或无反馈。EZ Conn 仅监测。");
+  fanChoices.IsEnabled=!FanInUse;
   foreach(var dial in fanDials)dial.IsEnabled=!FanInUse;
   bool stopping=fanClient.State=="stopping";
   fanRun.Content=stopping?"停用中…":fanAttempt!=null?"取消":fanClient.Busy?"停用":"启用";
   fanRun.Style=TryFindResource(FanInUse?"SoftButton":"PrimaryButton") as Style;
-  fanRun.IsEnabled=!testMode&&!stopping&&(FanInUse||(!sensorSetupBusy&&fanSettings.Channel>0));
-  fanRun.ToolTip=FanInUse?fanClient.Status:fanSettings.Channel==0?"请先选择接口":"启用机箱风扇调速";
+  fanRun.IsEnabled=!testMode&&!stopping&&(FanInUse||(!sensorSetupBusy&&blocked==null&&conflict==null));
+  fanRun.ToolTip=FanInUse?fanClient.Status:blocked??conflict??"启用所选接口的 PWM 调速";
   ToolTipService.SetShowOnDisabled(fanRun,true);
  }
  void FansVisible(bool on){
