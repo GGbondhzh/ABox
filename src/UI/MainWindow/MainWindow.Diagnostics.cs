@@ -125,7 +125,7 @@ public partial class MainWindow {
   diagnosticHost.Content=diagnosticList;
   ((ScrollViewer)views["diagnostics"]).ScrollToVerticalOffset(diagnosticOffset);
  }
- void OpenDiagnostic(string id){
+ void OpenDiagnostic(string id,string volume=null){
   var catalog=DiagnosticCatalog.Current;
   var feature=catalog.features.Single(f=>f.id==id);
   GoToPage("diagnostics");
@@ -152,7 +152,8 @@ public partial class MainWindow {
    switch(id){
     case "F01":case "F02":case "F04":case "F09":case "F13":BuildDeviceDiagnostics(page,id);break;
     case "F03":case "F08":case "F10":case "F11":case "F12":BuildMediaDiagnostics(page,id);break;
-    case "F05":case "F06":case "F15":case "F16":BuildStorageDiagnostics(page,id);break;
+    case "F05":new SpaceBrowser(this,page,volume);break;
+    case "F06":case "F15":case "F16":BuildStorageDiagnostics(page,id);break;
     case "F14":case "F19":BuildToolCatalog(page,id);break;
     case "F07":BuildDiskBenchmark(page);break;
     case "F17":case "F18":BuildTestReports(page,id);break;

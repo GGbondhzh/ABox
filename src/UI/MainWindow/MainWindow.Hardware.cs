@@ -194,6 +194,9 @@ public partial class MainWindow {
   var speed=BoxButton("磁盘测速",()=>OpenDiagnostic("F07"));
   speed.Style=TryFindResource("PlainButton") as Style;Fg(speed,"Accent");
   DockPanel.SetDock(speed,Dock.Right);actions.Children.Add(speed);
+  var space=BoxButton("磁盘占用",()=>OpenDiagnostic("F05"));
+  space.Style=TryFindResource("PlainButton") as Style;Fg(space,"Accent");
+  DockPanel.SetDock(space,Dock.Right);actions.Children.Add(space);
   var health=BoxButton("磁盘健康",()=>OpenDiagnostic("F04"));
   health.Style=TryFindResource("PlainButton") as Style;Fg(health,"Accent");
   DockPanel.SetDock(health,Dock.Right);actions.Children.Add(health);
@@ -218,6 +221,8 @@ public partial class MainWindow {
    percent=window.BoxText("",12,"Text",true);percent.Width=52;percent.TextAlignment=TextAlignment.Right;
    used=window.BoxText("",12,"Muted");used.MinWidth=112;used.TextAlignment=TextAlignment.Right;
    Children.Add(letter);Children.Add(bar);Children.Add(percent);Children.Add(used);
+   Background=Brushes.Transparent;Cursor=System.Windows.Input.Cursors.Hand;
+   MouseLeftButtonUp+=delegate{window.OpenDiagnostic("F05",letter.Text+"\\");};
   }
   public void Update(VolumeSample volume){
    long bytes=volume.TotalBytes-volume.FreeBytes;
@@ -226,7 +231,7 @@ public partial class MainWindow {
    percent.Text=HardwareSampler.Percent(bar.Value);
    used.Text="已用 "+HardwareSampler.GiB(bytes);
    string info=letter.Text+"  "+used.Text+"  ·  可用 "+HardwareSampler.GiB(volume.FreeBytes)+"  ·  共 "+HardwareSampler.GiB(volume.TotalBytes);
-   ToolTip=info;AutomationProperties.SetName(bar,info);
+   ToolTip=info+"  ·  点击分析磁盘占用";AutomationProperties.SetName(bar,info);
   }
  }
  // Reuse the same labeled rows between samples, including after a device is unplugged.

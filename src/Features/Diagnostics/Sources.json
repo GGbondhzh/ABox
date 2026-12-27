@@ -94,9 +94,10 @@
       "evidence": "WizTree 4.31.0.0 文件偏移 0x456C94 出现 $MFT；RVA 0x44898F、0x457355 分别经跳板调用 NTFS 卷信息与文件区段查询。厂商说明确认其 NTFS 路径直接利用 MFT。SpaceSniffer 2.2.0.27 的 RVA 0x55E7E、0x5DB1、0x5BF79 可对应目录枚举、压缩占用查询与目录变化通知。以下实现从普通目录枚举起步。",
       "refs": {
         "WizTree 扫描与硬链接": "https://diskanalyzer.com/",
-        "SpaceSniffer 功能": "https://www.uderzo.it/main_products/space_sniffer/"
+        "SpaceSniffer 功能": "https://www.uderzo.it/main_products/space_sniffer/",
+        "SpaceSniffer 浏览与筛选": "https://www.uderzo.it/main_products/space_sniffer/features.html"
       },
-      "check": "同一文件两个硬链接只计一次物理占用。稀疏文件的逻辑长度与实际占用分列，目录循环不挂起。只提供定位和查看。"
+      "check": "同一文件两个硬链接只计一次分配空间。稀疏文件的逻辑长度与实际占用分列，目录循环不挂起。按条件筛选后可还原全图。标记仅留在本页，不修改被扫描文件。"
     },
     {
       "id": "F06",

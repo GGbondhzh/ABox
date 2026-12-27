@@ -9,6 +9,7 @@ $files = @(
     'src\Platform\Storage\ProcessInventory.cs'
     'src\Platform\Storage\InstalledInventory.cs'
     'src\Features\Storage\DirectoryAnalysis.cs'
+    'src\Features\Storage\SpaceFilter.cs'
     'src\Features\Storage\FileIndex.cs'
 )
 $sources = foreach ($file in $files) {
@@ -48,17 +49,49 @@ public static class StorageTests {
   Require(copies.Count==1&&copies[0].Length==2&&skipped==0,"Identical content vs links");
   var dirMap=new DiskEntry{Children=new List<DiskEntry>()};
   foreach(int size in new[]{400,370,100,89,29,6,5,1})dirMap.Add(new DiskEntry{Physical=size});
-  var boxes=SpaceTile.Layout(dirMap,500,250).ToList();
-  Require(boxes.Count==6&&Math.Abs(boxes.Sum(t=>t.Width*t.Height)-125000)<0.001,"Treemap coverage");
+  var boxes=SpaceTile.Layout(dirMap,120,60).ToList();
+  Require(boxes.Count==6&&Math.Abs(boxes.Sum(t=>t.Width*t.Height)-7200)<0.001,"Treemap coverage");
+  var other=boxes.Single(t=>t.Entry.GroupStart>=0).Entry;
+  Require(other.Parent==dirMap&&other.GroupStart==5&&other.Physical==dirMap.Children.Skip(5).Sum(t=>t.Physical),"Grouped files");
   foreach(var a in boxes){
-   Require(a.X>=0&&a.Y>=0&&a.X+a.Width<500.001&&a.Y+a.Height<250.001,"Out of bounds");
+   Require(a.X>=0&&a.Y>=0&&a.X+a.Width<120.001&&a.Y+a.Height<60.001,"Out of bounds");
    foreach(var b in boxes)if(a!=b)Require(a.X+a.Width<=b.X+0.001||b.X+b.Width<=a.X+0.001||
     a.Y+a.Height<=b.Y+0.001||b.Y+b.Height<=a.Y+0.001,"Treemap overlap");
   }
+  var now=DateTime.UtcNow;
+  var root=new DiskEntry{FullName=dir,Children=new List<DiskEntry>()};
+  var first=new DiskEntry{FullName=Path.Combine(dir,"one"),Children=new List<DiskEntry>()};
+  var second=new DiskEntry{FullName=Path.Combine(first.FullName,"two"),Children=new List<DiskEntry>()};
+  root.Add(first);first.Add(second);
+  var movie=new DiskEntry{FullName=Path.Combine(second.FullName,"clip.MP4"),Length=3<<20,Physical=4096,WriteTime=now.AddDays(-800).Ticks};
+  var image=new DiskEntry{FullName=Path.Combine(second.FullName,"skip.png"),Length=2<<20,Physical=8192,WriteTime=movie.WriteTime};
+  second.Add(image);second.Add(movie);
+  var tags=new Dictionary<string,int>{{movie.FullName,1},{image.FullName,1}};
+  var filter=new SpaceFilter("*.mp4;*.png |skip* >1MB >2years :red",tags,now);
+  var filtered=root.Project(filter,true,None);
+  Require(filter.UsesTags&&filtered.Physical==4096&&filtered.Length==movie.Length&&
+   filtered.Children.Single().Children.Single().Children.Single().FullName==movie.FullName,"Filter composition");
+  Require(!new SpaceFilter("|:all",tags,now).Accept(movie)&&new SpaceFilter("cl?p.* <4MiB <3years",tags,now).Accept(movie),"Tag exclusions and glob");
+  bool invalid=false;
+  try{new SpaceFilter(">1widgets",tags,now);}catch(FormatException){invalid=true;}
+  Require(invalid,"Invalid unit");
+  var all=root.Project(new SpaceFilter("",tags,now),true,None);
+  Require(all.Children[0].Children[0].Children[0].FullName==movie.FullName&&second.Children[0]==image&&
+   root.Physical==12288&&movie.Parent==second,"Logical sort mutated source");
+  var nested=SpaceTile.Tree(root,500,250,1,false,second).ToList();
+  Require(SpaceTile.Tree(root,500,250,1,false,null).Count()==1&&nested.Count==4&&nested.Last().Level==2&&
+   nested.Last().Y>=40&&nested.Last().X>=6,"Expand nested folder");
+  int budget=2;
+  var preview=root.Preview(3,ref budget);
+  Require(preview.Children[0].Parent==preview&&preview.Children[0]!=first&&preview.Physical==root.Physical&&
+   preview.Children[0].Children[0].Children.Count==0,"Bounded preview");
   bool cancelled=false;
+  try{root.Project(filter,true,new CancellationToken(true));}catch(OperationCanceledException){cancelled=true;}
+  Require(cancelled,"Filter cancellation");
+  cancelled=false;
   try{SpaceReport.Scan(new[]{dir},null,new CancellationToken(true),null);}catch(OperationCanceledException){cancelled=true;}
   Require(cancelled,"Scan cancellation");
-  Console.WriteLine("F05 OK. NTFS hard link, sparse allocation, junction, content hash, treemap, cancellation.");
+  Console.WriteLine("F05 OK. NTFS links, sparse allocation, junction, content hash, nested treemap, grouping, preview, filters, tags, cancellation.");
  }
  static void CheckSearch(string dir) {
   var sub=Path.Combine(dir,"folder");

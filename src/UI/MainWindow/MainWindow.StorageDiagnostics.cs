@@ -18,7 +18,6 @@ public partial class MainWindow {
  int storageHashBusy;
  void BuildStorageDiagnostics(DiagnosticPage p,string id) {
   switch(id){
-   case "F05":BuildSpaceReport(p);break;
    case "F06":BuildFileSearch(p);break;
    case "F15":BuildProcessReport(p);break;
    case "F16":BuildInstalledReport(p);break;
@@ -59,113 +58,6 @@ public partial class MainWindow {
   if(testMode||String.IsNullOrEmpty(path))return;
   var explorer=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
   using(Process.Start(new ProcessStartInfo(explorer,"/select,\""+path+"\""){UseShellExecute=false})){}
- }
- void BuildSpaceReport(DiagnosticPage p){
-  var state=p.Note("选择任意文件夹，或分析当前壁纸库、共享素材和网页缓存。跳过重解析点。");
-  var summary=p.Note("");
-  var current=BoxText("",14,"Text",true);p.Body.Children.Add(current);
-  var canvas=new Canvas{Height=175,ClipToBounds=true,Margin=new Thickness(0,6,0,6),Visibility=Visibility.Collapsed};
-  p.Body.Children.Add(canvas);
-  var table=StorageTable(p,"磁盘占用",218,new[]{"名称","类型","分配空间","逻辑长度"},
-   new[]{"Name","Type","Allocated","Logical"},new[]{310,100,130,130});
-  var detail=p.Note("单击矩形或双击表格下钻。硬链接仅在首次遇到时计入分配空间，≈ 表示估算。");
-  var duplicates=p.Output("");duplicates.Visibility=Visibility.Collapsed;
-  CancellationTokenSource job=null;
-  SpaceReport report=null;
-  DiskEntry selected=null;
-  Action<DiskEntry> show=null;
-  Button up=null;
-  Action draw=delegate{
-   canvas.Children.Clear();
-   if(selected==null)return;
-   int i=0;
-   var colors=new[]{"#255D8D","#187467","#755491","#456C9C","#965143","#3B7080"};
-   foreach(var tile in SpaceTile.Layout(selected,canvas.ActualWidth,canvas.Height)){
-    var target=tile.Entry;
-    var label=target.Name+"  ·  "+target.Allocated;
-    var shape=new Border{Width=Math.Max(0,tile.Width-2),Height=Math.Max(0,tile.Height-2),CornerRadius=new CornerRadius(4),
-     Background=new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[(i++)%colors.Length])),
-     ToolTip=label,ClipToBounds=true,Padding=new Thickness(5)};
-    if(tile.Width>45&&tile.Height>24)shape.Child=new TextBlock{Text=label,Foreground=Brushes.White,
-     FontSize=12,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
-    Canvas.SetLeft(shape,tile.X);Canvas.SetTop(shape,tile.Y);
-    if(target.Parent!=null){
-     shape.Cursor=System.Windows.Input.Cursors.Hand;
-     shape.MouseLeftButtonUp+=delegate{
-      if(target.Children!=null)show(target);
-      else{table.SelectedItem=target;table.ScrollIntoView(target);}
-     };
-    }
-    canvas.Children.Add(shape);
-   }
-  };
-  canvas.SizeChanged+=delegate{draw();};
-  show=dir=>{
-   selected=dir;
-   current.Text=dir.FullName+"   ·   已分配 "+dir.Allocated+"   ·   逻辑大小 "+dir.Logical;
-   up.IsEnabled=dir.Parent!=null&&(dir.Parent!=report.Top||report.Top.Children.Count>1);
-   canvas.Visibility=dir.Physical>0?Visibility.Visible:Visibility.Collapsed;
-   table.ItemsSource=dir.Children;draw();
-  };
-  table.MouseDoubleClick+=delegate{
-   var entry=table.SelectedItem as DiskEntry;
-   if(entry!=null&&entry.Children!=null)show(entry);
-  };
-  table.SelectionChanged+=delegate{
-   var entry=table.SelectedItem as DiskEntry;
-   detail.Text=entry==null?"单击矩形或双击表格下钻。硬链接仅在首次遇到时计入分配空间，≈ 表示估算。":
-    entry.FullName+"   ·   "+entry.Length.ToString("N0")+" 字节   ·   "+(entry.Estimated?"估算 ":"已分配 ")+entry.Physical.ToString("N0")+" 字节";
-  };
-  Button scan=null,libraryScan=null,hash=null,cancel=null;
-  Action<bool> working=busy=>{
-   scan.IsEnabled=libraryScan.IsEnabled=!busy;cancel.IsEnabled=busy;hash.IsEnabled=!busy&&report!=null;
-  };
-  Action<string[]> start=async paths=>{
-   if(job!=null||!p.Active)return;
-   job=new CancellationTokenSource();var token=job.Token;
-   report=null;selected=null;working(true);up.IsEnabled=false;
-   table.ItemsSource=null;canvas.Visibility=duplicates.Visibility=Visibility.Collapsed;
-   current.Text=summary.Text=detail.Text="";state.Text="正在统计…";
-   var previews=new HashSet<string>(items.Where(x=>x.Type!="image"&&!String.IsNullOrEmpty(x.Preview)).Select(x=>x.Preview),StringComparer.OrdinalIgnoreCase);
-   IProgress<int> progress=new Progress<int>(n=>{if(p.Active&&job!=null&&token==job.Token)state.Text="已统计 "+n.ToString("N0")+" 个文件…";});
-   try{
-    var result=await Task.Run(()=>SpaceReport.Scan(paths,previews,token,progress.Report),token);
-    token.ThrowIfCancellationRequested();
-    if(!p.Active)return;
-    report=result;
-    state.Text="文件 "+report.Walk.Files.ToString("N0")+"   ·   重复硬链接 "+report.Links+"   ·   估算 "+report.Estimates+
-     "   ·   跳过重解析点 "+report.Walk.Skipped+"   ·   未统计 "+report.Walk.Errors;
-    summary.Text=String.Join("    ",report.Categories.OrderByDescending(x=>x.Value).Select(x=>x.Key+" "+StorageSize.Format(x.Value)));
-    show(report.Top.Children.Count==1?report.Top.Children[0]:report.Top);
-    detail.Text="单击矩形或双击表格下钻。硬链接仅在首次遇到时计入分配空间，≈ 表示估算。";
-   }catch(OperationCanceledException){state.Text="已取消扫描。";}
-    catch(Exception e){state.Text="扫描失败。"+e.Message;}
-   finally{job.Dispose();job=null;working(false);}
-  };
-  libraryScan=p.AddAction("分析壁纸库",()=>start(new[]{root,AppPaths.WeAssets,WebCdn.Root}.Where(path=>path==root||Directory.Exists(path)).ToArray()));
-  scan=p.AddAction("选择目录…",delegate{var path=StorageFolder();if(path!=null)start(new[]{path});});
-  up=p.AddAction("上一级",()=>{if(selected!=null&&selected.Parent!=null)show(selected.Parent);});
-  up.IsEnabled=false;
-  p.AddAction("定位所选项",delegate{var entry=table.SelectedItem as DiskEntry;if(entry!=null)RevealStoragePath(entry.FullName);});
-  hash=p.AddAction("比对相同内容",async delegate{
-   if(report==null||job!=null)return;
-   job=new CancellationTokenSource();var token=job.Token;
-   working(true);duplicates.Visibility=Visibility.Visible;duplicates.Text="正在对等长、非空文件计算 SHA-256…";
-   Interlocked.Increment(ref storageHashBusy);
-   try{
-    int skipped=0;
-    var copies=await Task.Run(()=>report.FindCopies(path=>FileDigest.Sha256(path,token,null),token,out skipped),token);
-    if(!p.Active)return;
-    duplicates.Text="相同内容 "+copies.Count+" 组，跳过变化或不可读文件 "+skipped+" 个。已识别的硬链接不参与比对。"+
-     (copies.Count>100?"仅展示前 100 组。":"")+"\r\n"+
-     String.Join("\r\n",copies.Take(100).Select((group,i)=>"\r\n第 "+(i+1)+" 组 · "+group.Length+" 个文件\r\n"+String.Join("\r\n",group.Take(50))+(group.Length>50?"\r\n…":"")));
-   }catch(OperationCanceledException){duplicates.Text="已取消比对。";}
-    catch(Exception e){duplicates.Text=e.Message;}
-   finally{Interlocked.Decrement(ref storageHashBusy);job.Dispose();job=null;working(false);}
-  });
-  cancel=p.AddAction("取消",delegate{if(job!=null)job.Cancel();});
-  working(false);
-  p.OnLeave(delegate{if(job!=null)job.Cancel();});
  }
 
  void BuildFileSearch(DiagnosticPage p){

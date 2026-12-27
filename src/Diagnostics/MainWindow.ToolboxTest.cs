@@ -156,6 +156,7 @@ public partial class MainWindow {
    Dispatcher.Invoke(DispatcherPriority.Loaded,new Action(delegate{}));panel.UpdateLayout();
    if(selectedDiagnostic.Body.ActualWidth<400)throw new InvalidOperationException("Layout missing "+id);
    SaveToolboxFrame(panel,960,580,Path.Combine(dir,id+".png"));
+   if(i==5&&probe)TestSpaceView(panel,dir,log);
    if(i==4){
     if(probe){
      var view=TestElements<DiskHealthView>(selectedDiagnostic.Body).FirstOrDefault();
@@ -187,6 +188,58 @@ public partial class MainWindow {
    if(page.Active||diagnosticHost.Content!=diagnosticList)throw new InvalidOperationException("Cannot leave "+id);
    log.AppendLine("OK "+id+" "+feature.title+" + "+feature.samples.Length+" sources");
   }
+ }
+ void TestSpaceView(FrameworkElement panel,string dir,StringBuilder log){
+  var source=Path.GetFullPath(Path.Combine(AppPaths.BaseDir,"..","src"));
+  if(!Directory.Exists(source))source=AppPaths.BaseDir;
+  OpenDiagnostic("F05",source);
+  var body=selectedDiagnostic.Body;
+  var table=TestElements<ListView>(body).Single();
+  var map=TestElements<SpaceMap>(body).Single();
+  var apply=TestElements<Button>(body).Single(b=>Object.Equals(b.Content,"筛选"));
+  var stop=TestElements<Button>(body).Single(b=>Object.Equals(b.Content,"停止"));
+  var field=TestElements<TextBox>(body).Single(t=>!t.IsReadOnly);
+  Action wait=delegate{
+   var frame=new DispatcherFrame();
+   var elapsed=System.Diagnostics.Stopwatch.StartNew();
+   var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+   timer.Tick+=delegate{if(!stop.IsEnabled||elapsed.ElapsedMilliseconds>12000)frame.Continue=false;};
+   timer.Start();try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+   if(stop.IsEnabled||table.ItemsSource==null)throw new InvalidOperationException("Space report unavailable");
+  };
+  wait();
+  panel.Measure(new Size(1120,758));panel.Arrange(new Rect(0,0,1120,758));panel.UpdateLayout();
+  if(map.ActualWidth<600||map.ActualHeight<240)throw new InvalidOperationException("Treemap is too small");
+  SaveToolboxFrame(panel,1120,758,Path.Combine(dir,"F05-map.png"));
+  var folder=table.Items.Cast<DiskEntry>().First(e=>e.Folder&&e.Children.Count>0);
+  var original=table.ItemsSource;
+  map.Pick(folder,false);
+  if(table.SelectedItem!=folder)throw new InvalidOperationException("Disk selection failed");
+  map.Pick(folder,true);
+  if(table.ItemsSource!=folder.Children)throw new InvalidOperationException("Disk zoom failed");
+  map.Navigate(-1);
+  if(table.ItemsSource!=original)throw new InvalidOperationException("Disk back failed");
+  map.Navigate(1);map.Navigate(-1);
+  var sizes=TestElements<ListBox>(body).Single(list=>!(list is ListView));
+  sizes.SelectedIndex=1;wait();
+  var entries=table.Items.Cast<DiskEntry>().ToArray();
+  if(table.ItemsSource==original||!entries.SequenceEqual(entries.OrderByDescending(item=>item.Length)))
+   throw new InvalidOperationException("Logical order failed");
+  sizes.SelectedIndex=0;wait();
+  field.Text="*.abox-nomatch";apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));wait();
+  if(table.Items.Count!=0)throw new InvalidOperationException("Filter did not remove unmatched directories");
+  field.Text="";apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));wait();
+  if(table.ItemsSource!=original)throw new InvalidOperationException("Clearing filter did not restore original tree");
+  Resources.MergedDictionaries[0]=Theme.Palette(false,false);
+  ((Panel)panel).Background=(Brush)FindResource("WindowBg");
+  panel.Measure(new Size(960,580));panel.Arrange(new Rect(0,0,960,580));panel.UpdateLayout();
+  SaveToolboxFrame(panel,960,580,Path.Combine(dir,"F05-map-light.png"));
+  var group=SpaceTile.Layout(folder.Parent,7,7).Single().Entry;
+  map.Pick(group,false);
+  if(group.GroupStart!=0||table.SelectedIndex!=0)throw new InvalidOperationException("Small item jump failed");
+  Resources.MergedDictionaries[0]=Theme.Palette(true,false);
+  ((Panel)panel).Background=(Brush)FindResource("WindowBg");
+  log.AppendLine("OK space map, folder selection, zoom, history, size modes, grouped files, filters and layout");
  }
  void TestDiskHealth(){
   var first=new DiskReport(new Nvme.Drive{Disk=new DiskSample{Name="A",Identity="one"},Failure="unavailable"});
