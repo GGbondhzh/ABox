@@ -149,19 +149,47 @@ class FanTests : IFanDevice {
   Check(FanLayout.Mortar.Find(1).Rpm(readings)==0&&FanLayout.Mortar.Find(2).Rpm(readings)==null);
   Check(FanLayout.Mortar.Find(FanPort.Cpu).RpmId==FanLayout.Mortar.SuperIo+"/fan/0"&&pump.DutyId==FanLayout.Mortar.SuperIo+"/control/1");
   Check(FanLayout.Mortar.Find(4).DutyId==FanLayout.Mortar.SuperIo+"/control/13"&&FanLayout.Mortar.Ports[6].RpmId==FanLayout.Mortar.SuperIo+"/fan/3");
-  Check(FanConflict.Reason("MSI.CentralServer",true)==null&&FanConflict.Reason("DCv2",false)!=null);
-  Check(FanConflict.Reason("ABox.Sensors",true)!=null&&FanConflict.Reason("ABox.Sensors",false)==null);
-  Check(FanConflict.Reason("FanControl",false)!=null);
-  Check(FanConflict.Reason("GCC",false,true)!=null&&FanConflict.Reason("SIV",true,true)!=null);
-  Check(FanConflict.Reason("EasyTuneEngineService",true,true)!=null&&FanConflict.Reason("GCCMbSensord",true,true)==null);
-  Check(FanConflict.Reason("GCC",false,false)==null&&FanConflict.Reason("gcc",true,true)==null);
   const string maker="Micro-Star International Co., Ltd.",model="MAG B850M MORTAR MAX WIFI (MS-7E92)";
-  Check(FanLayout.For(new ControlBoard(maker,model,"2.0")).Ports.Length==7);
+  var msi=new ControlBoard(maker,model,"2.0");
+  var asus=new ControlBoard("ASUSTeK COMPUTER INC.","ROG STRIX B850-A GAMING WIFI","Rev 1.xx");
+  var gigabyte=new ControlBoard("Gigabyte","B650 AORUS ELITE AX","x.x");
+  var boards=new[]{msi,asus,gigabyte};
+  foreach(var board in boards){
+   foreach(var other in boards)if(board!=other){
+    var mixed=new ControlBoard(board.Vendor,other.Product,other.Version);
+    Check(FanLayout.For(mixed)==null);
+    Check(board.FanKey!=other.FanKey);
+    var otherCpu=FanLayout.For(other).Find(FanPort.Cpu);
+    var sample=new SensorPacket();
+    sample.Add(otherCpu.RpmId,otherCpu.RpmName,1234);
+    sample.Add(otherCpu.DutyId,otherCpu.DutyName,63);
+    var layout=FanLayout.For(board);
+    Check(layout.Mismatch(sample)&&layout.Find(FanPort.Cpu).Rpm(sample)==null&&layout.Find(FanPort.Cpu).Duty(sample)==null);
+   }
+   Check((FanConflict.Reason(board,"DCv2",false)!=null)==board.Msi);
+   Check((FanConflict.Reason(board,"AsusFanControlService",true)!=null)==board.Asus);
+   foreach(string name in new[]{"GCC","SIV","EasyTuneEngineService"})
+    Check((FanConflict.Reason(board,name,true)!=null)==board.Gigabyte);
+   Check(FanConflict.Reason(board,"MSI.CentralServer",true)==null&&FanConflict.Reason(board,"GCCMbSensord",true)==null);
+   Check(FanConflict.Reason(board,"ABox.Sensors",true)!=null&&FanConflict.Reason(board,"ABox.Sensors",false)==null);
+   Check(FanConflict.Reason(board,"FanControl",false)!=null&&FanConflict.Reason(board,"gcc",true)==null);
+  }
+  var noId=new SensorPacket();noId.Rpm["CPU Fan"]=990;
+  Check(FanLayout.Mortar.Mismatch(noId)&&FanLayout.Mortar.Find(FanPort.Cpu).Rpm(noId)==null);
+  noId.FromInstalledReader=true;
+  Check(!FanLayout.Mortar.Mismatch(noId)&&FanLayout.Mortar.Find(FanPort.Cpu).Rpm(noId)==990);
+  foreach(var board in new[]{asus,gigabyte}){
+   var layout=FanLayout.For(board);
+   Check(layout.Mismatch(noId)&&layout.Find(FanPort.Cpu).Rpm(noId)==null);
+  }
+  noId.FanController=FanLayout.For(asus).SuperIo;
+  Check(FanLayout.Mortar.Mismatch(noId)&&FanLayout.Mortar.Find(FanPort.Cpu).Rpm(noId)==null);
+  Check(FanLayout.For(msi).Ports.Length==7);
   Check(FanLayout.For(new ControlBoard(maker,model,"1.0"))==null);
   Check(FanLayout.For(new ControlBoard(maker,model,null))==null);
   Check(FanLayout.For(new ControlBoard(maker,"MAG B850M MORTAR WIFI (MS-7E61)","1.0")).Chip=="NCT6687DR");
   Check(FanLayout.For(new ControlBoard("Other",model,"2.0"))==null);
-  var strix=FanLayout.For(new ControlBoard("ASUSTeK COMPUTER INC.","ROG STRIX B850-A GAMING WIFI","Rev 1.xx"));
+  var strix=FanLayout.For(asus);
   Check(strix.Chip=="NCT6701D"&&strix.Find(5).RpmId.EndsWith("/fan/0")&&strix.Find(1).DutyId.EndsWith("/control/2"));
   Check(strix.Ports.Last().Channel==0&&strix.Find(7)==null);
   Check(strix.Mismatch(readings)&&!FanLayout.Mortar.Mismatch(readings));
@@ -172,7 +200,6 @@ class FanTests : IFanDevice {
   var prime=FanLayout.For(new ControlBoard("ASUS","PRIME B650-PLUS","Rev 1.xx"));
   Check(prime.Chip=="NCT6799D"&&prime.Find(5).RpmId.EndsWith("/fan/1")&&prime.Find(6).DutyId.EndsWith("/control/5"));
   Check(FanLayout.For(new ControlBoard("ASUS","OTHER","1.0"))==null);
-  Check(FanConflict.Reason("AsusFanControlService",false)!=null);
   var aborted=new FanReceipt();
   aborted.Accept("ERROR");Check(aborted.Result=="unconfirmed");
   aborted.Accept("ARMED");aborted.Accept("RUN");aborted.Accept("ERROR");

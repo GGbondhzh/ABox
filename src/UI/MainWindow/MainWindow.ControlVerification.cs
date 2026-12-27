@@ -7,10 +7,8 @@ using System.Windows.Threading;
 
 namespace AWall {
 public partial class MainWindow {
- static readonly string FanKey=ControlBoard.Current.Asus?"control.fan.asus":
-  ControlBoard.Current.Gigabyte?"control.fan.gigabyte":"control.fan";
- string LightKey{get{return UseAura?"control.light.asus":ControlBoard.Current.Asus?"control.light.asus.usb":
-  ControlBoard.Current.Gigabyte?"control.light.gigabyte.usb":"control.light";}}
+ static readonly string LightKey=ControlBoard.Current.LightKey;
+ string FanKey{get{return fanBoard?ControlBoard.Current.FanKey:null;}}
  // A confirmation belongs to this firmware-reported board, even if settings
  // and the same ABox revision are carried to a different PC.
  static readonly string ControlVersion=(String.IsNullOrEmpty(AppUpdate.Revision)?
@@ -19,7 +17,7 @@ public partial class MainWindow {
  LightSettings lightSettings;
 
  void SaveControl(string key,ControlSettings settings){
-  if(testMode)return;
+  if(testMode||key==null)return;
   try{AppSettings.Set(key,settings.Encode());}
   catch(Exception e){SetStatus("无法保存控制设置，下次启动将沿用上次成功保存的设置。"+e.Message);}
  }

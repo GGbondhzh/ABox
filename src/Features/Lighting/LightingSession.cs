@@ -8,6 +8,11 @@ namespace AWall {
 internal sealed class LightEffect {
  public int Color=0xFF8800,Mode=2,Level=5;
  internal bool Valid {get{return (Mode==0||Mode==2||Mode==4)&&Color>=0&&Color<=0xFFFFFF&&Level>=1&&Level<=5;}}
+ internal static bool ParseColor(string hex,out int color) {
+  color=0;
+  if(hex!=null && hex.StartsWith("#",StringComparison.Ordinal))hex=hex.Substring(1);
+  return hex!=null && hex.Length==6 && int.TryParse(hex,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out color);
+ }
 }
 // Only session-scoped firmware effects. No EEPROM, advanced/per-LED or firmware reports.
 internal static class MsiLightReport {
@@ -26,11 +31,6 @@ internal static class MsiLightReport {
    }
   }
   if(!initialized)throw new InvalidDataException("未读到有效的主板灯区信息。");
- }
- internal static bool ParseColor(string hex,out int color) {
-  color=0;
-  if(hex!=null && hex.StartsWith("#",StringComparison.Ordinal))hex=hex.Substring(1);
-  return hex!=null && hex.Length==6 && int.TryParse(hex,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out color);
  }
  // 0x50: 18 records of 16 bytes. Preserve unselected zones, direction, speed, cycle,
  // user color count and all undocumented fields. Clear the persistent-store flag even on restore.

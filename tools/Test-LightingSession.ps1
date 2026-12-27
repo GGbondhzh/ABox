@@ -73,7 +73,7 @@ public static class LightingSessionProbe {
   var original=Snapshot(device);
   Thread.Sleep(120);
   Expect(device,original,"stability");
-  string[] conflicts=MsiLightPort.Conflicts();
+  string[] conflicts=LightHid.Conflicts();
   var modes=String.Join(",",Enumerable.Range(0,4).Select(i=>original[1+i*16].ToString()).ToArray());
   string info="MSI HID 0x50: 290 bytes stable, Store=0, modes="+modes+
    "; detected lighting software: "+(conflicts.Length==0?"none":String.Join(", ",conflicts));

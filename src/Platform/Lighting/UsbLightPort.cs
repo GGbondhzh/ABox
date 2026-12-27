@@ -1,7 +1,6 @@
 namespace AWall {
 using System;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -16,20 +15,14 @@ internal sealed class UsbLightPort:IUsbLightPort {
  public bool IsAura{get;private set;}
  internal string Name{get{return (IsAura?"ASUS Aura USB · 0B05:":"GIGABYTE RGB Fusion USB · 048D:")+ProductId.ToString("X4");}}
  UsbLightPort(string path,bool aura,int product){this.path=path;IsAura=aura;ProductId=product;}
- internal static bool Supported(bool aura,int pid){
-  return aura?pid==0x19AF||pid==0x1939||pid==0x18F3:pid==0x5702||pid==0x8297;
- }
  internal static UsbLightPort Detect(){
   ControlBoard.RequireCurrent();
   var board=ControlBoard.Current;
   if(!board.Asus&&!board.Gigabyte)throw new NotSupportedException("此主板未适配 USB 灯控。");
-  var prefix=board.Asus?@"\\?\hid#vid_0b05&pid_":@"\\?\hid#vid_048d&pid_";
   UsbLightPort found=null;
   foreach(string path in LightHid.Interfaces()){
-   if(!path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)||path.Length<prefix.Length+5)continue;
-   int pid;
-   if(!int.TryParse(path.Substring(prefix.Length,4),System.Globalization.NumberStyles.HexNumber,
-    System.Globalization.CultureInfo.InvariantCulture,out pid)||!Supported(board.Asus,pid))continue;
+   int pid=LightHid.Product(board,path);
+   if(pid==0)continue;
    var port=new UsbLightPort(path,board.Asus,pid);
    using(var h=LightHid.CreateFile(path,0,3,IntPtr.Zero,3,0,IntPtr.Zero)){
     if(h.IsInvalid||!port.Matches(h))continue;
@@ -49,21 +42,13 @@ internal sealed class UsbLightPort:IUsbLightPort {
    var caps=new ushort[32];
    if(LightHid.HidP_GetCaps(data,caps)!=0x110000)return false;
    if(IsAura)return caps[1]>=0xFF00&&(ProductId!=0x19AF||(caps[1]==0xFF72&&caps[0]==0xA1))&&caps[2]==65&&caps[3]==65&&
-    HasReport(data,0,caps[24],0xEC)&&HasReport(data,1,caps[27],0xEC);
-   return caps[1]==0xFF89&&caps[0]==0xCC&&caps[4]==64&&HasReport(data,2,caps[30],0xCC);
+    LightHid.HasReport(data,0,caps[24],0xEC)&&LightHid.HasReport(data,1,caps[27],0xEC);
+   return caps[1]==0xFF89&&caps[0]==0xCC&&caps[4]==64&&LightHid.HasReport(data,2,caps[30],0xCC);
   }finally{LightHid.HidD_FreePreparsedData(data);}
- }
- static bool HasReport(IntPtr data,int kind,ushort count,int reportId){
-  const int stride=72;
-  if(count<1||count>256)return false;
-  var values=new byte[count*stride];
-  if(LightHid.HidP_GetValueCaps(kind,values,ref count,data)!=0x110000)return false;
-  for(int i=0;i<stride*count;i+=stride)if(values[i+2]==reportId&&BitConverter.ToUInt16(values,i+18)==8)return true;
-  return false;
  }
  public void Open(){
   if(handle!=null)throw new InvalidOperationException("灯光设备已打开。");
-  CheckConflicts(IsAura);
+  LightHid.CheckConflicts();
   // Retain write exclusion from identification until explicit release.
   handle=LightHid.CreateFile(path,0xC0000000u,1,IntPtr.Zero,3,IsAura?0x40000000u:0,IntPtr.Zero);
   try{
@@ -74,18 +59,6 @@ internal sealed class UsbLightPort:IUsbLightPort {
     if(!HidD_FlushQueue(handle))throw new IOException("无法清理过期的 Aura 回复。");
    }
   }catch{Dispose();throw;}
- }
- static void CheckConflicts(bool aura){
-  var processes=Process.GetProcesses();
-  try{
-   foreach(var p in processes){
-    string name;
-    try{name=p.ProcessName.ToLowerInvariant();}catch(InvalidOperationException){continue;}
-    if(aura?name=="lightingservice"||name=="aura"||name=="aac3572mbhal_x64"||name=="aac3572mbhal_x86":
-     name=="rgbfusion"||name=="gcc"||name=="rgbfusion2"||name=="gservice"||name=="rgbfusionrun")
-     throw new IOException("请先关闭其他主板灯控（"+p.ProcessName+"），再使用 USB 直控。");
-   }
-  }finally{foreach(var p in processes)p.Dispose();}
  }
  public void Send(byte[] report){
   if(handle==null||report.Length!=(IsAura?65:64)||report[0]!=(IsAura?0xEC:0xCC))

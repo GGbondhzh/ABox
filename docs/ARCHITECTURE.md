@@ -124,9 +124,9 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 硬件控制的启用与恢复
 
-微星主板默认复用现有灯光和风扇模块，遇到不兼容的控制器或板型再单独适配。华硕和技嘉灯光默认走 USB HID。华硕仍可显式切换至 Aura SDK。技嘉风扇按产品名选择 ITE 通道。其他品牌按需接入，未适配时仅保留监测。`ControlBoard` 从 SMBIOS 注册表信息识别厂商、产品和主板版本，控制前通过 WMI 核对，灯光与风扇独立检查设备。
+`ControlBoard` 从 SMBIOS 注册表信息识别主板厂商、产品和版本，启用前用 WMI 复核。微星、华硕、技嘉各自选择本品牌的 HID 设备和风扇接口表。灯控与风扇独立检查，匹配失败时不尝试其他品牌。未知主板不扫描灯控设备、不读取或保存控制设置。
 
-`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕 USB、华硕 SDK、技嘉 USB 分别使用 `control.light.asus.usb`、`control.light.asus`、`control.light.gigabyte.usb`，华硕方式由 `lighting.asus.backend` 选择。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵与技嘉混合接口每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵与技嘉混合接口每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 
@@ -134,7 +134,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `LightingSession` 每次启用时记录原灯效。首次验证让所选灯光先变蓝，再变橙。自动恢复时将各接口最后应用的参数合并到新读取的报告，一次发送。预览和锁屏暂时关灯不会覆盖已保存的灯效。应用前重新读取当前报告，发现其他程序已修改就拒绝覆盖。只修改所选接口的临时设置，关闭持久化标志，保留其他字段。用户可选择主屏壁纸切换时取色一次，或 Windows 锁屏时关灯、解锁时恢复。手动设置会停止跟随壁纸。正常退出时尝试恢复，恢复失败时可选“仅释放”保留当前灯效。控制器接受报告并不能证明灯具已连接或实体颜色正确。
 
-写入时排除其他写入句柄，检查已知冲突进程和持久化标志。每次发送后核对完整 290 字节报告，回读未确认时暂停继续写入，恢复时只接受原始状态或本次已知状态。独立验证脚本在整个短时测试期间保留写入句柄，在 `finally` 中尝试恢复并再次核对。
+写入时排除其他写入句柄，检查持久化标志。`LightHid` 按主板品牌筛选设备标识和厂商灯控进程。OpenRGB 和 SignalRGB 对三家主板都会触发冲突保护。每次发送后核对完整 290 字节报告，回读未确认时暂停继续写入，恢复时只接受原始状态或本次已知状态。独立验证脚本在整个短时测试期间保留写入句柄，在 `finally` 中尝试恢复并再次核对。
 
 华硕与技嘉直控共用 `UsbLightSession`，不调用厂商服务。页面检测仅按主板、USB 标识和 HID 描述符筛选唯一接口。用户开始测试或恢复已确认的会话后，`UsbLightPort` 排除其他写入者并再次检查描述符，随后查询控制器。握手失败时不发送灯效。控制期间持有句柄，通信中断后停止写入。锁屏时只关闭本次已经控制的灯区。没有可靠的原灯效快照，取消、停用和退出只释放设备，灯光可能保持最后一次设置。
 
@@ -145,13 +145,12 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 以上为代码适配范围，未实机验证。REA 静态分析使用华硕主板 HAL 和旧版技嘉 RGB Fusion SDK。报文字段另参考公开实现。仅设置正常运行时的灯效，不写关机配置、固件或保存开关。已有厂商设置可能阻止灯效生效，不能用传输成功代替观察实际灯光。
 
-华硕可选的 `AsusAuraSession` 检测时只检查主板和 COM 注册，用户启动试验或恢复已确认的会话后才调用 [Aura SDK](https://www.asus.com/microsite/aurareadydevportal/tutorial_csharp.html) 的 `SwitchMode`。按 [Enumerate 的设备类型](https://www.asus.com/microsite/aurareadydevportal/interface_aura_service_lib_1_1_i_aura_sdk.html) 筛选主板（`0x10000`）和主板灯带（`0x11000`），软件计算呼吸亮度。缺少所选设备时拒绝应用，停用时释放 SDK。SDK 提交成功不能证明实际颜色或原效果恢复。
 
 ### 风扇会话
 
-`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，旧版 `fan-curve.ini` 只用于首次读取预览曲线。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息只接受已知通道、PWM 和经过校验的曲线。助手通过固定版本 LHM 和 HAWK 控制一路，每秒回传整个主板的转速及占空比。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
+`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，只有微星在首次读取预览曲线时使用旧版 `fan-curve.ini`。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息只接受已知通道、PWM 和经过校验的曲线。助手通过固定版本 LHM 和 HAWK 控制一路，每秒回传整个主板的转速及占空比。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
 
-助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。微星采用 NCT6687DR 的[固定版本 LHM 通道表](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L656-L684)。MS-7E92 维持 MSI Center 酷冷指南的七路布局，MS-7E61 也列出四路系统风扇。`SYS_FAN1–4` 对应索引 10–13，CPU 为 0，水泵为 1，EZ Conn 为 3 且仅监测。水泵的测速名为 `Pump Fan #1`，控制名为 `Pump Fan`。微星通用表列出六路系统风扇，X870E CARBON WIFI 和 MS-7E48 另列出第七路。通用表描述控制器通道，主板可能没有引出全部插座。
+界面按 `SensorPacket.FanIds` 核对通道。仅微星 NCT6687DR 允许用已核实进程身份的旧版 ABox 监控服务按名称显示接口。其他来源和品牌缺少标识时只保留原始读数。助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。微星采用 NCT6687DR 的[固定版本 LHM 通道表](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L656-L684)。MS-7E92 维持 MSI Center 酷冷指南的七路布局，MS-7E61 也列出四路系统风扇。`SYS_FAN1–4` 对应索引 10–13，CPU 为 0，水泵为 1，EZ Conn 为 3 且仅监测。水泵的测速名为 `Pump Fan #1`，控制名为 `Pump Fan`。微星通用表列出六路系统风扇，X870E CARBON WIFI 和 MS-7E48 另列出第七路。通用表描述控制器通道，主板可能没有引出全部插座。
 
 华硕根据[相同版本 LHM 的板型定义](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs)匹配以下 14 个产品名。新增适配尚未实机验证。按板型选择 CPU、机箱和 AIO 水泵接口，其他辅助通道只读。设置编号 1–4 表示机箱风扇 1–4，5、6 为 CPU 和水泵，7–9 表示机箱风扇 5–7。助手独立解析编号，管道不接受传感器索引。
 
@@ -162,7 +161,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | NCT6701D | PRIME X870-P、ROG STRIX X870E-E GAMING WIFI、ROG STRIX X870E-E GAMING WIFI7 R2、ROG STRIX X870-I GAMING WIFI、ROG CROSSHAIR X870E HERO、TUF GAMING X870-PRO WIFI7 W NEO |
 | NCT6701D | ROG STRIX B850-A GAMING WIFI、TUF GAMING B850-BTF WIFI W、ROG STRIX B850-E GAMING WIFI、ROG STRIX B850-I GAMING WIFI、TUF GAMING B850M-PLUS II |
 
-MSI Center 应用（`DCv2`）、华硕 Fan Xpert 或 AsusFanControlService、技嘉 GCC、SIV、EasyTune 或 EasyTuneEngineService、FanControl 或独立 LHM 运行时禁止调速。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和已知启动占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
+助手按主板厂商检测调速冲突。微星检查 MSI Center（`DCv2`），华硕检查 Fan Xpert 和 AsusFanControlService，技嘉检查 GCC、SIV、EasyTune 和 EasyTuneEngineService。三家都检查 FanControl 和独立 LHM。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和已知启动占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
 
 运行期间主板 CPU 温度达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
 
@@ -215,11 +214,11 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |
 | `hardware.history` | | 最近 31 次采样的使用率及温度摘要 |
 | `lighting.status` | | 当前主板、控制方式、候选灯区、会话授权与联动选项。USB 直控握手后 `usbZoneMask` 从最低位开始对应灯区 1，握手前为 0 |
-| `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。华硕 SDK 1 为主板，2 为主板灯带。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
+| `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
 | `lighting.off` | `[zone=N]` | 本次启用后临时关闭指定灯区，默认全部 |
-| `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕 SDK 交还 Aura 控制，华硕与技嘉 USB 可能保留当前灯效 |
+| `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕与技嘉 USB 可能保留当前灯效 |
 | `fan.status` | | 查看板型、预期控制器、接口表、冲突提示、温度、风扇读数及待用曲线 |
-| `fan.profile` | `name=silent\|balanced\|performance\|bios` | 选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
+| `fan.profile` | `name=silent\|balanced\|performance\|bios` | 已适配的主板可选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
 | `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |
 | `monitor.brightness` | `value=0..100 [display=1]` | 设置指定显示器的亮度并回读 |
 | `file.hash.status` / `file.hash.cancel` | | 查看校验进度或取消当前文件校验 |

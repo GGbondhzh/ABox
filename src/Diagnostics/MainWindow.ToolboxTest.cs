@@ -197,7 +197,8 @@ public partial class MainWindow {
   }finally{BoardTelemetry.Session(false);}
   foreach(string tab in new[]{"fans","lighting"}){
    var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();
-   if(buttons.Count(b=>Equals(b.Content,"启用"))!=1||
+   int expected=tab=="lighting"&&LightKey==null?0:1;
+   if(buttons.Count(b=>Equals(b.Content,"启用"))!=expected||
       buttons.Any(b=>Equals(b.Content,"重新检测")||Equals(b.Content,"启用本次控制")||Equals(b.Content,"校准并启用"))||
       TestElements<TextBlock>(views[tab]).Any(t=>t.Text=="主板灯控"||t.Text=="ABox 未接管风扇"))
     throw new InvalidOperationException("Unexpected control actions "+tab);

@@ -21,13 +21,19 @@ internal sealed class FanPort {
   DutyId=chip+"/control/"+index.ToString(CultureInfo.InvariantCulture);
  }
  public static bool ValidChannel(int channel){return channel>=1&&channel<=Last;}
+ bool HasSensor(SensorPacket packet,string key,string id){
+  if(packet==null)return false;
+  if(packet.FanIds==null||packet.FanIds.Count==0)return FanLayout.LegacyMsiReader(packet,Controller);
+  string actual;
+  return packet.FanIds.TryGetValue(key,out actual)&&id==actual;
+ }
  public int? Rpm(SensorPacket packet){
   int rpm;
-  return packet!=null&&packet.HasFanId("f:"+RpmName,RpmId)&&packet.Rpm.TryGetValue(RpmName,out rpm)?rpm:(int?)null;
+  return HasSensor(packet,"f:"+RpmName,RpmId)&&packet.Rpm.TryGetValue(RpmName,out rpm)?rpm:(int?)null;
  }
  public double? Duty(SensorPacket packet){
   double duty;
-  return packet!=null&&packet.HasFanId("d:"+DutyName,DutyId)&&packet.Duty.TryGetValue(DutyName,out duty)?duty:(double?)null;
+  return HasSensor(packet,"d:"+DutyName,DutyId)&&packet.Duty.TryGetValue(DutyName,out duty)?duty:(double?)null;
  }
 }
 
@@ -39,9 +45,16 @@ internal sealed class FanLayout {
  internal bool Ite{get{return Chip=="IT8689E"||Chip=="IT8696E";}}
  internal static readonly FanLayout Current=For(ControlBoard.Current);
  internal static readonly FanLayout Mortar=Msi(4);
+ // Old installed MSI readers exposed names only. The control worker always
+ // checks fresh device identifiers independently before using an output.
+ internal static bool LegacyMsiReader(SensorPacket data,string controller){
+  return data.FromInstalledReader&&controller==Mortar.SuperIo&&(data.FanController==null||data.FanController==controller);
+ }
  internal bool Mismatch(SensorPacket data){
-  if(data==null||data.FanController==null||data.FanController==SuperIo)return false;
-  if(Secondary==null||data.FanController!="multiple"||data.FanIds==null)return true;
+  if(data==null)return false;
+  if(data.FanIds==null||data.FanIds.Count==0)return (data.Rpm.Count>0||data.Duty.Count>0)&&!LegacyMsiReader(data,SuperIo);
+  if(data.FanController==SuperIo)return false;
+  if(Secondary==null||data.FanController!="multiple")return true;
   bool primary=false,secondary=false;
   foreach(string id in data.FanIds.Values){
    if(String.IsNullOrEmpty(id))return true;
@@ -128,9 +141,11 @@ internal sealed class FanLayout {
    if(board.Product=="MPG X870E CARBON WIFI (MS-7E49)"||board.MsiCode=="7E48")return Msi(7);
    return Msi(6);
   }
-  if(!board.Asus)return null;
+  return board.Asus?AsusModel(board.Product):null;
+ }
+ static FanLayout AsusModel(string product){
   const string newer="NCT6701D";
-  switch(board.Product){
+  switch(product){
    case "PRIME B650-PLUS":return Asus("NCT6799D",22,1,5,new[]{0,2,3},4);
    case "PROART B760-CREATOR D4":return Asus("NCT6798D",1,1,6,new[]{0,2,3,4},5);
    case "ROG MAXIMUS Z790 DARK HERO":return Asus("NCT6798D",22,1,6,new[]{0,2,3,4},5,"Water Pump");

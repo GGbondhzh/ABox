@@ -10,13 +10,9 @@ internal sealed class SensorPacket {
  public double? Package,Core,Board;
  public Dictionary<string,int> Rpm=new Dictionary<string,int>();
  public Dictionary<string,double> Duty=new Dictionary<string,double>();
- // Old readers provide names only. New readers also preserve chip and index
- // so two Super I/O controllers cannot impersonate one another by label.
  public Dictionary<string,string> FanIds=new Dictionary<string,string>();
- public bool HasFanId(string key,string id){
-  string actual;
-  return FanIds==null||FanIds.Count==0||(FanIds.TryGetValue(key,out actual)&&id==actual);
- }
+ // Set locally after SensorLink verifies the reader process, never from JSON.
+ internal bool FromInstalledReader{get;set;}
  public double? Cpu {get{return Package??Core;}}
  public string CpuLabel {get{return Package.HasValue?PackageLabel:Core.HasValue?"主板 CPU Core":null;}}
  public string FormatFans(){

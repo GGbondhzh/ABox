@@ -175,6 +175,7 @@ internal sealed class SensorLink {
        if(response==null)throw new IOException("传感器助手已断开，请检查库与驱动。");
        var next=json.Deserialize<SensorPacket>(response);
        if(!String.IsNullOrEmpty(next.Error))throw new InvalidOperationException(next.Error);
+       next.FromInstalledReader=service;
        bool first;
        lock(gate){
         if(current!=this)return;

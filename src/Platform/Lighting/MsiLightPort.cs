@@ -1,7 +1,5 @@
 using System;
 using System.ComponentModel;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -17,29 +15,10 @@ internal sealed class MsiLightPort : ILightingPort,IDisposable {
  SafeFileHandle lease;
  MsiLightPort(string path){this.path=path;}
 
- // Generic MSI Center services are also used for non-lighting tasks. Only
- // classify known lighting processes, and never stop programs automatically.
- static readonly string[] Writers={"LEDKeeper","LEDKeeper2","LightKeeperService","LightKeeperService2",
-  "Mystic_Light_Service","MysticLight","OpenRGB","SignalRgb","msi_mystic_light"};
- internal static string[] Conflicts() {
-  var running=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-  foreach(var process in Process.GetProcesses())using(process) {
-   try {
-    var name=process.ProcessName;
-    if(Writers.Contains(name,StringComparer.OrdinalIgnoreCase))running.Add(name);
-   } catch(InvalidOperationException){}catch(Win32Exception){}
-  }
-  return running.ToArray();
- }
- internal static void CheckConflicts() {
-  var names=Conflicts();
-  if(names.Length!=0)throw new InvalidOperationException("检测到其他灯控程序，请先退出："+String.Join("、",names));
- }
-
  // Hold write exclusion across a short, explicitly requested verification.
  // Normal interactive use opens a write handle only during each replacement.
  internal MsiLightPort ForVerification() {
-  CheckConflicts();
+  LightHid.CheckConflicts();
   return new MsiLightPort(path){lease=Open(true)};
  }
  public void Dispose(){if(lease!=null)lease.Dispose();}
@@ -47,7 +26,7 @@ internal sealed class MsiLightPort : ILightingPort,IDisposable {
  internal static MsiLightPort Detect() {
   ControlBoard.RequireCurrent();
   if(!ControlBoard.Current.Msi)throw new NotSupportedException("此主板不支持 MSI HID 灯光控制。");
-  string[] matches=LightHid.Interfaces().Where(p=>p.StartsWith(@"\\?\hid#vid_0db0&pid_0076#",StringComparison.OrdinalIgnoreCase)).ToArray();
+  string[] matches=LightHid.Interfaces().Where(p=>LightHid.Product(ControlBoard.Current,p)!=0).ToArray();
   if(matches.Length!=1)throw new IOException("未找到唯一的 MSI 灯光控制器。请检查 BIOS 中的 LED 开关。");
   var port=new MsiLightPort(matches[0]);
   port.Read();
@@ -66,15 +45,7 @@ internal sealed class MsiLightPort : ILightingPort,IDisposable {
    var caps=new ushort[32];
    if(LightHid.HidP_GetCaps(data,caps)!=0x110000 || caps[0]!=1 || caps[1]!=0xFF00 || caps[2]!=64 || caps[3]!=64 ||
       caps[4]!=FeatureSize || caps[30]<1 || caps[30]>128)return false;
-   ushort count=caps[30];
-   const int stride=72; // sizeof(HIDP_VALUE_CAPS)
-   var values=new byte[count*stride];
-   if(LightHid.HidP_GetValueCaps(2,values,ref count,data)!=0x110000)return false;
-   for(int i=0;i<count*stride;i+=stride) {
-    if(values[i+2]==0x50 && BitConverter.ToUInt16(values,i+18)==8 &&
-       BitConverter.ToUInt16(values,i+20)==MsiLightReport.Size-1)return true;
-   }
-   return false;
+   return LightHid.HasReport(data,2,caps[30],0x50,MsiLightReport.Size-1);
   } finally {LightHid.HidD_FreePreparsedData(data);}
  }
  SafeFileHandle Open(bool write) {
@@ -105,7 +76,7 @@ internal sealed class MsiLightPort : ILightingPort,IDisposable {
   if(next[MsiLightReport.Store]!=0 || expected[MsiLightReport.Store]!=0)
    throw new InvalidOperationException("不允许写入灯光固件存储。");
   if(lease!=null){ReplaceOnHandle(lease,expected,next);return;}
-  CheckConflicts();
+  LightHid.CheckConflicts();
   using(var h=Open(true))ReplaceOnHandle(h,expected,next);
  }
  static void ReplaceOnHandle(SafeFileHandle h,byte[] expected,byte[] next) {

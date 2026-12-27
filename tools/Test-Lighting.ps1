@@ -83,10 +83,25 @@ public class LightingOffline {
   Check(!cfg.Enabled&&cfg.Applied.Length==4&&cfg.Applied.All(x=>x==null));
   cfg.Remember(0,new LightEffect{Color=45},7);cfg.Enabled=cfg.Verified=true;
   Check(cfg.Applied[2].Color==45&&cfg.Applied[3]==null);
-  Check(!LightSettings.ForBackend(cfg.Encode(),"asus-sdk",4).Confirmed);
-  Check(UsbLightPort.Supported(true,0x19af)&&!UsbLightPort.Supported(false,0x19af));
-  Check(!UsbLightPort.Supported(true,0x5702)&&!UsbLightPort.Supported(false,0x5711));
-  Check(new ControlBoard("Gigabyte Technology Co., Ltd.","Z490 VISION D","x.x").Gigabyte);
+  Check(!LightSettings.ForBackend(cfg.Encode(),"other-board",4).Confirmed);
+  var msi=new ControlBoard("MSI",ControlBoard.Mortar,"2.0");
+  var asus=new ControlBoard("ASUS","PRIME B650-PLUS","Rev 1.xx");
+  var gigabyte=new ControlBoard("Gigabyte Technology Co., Ltd.","Z490 VISION D","x.x");
+  var unknown=new ControlBoard("Other",ControlBoard.Mortar,"2.0");
+  Check(unknown.LightKey==null&&unknown.FanKey==null&&unknown.MsiCode==null);
+  Check(msi.LightKey=="control.light"&&asus.LightKey=="control.light.asus.usb"&&gigabyte.LightKey=="control.light.gigabyte.usb");
+  foreach(var board in new[]{msi,asus,gigabyte,unknown}){
+   Check(LightHid.Product(board,@"\\?\hid#vid_0db0&pid_0076#mb")== (board.Msi?0x76:0));
+   foreach(int pid in new[]{0x19af,0x1939,0x18f3})
+    Check(LightHid.Product(board,@"\\?\HID#VID_0B05&PID_"+pid.ToString("X4")+"&mi_00#mb")== (board.Asus?pid:0));
+   foreach(int pid in new[]{0x5702,0x8297})
+    Check(LightHid.Product(board,@"\\?\hid#vid_048d&pid_"+pid.ToString("X4")+"#mb")== (board.Gigabyte?pid:0));
+   Check(LightHid.Product(board,@"\\?\hid#vid_048d&pid_19af#mb")==0&&LightHid.Product(board,@"\\?\hid#vid_0b05&pid_5702#mb")==0);
+   Check(LightHid.Product(board,@"\\?\hid#vid_048d&pid_57020#mb")==0&&LightHid.Product(board,@"\\?\hid#vid_048d&pid_5711#mb")==0);
+   Check(LightHid.IsWriter(board,"LEDKeeper2")==board.Msi&&LightHid.IsWriter(board,"LightingService")==board.Asus);
+   Check(LightHid.IsWriter(board,"RGBFusion")==board.Gigabyte&&LightHid.IsWriter(board,"GCC")==board.Gigabyte);
+   Check(!LightHid.IsWriter(board,"gcc")&&LightHid.IsWriter(board,"SignalRgb")&&LightHid.IsWriter(board,"OpenRGB"));
+  }
   var f=new FakeUsb{IsAura=true,ProductId=0x19af};
   var s=new UsbLightSession(f);
   Reject(()=>s.Apply(0,2,0,5));s.Enable();Reject(()=>s.Apply(5,2,0,5));
@@ -222,8 +237,8 @@ public class LightingOffline {
   var empty=new byte[290];empty[0]=0x50;Reject(()=>MsiLightReport.Validate(empty));
   saved[0]=0x51;Reject(()=>MsiLightReport.Validate(saved));
   saved[0]=0x50;saved[1]=9;Reject(()=>MsiLightReport.Validate(saved));
-  int c;Check(MsiLightReport.ParseColor("#ff8800",out c) && c==0xFF8800);
-  Check(!MsiLightReport.ParseColor("12gg00",out c));
+  int c;Check(LightEffect.ParseColor("#ff8800",out c) && c==0xFF8800);
+  Check(!LightEffect.ParseColor("12gg00",out c));
  }
 }
 }
