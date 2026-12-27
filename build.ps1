@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 & "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /win32icon:"$root\assets\ABox.ico" /out:"$out\ABoxCmd.exe" /reference:System.Web.Extensions.dll /reference:System.Core.dll "$src\Cli\AWallCmd.cs" "$src\App\CommandPipe.cs" "$src\App\AppPaths.cs" "$src\Core\Commands\CommandBus.cs"
 if ($LASTEXITCODE -ne 0) { throw 'ABoxCmd build failed' }
 $lhmArgs = @("$src\Services\LhmLibrary.cs", "/resource:$src\Services\lhm.lock,ABox.lhm.lock")
-& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /reference:System.Management.dll /reference:System.Web.Extensions.dll /out:"$out\ABox.Service.exe" "$src\Services\FanService.cs" "$src\Features\Fans\FanCurve.cs" "$src\Features\Fans\FanPort.cs" "$src\Platform\Fans\FanConflict.cs" "$src\Platform\Hardware\SensorPacket.cs" @lhmArgs
+& "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /reference:System.Management.dll /reference:System.Web.Extensions.dll /out:"$out\ABox.Service.exe" "$src\Services\FanService.cs" "$src\Features\Fans\FanCurve.cs" "$src\Features\Fans\FanPort.cs" "$src\Platform\Hardware\ControlBoard.cs" "$src\Platform\Fans\FanConflict.cs" "$src\Platform\Hardware\SensorPacket.cs" @lhmArgs
 if ($LASTEXITCODE -ne 0) { throw 'Fan helper build failed' }
 & "$fx\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /win32icon:"$root\assets\ABox.ico" /reference:System.Web.Extensions.dll /reference:System.ServiceProcess.dll /out:"$out\ABox.Sensors.exe" "$src\Services\SensorService.cs" "$src\Services\SensorWindowsService.cs" "$src\Platform\Hardware\SensorPacket.cs" @lhmArgs
 if ($LASTEXITCODE -ne 0) { throw 'Sensor helper build failed' }

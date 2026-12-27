@@ -178,10 +178,10 @@ public partial class MainWindow {
   if(fanPorts.Length!=7||fanPorts[6].IsEnabled||fanRun.IsEnabled)
    throw new InvalidOperationException("Unexpected fan port list or test mode could start control");
   var sample=new SensorPacket{Source="offline"};
-  sample.Add(FanPort.SuperIo+"/fan/0","CPU Fan",909);
-  sample.Add(FanPort.SuperIo+"/fan/1","Pump Fan #1",3234);
-  sample.Add(FanPort.SuperIo+"/control/1","Pump Fan",100);
-  sample.Add(FanPort.SuperIo+"/fan/10","System Fan #1",0);
+  sample.Add(FanLayout.Mortar.SuperIo+"/fan/0","CPU Fan",909);
+  sample.Add(FanLayout.Mortar.SuperIo+"/fan/1","Pump Fan #1",3234);
+  sample.Add(FanLayout.Mortar.SuperIo+"/control/1","Pump Fan",100);
+  sample.Add(FanLayout.Mortar.SuperIo+"/fan/10","System Fan #1",0);
   BoardTelemetry.Session(true);
   try{
    BoardTelemetry.Publish(sample,sample.FormatFans());

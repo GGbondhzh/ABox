@@ -43,10 +43,10 @@ internal sealed class FanSettings:ControlSettings {
  }
  internal override bool Valid {get{
   var pump=Decode(PumpCurve,FanPort.Pump);
-  return (Channel==0||FanPort.Find(Channel)!=null)&&VerifiedChannels>=0&&VerifiedChannels<=63&&
+  return (Channel==0||FanPort.ValidChannel(Channel))&&VerifiedChannels>=0&&VerifiedChannels<(1<<FanPort.Last)&&
    Decode(Curve,1)!=null&&Decode(CpuCurve,FanPort.Cpu)!=null&&pump!=null&&pump[0]>=FanCurve.PumpMinimum;
  }}
- internal override bool Confirmed {get{return FanPort.Find(Channel)!=null&&(VerifiedChannels&(1<<(Channel-1)))!=0;}}
+ internal override bool Confirmed {get{return FanPort.ValidChannel(Channel)&&(VerifiedChannels&(1<<(Channel-1)))!=0;}}
  protected override void ForgetConfirmation(){VerifiedChannels=0;}
  internal void Accept(){VerifiedChannels|=1<<(Channel-1);Enabled=true;}
 }

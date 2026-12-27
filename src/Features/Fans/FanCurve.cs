@@ -9,14 +9,14 @@ internal sealed class FanApproval {
  public readonly FanCurve Curve;
  public FanApproval(int channel,FanCurve curve){Channel=channel;Curve=curve;}
  public bool Valid(int channel,FanCurve curve,bool confirmedPwm,bool unavailable){
-  return !unavailable&&confirmedPwm&&FanPort.Find(Channel)!=null&&Channel==channel&&
+  return !unavailable&&confirmedPwm&&FanPort.ValidChannel(Channel)&&Channel==channel&&
    Curve!=null&&Curve[0]>=FanCurve.MinimumFor(channel)&&Object.ReferenceEquals(Curve,curve);
  }
  public static bool Decode(string line,out int channel,out FanCurve curve){
   string[] fields=(line??"").Split(' ');
   channel=0;curve=null;
   if(fields.Length!=4||fields[0]!="CONFIRM"||fields[1]!="PWM"||
-     !Int32.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out channel)||FanPort.Find(channel)==null)return false;
+     !Int32.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out channel)||!FanPort.ValidChannel(channel))return false;
   curve=FanCurve.Parse(fields[3]);
   return curve!=null&&curve[0]>=FanCurve.MinimumFor(channel);
  }

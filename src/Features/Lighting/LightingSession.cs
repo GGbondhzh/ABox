@@ -69,14 +69,28 @@ internal sealed class LightingWriteUncertainException : IOException {
   :base("发送临时设置后未收到确认，请尝试恢复原灯效。",cause){}
 }
 
+internal interface ILightControl {
+ bool Enabled{get;}
+ bool Suspended{get;}
+ bool NeedsRecovery{get;}
+ void Enable();
+ void Apply(int zone,int mode,int color,int brightness);
+ void ApplySaved(LightEffect[] effects,int requiredZone=0);
+ void Lock();
+ void Unlock();
+ void Restore();
+ void Release();
+}
+
 // Single owner on the UI dispatcher. Attachment and read-only inspection never enable output.
-internal sealed class LightingSession {
+internal sealed class LightingSession:ILightControl {
  readonly ILightingPort port;
  byte[] original,last,beforeLock,pending;
  internal LightingSession(ILightingPort controller){port=controller;}
- internal bool Enabled { get{return original!=null;} }
- internal bool Suspended { get{return beforeLock!=null;} }
- internal bool NeedsRecovery { get{return pending!=null;} }
+ public bool Enabled { get{return original!=null;} }
+ public bool Suspended { get{return beforeLock!=null;} }
+ public bool NeedsRecovery { get{return pending!=null;} }
+ void ILightControl.Enable(){Enable();}
  byte[] Read() {
   var value=port.Read();
   MsiLightReport.Validate(value);
@@ -116,13 +130,13 @@ internal sealed class LightingSession {
   last=report;
   pending=null;
  }
- internal void Apply(int zone,int mode,int color,int brightness) {
+ public void Apply(int zone,int mode,int color,int brightness) {
   if(!Enabled)throw new InvalidOperationException("请先在“本机”的“灯光”中启用控制。");
   if(Suspended)throw new InvalidOperationException("锁屏期间暂停手动灯效。");
   Send(MsiLightReport.Change(last,zone,mode,color,brightness));
  }
  // Compose all saved ports on the freshly read report, never replay a previous raw HID report.
- internal void ApplySaved(LightEffect[] effects){
+ public void ApplySaved(LightEffect[] effects,int requiredZone=0){
   if(!Enabled||Suspended||effects==null||effects.Length!=4)throw new InvalidOperationException("无法恢复灯光设置。");
   var report=last;
   for(int i=0;i<effects.Length;i++){
@@ -131,18 +145,18 @@ internal sealed class LightingSession {
   }
   Send(report);
  }
- internal void Lock() {
+ public void Lock() {
   if(!Enabled || Suspended)return;
   var saved=last;
   Apply(0,0,0,5);
   beforeLock=saved;
  }
- internal void Unlock() {
+ public void Unlock() {
   if(!Suspended)return;
   Send(beforeLock);
   beforeLock=null;
  }
- internal void Restore() {
+ public void Restore() {
   if(!Enabled)return;
   var actual=Read();
   if(!actual.SequenceEqual(original)) {
@@ -155,6 +169,6 @@ internal sealed class LightingSession {
   }
   Release();
  }
- internal void Release(){original=last=beforeLock=pending=null;}
+ public void Release(){original=last=beforeLock=pending=null;}
 }
 }

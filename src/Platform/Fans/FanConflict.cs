@@ -11,6 +11,8 @@ internal static class FanConflict {
    case "dcv2":case "msi center":case "msicenter":
     return "请先完全退出 MSI Center（包括托盘），不要同时运行酷冷指南。";
    case "abox.sensors":return includeReader?"请等待主板监控退出。":null;
+   case "fanxpert":case "fanxpert4":case "asusfancontrolservice":case "asusfancontrol":
+    return "请先退出华硕 Fan Xpert 调速，避免两套曲线同时生效。";
    case "librehardwaremonitor":case "fancontrol":
     return "请先退出可能占用控制器的 "+name+"。";
    default:return null;

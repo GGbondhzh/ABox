@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
-using System.Management;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -43,7 +42,7 @@ internal static class FanSession {
     if(!(rpm>=250&&rpm<20000&&duty>0&&duty<=100))throw new InvalidOperationException("转速过低或反馈丢失");
     if(!alive())return;
     if(tick==0){
-     if(FanPort.Find(device.Channel)==null||curve[0]<FanCurve.MinimumFor(device.Channel))
+     if(!FanPort.ValidChannel(device.Channel)||curve[0]<FanCurve.MinimumFor(device.Channel))
       throw new InvalidOperationException("接口或曲线无效");
      if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
      floor=pump?FanCurve.PumpMinimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
@@ -95,7 +94,7 @@ internal static class FanSession {
 }
 
 internal sealed class LocalFanDevice:IFanDevice,IDisposable {
- const string SuperIo=FanPort.SuperIo;
+ readonly FanLayout layout=FanLayout.Current;
  object computer,chip,control;
  readonly LhmLibrary library=new LhmLibrary();
  readonly FanPort port;
@@ -104,7 +103,7 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  public double Cpu{get;private set;}
  public double Rpm{get;private set;}
  public double Duty{get;private set;}
- public LocalFanDevice(int ch){port=FanPort.Find(ch);}
+ public LocalFanDevice(int ch){if(layout!=null)port=layout.Find(ch);}
  static object Get(object o,string key){
   var prop=o.GetType().GetProperty(key);
   if(prop==null)throw new InvalidOperationException("不兼容的 LHM 属性 "+key);
@@ -132,21 +131,12 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   }
   return apply&&validate;
  }
- static void RequireBoard(){
-  using(var query=new ManagementObjectSearcher("SELECT Manufacturer,Product,Version FROM Win32_BaseBoard"))
-  using(var rows=query.Get()){
-   if(rows.Count==1)foreach(ManagementBaseObject row in rows)using(row){
-    if(FanPort.SupportedBoard(Convert.ToString(row["Manufacturer"]),Convert.ToString(row["Product"]),Convert.ToString(row["Version"])))return;
-   }
-  }
-  throw new InvalidOperationException("仅支持 MS-7E92 且 SMBIOS 主板版本为 2.0");
- }
  public void Open(){
   if(port==null)throw new InvalidOperationException("不支持此调速接口");
-  RequireBoard();
+  ControlBoard.RequireCurrent();
   FanConflict.Check(true);
   var lib=library.Load();
-  if(!SupportsDirectPwm(lib.GetType("LibreHardwareMonitor.Hardware.Motherboard.Lpc.Nct677X",false)))
+  if(layout.Chip=="NCT6687DR"&&!SupportsDirectPwm(lib.GetType("LibreHardwareMonitor.Hardware.Motherboard.Lpc.Nct677X",false)))
    throw new InvalidOperationException("此 LHM 未通过 NCT6687DR 独立 PWM 控制检查。0.9.6 等旧实现会覆盖风扇曲线，已拒绝接管。");
   var driver=lib.GetType("LibreHardwareMonitor.KernelDriver.HardwareDriver",true);
   var kind=driver.GetProperty("Kind",BindingFlags.Static|BindingFlags.Public);
@@ -158,13 +148,13 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   foreach(var h in (IEnumerable)Get(computer,"Hardware")){
    if(Get(h,"HardwareType").ToString()!="Motherboard")continue;
    foreach(var sub in (IEnumerable)Get(h,"SubHardware")){
-    if(Get(sub,"HardwareType").ToString()=="SuperIO"&&Get(sub,"Identifier").ToString()==SuperIo){
+    if(Get(sub,"HardwareType").ToString()=="SuperIO"&&Get(sub,"Identifier").ToString()==layout.SuperIo){
      if(chip!=null)throw new InvalidOperationException("发现多个控制器");
      chip=sub;
     }
    }
   }
-  if(chip==null)throw new InvalidOperationException("未找到 NCT6687DR。请检查兼容的 LHM 版本和本机驱动权限");
+  if(chip==null)throw new InvalidOperationException("未找到匹配的 "+layout.Chip+"，请检查控制器和驱动权限。");
  }
  static double Number(object sensor){
   var value=Get(sensor,"Value");
@@ -173,14 +163,14 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  public void Sample(){
   FanConflict.Check(true);
   Call(chip,"Update");
-  Sensors=new SensorPacket{Source="LHM · HAWK · NCT6687D-R 调速助手"};
+  Sensors=new SensorPacket{Source="LHM · HAWK · "+layout.Chip+" 调速助手"};
   Cpu=Rpm=Duty=double.NaN;
   object next=null;
   foreach(var s in (IEnumerable)Get(chip,"Sensors")){
    string id=Get(s,"Identifier").ToString(),name=Get(s,"Name").ToString();
    double value=Number(s);
    Sensors.Add(id,name,value);
-   if(id==SuperIo+"/temperature/0"&&name=="CPU Core")Cpu=value;
+   if(id==layout.CpuId&&name==layout.CpuName)Cpu=value;
    if(id==port.RpmId&&name==port.RpmName)Rpm=value;
    if(id==port.DutyId&&name==port.DutyName){
     Duty=value;next=Get(s,"Control");

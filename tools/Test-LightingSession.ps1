@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = Get-Content -LiteralPath "$root\src\Features\Lighting\LightingSession.cs" -Encoding UTF8 -Raw
+$source += Get-Content -LiteralPath "$root\src\Platform\Hardware\ControlBoard.cs" -Encoding UTF8 -Raw
 $source += [Environment]::NewLine + 'namespace AWall {' + [Environment]::NewLine
 $source += (Get-Content -LiteralPath "$root\src\Platform\Lighting\MsiLightPort.cs" -Encoding UTF8 -Raw).Replace('namespace AWall {', '')
 $source += @'
@@ -73,7 +74,7 @@ public static class LightingSessionProbe {
   Expect(device,original,"stability");
   string[] conflicts=MsiLightPort.Conflicts();
   var modes=String.Join(",",Enumerable.Range(0,4).Select(i=>original[1+i*16].ToString()).ToArray());
-  string info="MS-7E92 HID 0x50: 290 bytes stable, Store=0, modes="+modes+
+  string info="MSI HID 0x50: 290 bytes stable, Store=0, modes="+modes+
    "; detected lighting software: "+(conflicts.Length==0?"none":String.Join(", ",conflicts));
   if(!apply)return "READ ONLY: "+info;
   using(var writer=device.ForVerification()) {

@@ -15,7 +15,10 @@ using Forms=System.Windows.Forms;
 
 namespace AWall {
 public partial class MainWindow {
- LightingSession lights;
+ ILightControl lights;
+ bool UseAura {get{return !testMode&&ControlBoard.Current.Asus;}}
+ static readonly string[] NoLightZones={"主板暂未适配"};
+ string[] LightZones {get{return UseAura?AsusAuraSession.Zones:testMode||ControlBoard.Current.Msi?MsiLightReport.Zones:NoLightZones;}}
  TextBlock lightPercent,lightCaption;
  Button lightEnable,lightApply,lightOff,lightZone;
  CancellationTokenSource lightAttempt;
@@ -46,7 +49,7 @@ public partial class MainWindow {
   var links=new StackPanel();
   links.Children.Add(BoxHeading("灯光联动"));
   var follow=Row("跟随壁纸主色","主屏切换壁纸时更新所选接口。手动改色或关灯会停止跟随。",lightFollow);
-  var onLock=Row("锁屏时关灯","锁定 Windows 时关闭全部接口的灯光，解锁后恢复。",lightLock);
+  var onLock=Row("锁屏时关灯","锁定 Windows 时关闭受控接口的灯光，解锁后恢复。",lightLock);
   follow.Margin=onLock.Margin=new Thickness(0);
   links.Children.Add(follow);links.Children.Add(BoxDivider());links.Children.Add(onLock);
   page.Children.Add(BoxCard(links));
@@ -76,7 +79,7 @@ public partial class MainWindow {
   var controls=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
   editor.Children.Add(controls);
   var options=new UniformGrid{Columns=2};
-  lightZone=PopupButton(delegate{return MsiLightReport.Zones.Select((name,i)=>new MenuChoice(name,lightZoneIndex==i,delegate{
+  lightZone=PopupButton(delegate{return LightZones.Select((name,i)=>new MenuChoice(name,lightZoneIndex==i,delegate{
    lightZoneIndex=i;StoreLightDraft();UpdateLights();
   })).ToList();});
   lightZone.Margin=new Thickness(0,0,24,0);
@@ -183,19 +186,20 @@ public partial class MainWindow {
   if(lightEnable==null)return;
   bool enabled=LightsEnabled;
   bool ready=LightsReady;
-  lightEnable.IsEnabled=!testMode&&!lightScanning;
+  lightEnable.IsEnabled=!testMode&&!lightScanning&&LightZones!=NoLightZones;
   lightEnable.Content=lightScanning?"检测中…":lightAttempt!=null?"取消":lightReleaseOnly?"仅释放":enabled?"停用":"启用";
   lightEnable.Style=TryFindResource(enabled?"SoftButton":"PrimaryButton") as Style;
   lightApply.Style=TryFindResource(ready?"PrimaryButton":"SoftButton") as Style;
   lightOff.Visibility=lightApply.Visibility=enabled&&lightAttempt==null?Visibility.Visible:Visibility.Collapsed;
   lightOff.IsEnabled=lightLock.IsEnabled=lightFollow.IsEnabled=ready;
-  SetPopupText(lightZone,MsiLightReport.Zones[lightZoneIndex]);
-  AutomationProperties.SetName(lightZone,"灯光接口 "+MsiLightReport.Zones[lightZoneIndex]);
+  SetPopupText(lightZone,LightZones[lightZoneIndex]);
+  AutomationProperties.SetName(lightZone,"灯光接口 "+LightZones[lightZoneIndex]);
+  lightEnable.ToolTip=lightDevice;
   lightMode.SelectedIndex=lightModeId==4?1:0;
   lightBrightness.Value=lightLevel;
   UpdateLightPreview();
  }
- void LightingVisible(bool on){if(on&&lights==null&&lightEnable!=null)ScanLights();}
+ void LightingVisible(bool on){if(on&&!testMode&&lights==null&&lightEnable!=null)ScanLights();}
  async void ScanLights(){
   if(lightScanning||lightStopping||lightAttempt!=null||LightsEnabled)return;
   try{await DetectLights();}
@@ -204,10 +208,17 @@ public partial class MainWindow {
  async Task DetectLights(){
   lightScanning=true;UpdateLights();
   try{
-   var port=await Task.Run(()=>MsiLightPort.Detect());
-   if(lightStopping)throw new OperationCanceledException();
-   lights=new LightingSession(port);
-   lightDevice="MSI  ·  MS-7E92  /  3 × ARGB  +  EZ Conn";
+   if(UseAura){
+    await Task.Run(()=>AsusAuraSession.Detect());
+    if(lightStopping)throw new OperationCanceledException();
+    lights=new AsusAuraSession(message=>{SetStatus(message);UpdateLights();});
+    lightDevice="ASUS Aura · "+ControlBoard.Current.Product;
+   }else{
+    var port=await Task.Run(()=>MsiLightPort.Detect());
+    if(lightStopping)throw new OperationCanceledException();
+    lights=new LightingSession(port);
+    lightDevice="MSI · MS-"+ControlBoard.Current.MsiCode+" · HID 0x50";
+   }
   }finally{lightScanning=false;UpdateLights();}
  }
  void ToggleLights(){
@@ -233,9 +244,10 @@ public partial class MainWindow {
    MsiLightPort.CheckConflicts();
    lights.Enable();
    if(!lightSettings.Confirmed){
-    string name=MsiLightReport.Zones[zone];
+    string name=LightZones[zone];
     if(!VerifyControl("验证灯光控制",
-     "请先退出其他灯控软件。开始测试后，所选灯光（"+name+"）会先变蓝，再变橙。取消后会尝试恢复原灯效。\n\n启用后，场景和命令行也可以调整灯光。",
+     (UseAura?"请保留 Lighting Service，退出其他灯控。Aura SDK 接管同步时可能影响其他同步设备。":"请先退出其他灯控软件。")+
+     "开始测试后，所选灯光（"+name+"）会先变蓝，再变橙。取消后会尝试交还控制。\n\n启用后，场景和命令行也可以调整灯光。",
      "请观察灯光（"+name+"）。","你看到灯光从蓝色变成橙色了吗？",attempt,async delegate{
       if(!valid())throw new OperationCanceledException();
       lights.Apply(zone,2,0x307DFF,2);
@@ -248,8 +260,8 @@ public partial class MainWindow {
    }
    if(!valid()||!LightsEnabled)throw new OperationCanceledException();
    var effects=(LightEffect[])lightSettings.Applied.Clone();
-   if(!automatic)for(int i=0;i<4;i++)if(zone==0||zone==i+1)effects[i]=draft;
-   lights.ApplySaved(effects);
+   if(!automatic)for(int i=0;i<LightZones.Length-1;i++)if(zone==0||zone==i+1)effects[i]=draft;
+   lights.ApplySaved(effects,automatic?0:zone);
    if(!automatic)lightSettings.Remember(zone,draft);
    accepted=true;lightSettings.Verified=lightSettings.Enabled=true;
    SetStatus("已启用灯光控制。");SaveControl(LightKey,lightSettings);
@@ -272,6 +284,11 @@ public partial class MainWindow {
    lightReleaseOnly=false;
    return CommandResult.Success("已停用灯光控制。");
   }catch(Exception e){
+   if(UseAura){
+    lightReleaseOnly=false;
+    string problem="无法确认 Aura 已交还控制。"+e.GetBaseException().Message;
+    SetStatus(problem);return CommandResult.Fail(problem);
+   }
    lightReleaseOnly=true;
    string message="无法恢复原灯效。"+e.Message+" 点击「仅释放」可停止控制，保留当前灯效。";
    SetStatus(message);return CommandResult.Fail(message);
@@ -332,25 +349,29 @@ public partial class MainWindow {
  }
  void RegisterLightingCommands() {
   lightSettings=ControlSettings.Read<LightSettings>(testMode?null:LoadSetting(LightKey),ControlVersion);
+  if(lightSettings.Zone>=LightZones.Length)lightSettings.Zone=0;
   lightZoneIndex=lightSettings.Zone;lightLevel=lightSettings.Preview.Level;lightModeId=lightSettings.Preview.Mode;
   commands.Register("lighting.status","lighting.status","查看灯控授权和主板检测状态",delegate(CommandArgs args){
    return CommandResult.Success(LightsReady?"已启用灯控。":"灯控未就绪。",new Dictionary<string,object>{
     {"confirmed",lightSettings.Confirmed},{"resume",lightSettings.Enabled},{"verifying",lightAttempt!=null},
     {"enabled",LightsEnabled},{"device",lightScanning?"检测中":lightDevice},{"available",lights!=null},
+    {"vendor",ControlBoard.Current.Vendor},{"board",ControlBoard.Current.Product},
+    {"backend",UseAura?"Aura SDK":ControlBoard.Current.Msi?"MSI HID 0x50":null},{"zones",LightZones},
     {"locked",LightsEnabled&&lights.Suspended},{"needsRecovery",LightsEnabled&&lights.NeedsRecovery},
     {"followWallpaper",LightsEnabled&&lightFollow.IsChecked==true},
     {"offOnLock",LightsEnabled&&lightLock.IsChecked==true}});
   });
-  commands.Register("lighting.off","lighting.off [zone=0..4]","临时关闭灯区，0 为全部，4 为 EZ Conn",a=>ApplyLightingCommand(a,true));
-  commands.Register("lighting.color","lighting.color color=FF8800 [zone=0..4] [mode=solid|breath] [brightness=1..5]","临时设置主板灯效，须先手动启用",a=>ApplyLightingCommand(a,false));
-  commands.Register("lighting.restore","lighting.restore","恢复启用前的主板灯效并停用控制",a=>DisableLights());
+  string zoneArg=" [zone=0.."+(LightZones.Length-1)+"]";
+  commands.Register("lighting.off","lighting.off"+zoneArg,"临时关闭灯区，0 为全部，接口见 lighting.status",a=>ApplyLightingCommand(a,true));
+  commands.Register("lighting.color","lighting.color color=FF8800"+zoneArg+" [mode=solid|breath] [brightness=1..5]","临时设置主板灯效，须先手动启用",a=>ApplyLightingCommand(a,false));
+  commands.Register("lighting.restore","lighting.restore",UseAura?"交还 Aura 灯光控制":"恢复启用前的主板灯效并停用控制",a=>DisableLights());
  }
  CommandResult ApplyLightingCommand(CommandArgs args,bool off) {
   if(!LightsReady || testMode || lightStopping)return CommandResult.Fail("请先在“本机”的“灯光”中启用控制。");
   int zone=0,level=5,rgb=0;
   string effect=args.Get("mode")??"solid";
-  if(args.Has("zone") && (!int.TryParse(args.Get("zone"),out zone) || zone<0 || zone>4))
-   return CommandResult.Fail("zone 应为 0–4，0 为全部接口。");
+  if(args.Has("zone") && (!int.TryParse(args.Get("zone"),out zone) || zone<0 || zone>=LightZones.Length))
+   return CommandResult.Fail("zone 应为 0–"+(LightZones.Length-1)+"，0 为全部接口。");
   if(!off && !MsiLightReport.ParseColor(args.Get("color"),out rgb))return CommandResult.Fail("请输入六位十六进制颜色，例如 FF8800。");
   if(effect!="solid" && effect!="breath")return CommandResult.Fail("mode 应为 solid 或 breath。");
   if(args.Has("brightness") && (!int.TryParse(args.Get("brightness"),out level) || level<1 || level>5))
@@ -365,7 +386,7 @@ public partial class MainWindow {
    lightSettings.Remember(zone,new LightEffect{Mode=off?0:mode,Color=rgb,Level=level});
    SaveControl(LightKey,lightSettings);
    UpdateLights();
-   return CommandResult.Success("主板回读已确认  ·  "+MsiLightReport.Zones[zone]+"  ·  "+(off?"关闭":lightHex.Text+(mode==4?" 呼吸":" 常亮")));
+   return CommandResult.Success((UseAura?"已提交 Aura 设置":"主板回读已确认")+"  ·  "+LightZones[zone]+"  ·  "+(off?"关闭":lightHex.Text+(mode==4?" 呼吸":" 常亮")));
   } catch(Exception e){UpdateLights();return CommandResult.Fail(e.Message);}
  }
 }

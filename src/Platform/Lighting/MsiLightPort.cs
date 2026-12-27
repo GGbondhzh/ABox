@@ -4,16 +4,14 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace AWall {
-// The PID is shared by incompatible controllers. Only accept this exact DMI model,
-// serial prefix and HID descriptor. Re-check the descriptor on each opened handle.
+// This PID is shared. Match the DMI board code, HID serial, feature sizes and
+// report generation on every handle before using the existing MSI protocol.
 internal sealed class MsiLightPort : ILightingPort,IDisposable {
- internal const string Board="MAG B850M MORTAR MAX WIFI (MS-7E92)";
  const int FeatureSize=761;
  readonly string path;
  SafeFileHandle lease;
@@ -47,16 +45,8 @@ internal sealed class MsiLightPort : ILightingPort,IDisposable {
  public void Dispose(){if(lease!=null)lease.Dispose();}
 
  internal static MsiLightPort Detect() {
-  bool supported=false;
-  using(var search=new ManagementObjectSearcher("SELECT Manufacturer,Product,Version FROM Win32_BaseBoard"))
-  using(var boards=search.Get()) {
-   if(boards.Count==1)foreach(ManagementObject board in boards)using(board) {
-    supported=String.Equals((string)board["Manufacturer"],"Micro-Star International Co., Ltd.",StringComparison.OrdinalIgnoreCase)
-     && String.Equals((string)board["Product"],Board,StringComparison.OrdinalIgnoreCase)
-     && (string)board["Version"]=="2.0";
-   }
-  }
-  if(!supported)throw new NotSupportedException("此主板尚未适配直控，当前仅支持微星 MS-7E92（SMBIOS 报告的主板版本为 2.0）。");
+  ControlBoard.RequireCurrent();
+  if(!ControlBoard.Current.Msi)throw new NotSupportedException("此主板不支持 MSI HID 灯光控制。");
   Guid hidClass;
   HidD_GetHidGuid(out hidClass);
   uint size;
@@ -76,7 +66,7 @@ internal sealed class MsiLightPort : ILightingPort,IDisposable {
   var serial=new StringBuilder(128);
   IntPtr data;
   if(!HidD_GetAttributes(h,attributes) || attributes[1]!=0x00760DB0
-     || !HidD_GetSerialNumberString(h,serial,256) || !serial.ToString().StartsWith("7E92",StringComparison.OrdinalIgnoreCase)
+     || !HidD_GetSerialNumberString(h,serial,256) || !serial.ToString().StartsWith(ControlBoard.Current.MsiCode,StringComparison.OrdinalIgnoreCase)
      || !HidD_GetPreparsedData(h,out data))return false;
   try {
    // HIDP_CAPS: usage, page, input size, output size, max feature size, ... feature value count.

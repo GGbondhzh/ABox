@@ -7,9 +7,12 @@ using System.Windows.Threading;
 
 namespace AWall {
 public partial class MainWindow {
- const string FanKey="control.fan",LightKey="control.light";
- static readonly string ControlVersion=String.IsNullOrEmpty(AppUpdate.Revision)?
-  typeof(MainWindow).Module.ModuleVersionId.ToString("N"):AppUpdate.Revision;
+ static readonly string FanKey=ControlBoard.Current.Asus?"control.fan.asus":"control.fan";
+ static readonly string LightKey=ControlBoard.Current.Asus?"control.light.asus":"control.light";
+ // A confirmation belongs to this firmware-reported board, even if settings
+ // and the same ABox revision are carried to a different PC.
+ static readonly string ControlVersion=(String.IsNullOrEmpty(AppUpdate.Revision)?
+  typeof(MainWindow).Module.ModuleVersionId.ToString("N"):AppUpdate.Revision)+"|"+ControlBoard.Current.Identity;
  FanSettings fanSettings;
  LightSettings lightSettings;
 

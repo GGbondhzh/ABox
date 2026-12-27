@@ -6,7 +6,7 @@ using System.Linq;
 namespace AWall {
 // Only measurements cross the process boundary. A missing value and a stopped fan differ.
 internal sealed class SensorPacket {
- public string Source=null,Error=null,PackageLabel;
+ public string Source=null,Error=null,PackageLabel,FanController;
  public double? Package,Core,Board;
  public Dictionary<string,int> Rpm=new Dictionary<string,int>();
  public Dictionary<string,double> Duty=new Dictionary<string,double>();
@@ -68,6 +68,13 @@ internal sealed class SensorPacket {
    else if((key=="system"||key=="motherboard")&&(!dr||id.EndsWith("/temperature/1")))Board=value;
    return;
   }
+  // Older read-only services omit this field. Never label merged controllers
+  // as the ports of one board just because their fan names are identical.
+  int suffix=id.IndexOf("/fan/",StringComparison.Ordinal);
+  if(suffix<0)suffix=id.IndexOf("/control/",StringComparison.Ordinal);
+  if(suffix<0)return;
+  string controller=id.Substring(0,suffix);
+  FanController=FanController==null||FanController==controller?controller:"multiple";
   if(id.Contains("/fan/")&&value>=0&&value<50000&&(Rpm.Count<24||Rpm.ContainsKey(name)))Rpm[name]=(int)Math.Round(value);
   if(id.Contains("/control/")&&value>=0&&value<=100&&(Duty.Count<24||Duty.ContainsKey(name)))Duty[name]=Math.Round(value,1);
  }

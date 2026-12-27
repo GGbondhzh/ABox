@@ -43,13 +43,6 @@ internal sealed class FanClient {
  public static bool Elevated {get{
   using(var self=WindowsIdentity.GetCurrent())return new WindowsPrincipal(self).IsInRole(WindowsBuiltInRole.Administrator);
  }}
- public static bool SupportedBoard {get{
-  try{
-   using(var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
-    return key!=null&&FanPort.SupportedBoard(key.GetValue("BaseBoardManufacturer") as string,
-     key.GetValue("BaseBoardProduct") as string,key.GetValue("BaseBoardVersion") as string);
-  }catch(Exception){return false;}
- }}
  public static bool ReaderRunning(){
   var readers=Process.GetProcessesByName("ABox.Sensors");
   foreach(var reader in readers)reader.Dispose();
@@ -63,13 +56,15 @@ internal sealed class FanClient {
  }}
  public static string Missing(){
   if(!File.Exists(AppPaths.InBase("ABox.Service.exe")))return "缺少 ABox.Service.exe，请重新构建。";
-  if(!File.Exists(AppPaths.InBase(@"lhm\LibreHardwareMonitorLib.dll")))return "缺少本地控制库。lhm 目录需提供含 NCT6687DR 独立 PWM 控制的 LHM（.NET Framework x64）及依赖。0.9.6 不兼容。";
+  if(!File.Exists(AppPaths.InBase(@"lhm\LibreHardwareMonitorLib.dll")))return "缺少本地控制库，请先还原随版本锁定的 LHM 及其依赖。";
   return "";
  }
  public void Begin(FanApproval approval,bool confirmedPwm){
   if(Busy||!approval.Valid(approval.Channel,approval.Curve,confirmedPwm,false)||Missing()!="")throw new InvalidOperationException("调速助手不可用。");
   feedback=Elevated?"正在核对主板与通道…":"等待 Windows 授权…";failure="";stopping=false;
-  port=FanPort.Find(approval.Channel);approvedCurve=approval.Curve.ToString();
+  port=FanLayout.Current==null?null:FanLayout.Current.Find(approval.Channel);
+  if(port==null)throw new InvalidOperationException("该主板不支持所选接口。");
+  approvedCurve=approval.Curve.ToString();
   receipt=new FanReceipt();heartbeat=Environment.TickCount;
   BoardTelemetry.Session(true);
   try{session=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}

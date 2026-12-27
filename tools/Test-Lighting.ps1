@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $source = (Get-Content -LiteralPath "$root\src\Features\Lighting\LightingSession.cs" -Encoding UTF8 -Raw)
 if ($ReadOnlyProbe) {
+    $source += Get-Content -LiteralPath "$root\src\Platform\Hardware\ControlBoard.cs" -Encoding UTF8 -Raw
     $source += [Environment]::NewLine + 'namespace AWall {' + [Environment]::NewLine
     $source += (Get-Content -LiteralPath "$root\src\Platform\Lighting\MsiLightPort.cs" -Encoding UTF8 -Raw).Replace('namespace AWall {', '')
     $source += 'namespace AWall {public static class LightingProbe {public static int Read(){return MsiLightPort.Detect().Read().Length;}}}'
@@ -129,5 +130,5 @@ Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies 'System.
 Write-Output 'Lighting offline tests passed.'
 if ($ReadOnlyProbe) {
     $length = [AWall.LightingProbe]::Read()
-    Write-Output "MS-7E92 read-only HID report 0x50 verified, length $length."
+    Write-Output "MSI read-only HID report 0x50 verified, length $length."
 }

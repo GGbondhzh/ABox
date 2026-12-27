@@ -37,7 +37,7 @@ class FanTests : IFanDevice {
  public int Channel{get;set;}
  public SensorPacket Sensors{get{
   var s=new SensorPacket{Core=Cpu,Board=35};
-  foreach(var port in FanPort.Ports){
+  foreach(var port in FanLayout.Mortar.Ports){
    s.Add(port.RpmId,port.RpmName,port.Channel==Channel?Rpm:0);
    s.Add(port.DutyId,port.DutyName,port.Channel==Channel?Duty:50);
   }
@@ -83,29 +83,42 @@ class FanTests : IFanDevice {
   Check(!ticket.Valid(2,original,true,true));
   int ch;FanCurve parsed;
   Check(FanApproval.Decode("CONFIRM PWM 2 "+original,out ch,out parsed)&&ch==2);
-  foreach(string bad in new[]{"CONFIRM DC 2 ","CONFIRM UNKNOWN 2 ","CONFIRM 2 ","CONFIRM PWM 0 ","CONFIRM PWM 6 ","CONFIRM PWM 7 "})
+  foreach(string bad in new[]{"CONFIRM DC 2 ","CONFIRM UNKNOWN 2 ","CONFIRM 2 ","CONFIRM PWM 0 ","CONFIRM PWM 6 ","CONFIRM PWM 10 "})
    Check(!FanApproval.Decode(bad+original,out ch,out parsed));
   Check(FanApproval.Decode("CONFIRM PWM 5 "+original,out ch,out parsed)&&ch==FanPort.Cpu);
   Check(FanApproval.Decode("CONFIRM PWM 6 90,92,96,100",out ch,out parsed)&&ch==FanPort.Pump);
   Check(!new FanApproval(6,original).Valid(6,original,true,false));
-  Check(FanPort.Ports.Length==7&&FanPort.Find(0)==null&&FanPort.Find(7)==null);
+  Check(FanLayout.Mortar.Ports.Length==7&&FanLayout.Mortar.Find(0)==null&&FanLayout.Mortar.Find(7)==null);
   var readings=new SensorPacket();
   readings.Add("/lpc/nct6687dr/0/fan/1","Pump Fan #1",3234);
   readings.Add("/lpc/nct6687dr/0/control/1","Pump Fan",100);
   readings.Add("/lpc/nct6687dr/0/fan/10","System Fan #1",0);
-  var pump=FanPort.Find(FanPort.Pump);
+  var pump=FanLayout.Mortar.Find(FanPort.Pump);
   Check(pump.Rpm(readings)==3234&&pump.Duty(readings)==100);
-  Check(FanPort.Find(1).Rpm(readings)==0&&FanPort.Find(2).Rpm(readings)==null);
-  Check(FanPort.Find(FanPort.Cpu).RpmId==FanPort.SuperIo+"/fan/0"&&pump.DutyId==FanPort.SuperIo+"/control/1");
-  Check(FanPort.Find(4).DutyId==FanPort.SuperIo+"/control/13"&&FanPort.Ports[6].RpmId==FanPort.SuperIo+"/fan/3");
+  Check(FanLayout.Mortar.Find(1).Rpm(readings)==0&&FanLayout.Mortar.Find(2).Rpm(readings)==null);
+  Check(FanLayout.Mortar.Find(FanPort.Cpu).RpmId==FanLayout.Mortar.SuperIo+"/fan/0"&&pump.DutyId==FanLayout.Mortar.SuperIo+"/control/1");
+  Check(FanLayout.Mortar.Find(4).DutyId==FanLayout.Mortar.SuperIo+"/control/13"&&FanLayout.Mortar.Ports[6].RpmId==FanLayout.Mortar.SuperIo+"/fan/3");
   Check(FanConflict.Reason("MSI.CentralServer",true)==null&&FanConflict.Reason("DCv2",false)!=null);
   Check(FanConflict.Reason("ABox.Sensors",true)!=null&&FanConflict.Reason("ABox.Sensors",false)==null);
   Check(FanConflict.Reason("FanControl",false)!=null);
   const string maker="Micro-Star International Co., Ltd.",model="MAG B850M MORTAR MAX WIFI (MS-7E92)";
-  Check(FanPort.SupportedBoard(maker,model,"2.0"));
-  Check(!FanPort.SupportedBoard(maker,model,"1.0"));
-  Check(!FanPort.SupportedBoard(maker,model,null));
-  Check(!FanPort.SupportedBoard(maker,"MS-7E61","2.0"));
+  Check(FanLayout.For(new ControlBoard(maker,model,"2.0")).Ports.Length==7);
+  Check(FanLayout.For(new ControlBoard(maker,model,"1.0"))==null);
+  Check(FanLayout.For(new ControlBoard(maker,model,null))==null);
+  Check(FanLayout.For(new ControlBoard(maker,"MAG B850M MORTAR WIFI (MS-7E61)","1.0")).Chip=="NCT6687DR");
+  Check(FanLayout.For(new ControlBoard("Other",model,"2.0"))==null);
+  var strix=FanLayout.For(new ControlBoard("ASUSTeK COMPUTER INC.","ROG STRIX B850-A GAMING WIFI","Rev 1.xx"));
+  Check(strix.Chip=="NCT6701D"&&strix.Find(5).RpmId.EndsWith("/fan/0")&&strix.Find(1).DutyId.EndsWith("/control/2"));
+  Check(strix.Ports.Last().Channel==0&&strix.Find(7)==null);
+  Check(strix.Mismatch(readings)&&!FanLayout.Mortar.Mismatch(readings));
+  readings.Add("/lpc/nct6701d/0/fan/0","CPU Fan",1000);
+  Check(strix.Mismatch(readings)&&FanLayout.Mortar.Mismatch(readings));
+  var carbon=FanLayout.For(new ControlBoard(maker,"MPG X870E CARBON WIFI (MS-7E49)","1.0"));
+  Check(carbon.Find(9).RpmId.EndsWith("/fan/9")&&carbon.Find(7).DutyId.EndsWith("/control/14"));
+  var prime=FanLayout.For(new ControlBoard("ASUS","PRIME B650-PLUS","Rev 1.xx"));
+  Check(prime.Chip=="NCT6799D"&&prime.Find(5).RpmId.EndsWith("/fan/1")&&prime.Find(6).DutyId.EndsWith("/control/5"));
+  Check(FanLayout.For(new ControlBoard("ASUS","OTHER","1.0"))==null);
+  Check(FanConflict.Reason("AsusFanControlService",false)!=null);
   var aborted=new FanReceipt();
   aborted.Accept("ERROR");Check(aborted.Result=="unconfirmed");
   aborted.Accept("ARMED");aborted.Accept("RUN");aborted.Accept("ERROR");
@@ -174,7 +187,7 @@ class FanTests : IFanDevice {
 $source = Join-Path $out 'FanTests.cs'
 $binary = Join-Path $out 'FanTests.exe'
 Set-Content -LiteralPath $source -Value $test -Encoding UTF8
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Platform\Hardware\ControlBoard.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
 if ($LASTEXITCODE -ne 0) { throw 'Fan test compile failed' }
 & $binary
 if ($LASTEXITCODE -ne 0) { throw 'Fan tests failed' }
