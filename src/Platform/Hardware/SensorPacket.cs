@@ -10,6 +10,13 @@ internal sealed class SensorPacket {
  public double? Package,Core,Board;
  public Dictionary<string,int> Rpm=new Dictionary<string,int>();
  public Dictionary<string,double> Duty=new Dictionary<string,double>();
+ // Old readers provide names only. New readers also preserve chip and index
+ // so two Super I/O controllers cannot impersonate one another by label.
+ public Dictionary<string,string> FanIds=new Dictionary<string,string>();
+ public bool HasFanId(string key,string id){
+  string actual;
+  return FanIds==null||FanIds.Count==0||(FanIds.TryGetValue(key,out actual)&&id==actual);
+ }
  public double? Cpu {get{return Package??Core;}}
  public string CpuLabel {get{return Package.HasValue?PackageLabel:Core.HasValue?"主板 CPU Core":null;}}
  public string FormatFans(){
@@ -65,7 +72,7 @@ internal sealed class SensorPacket {
    // NCT6687DR: temperature/2 is VRM MOS and /3 is the chipset.
    bool dr=id.StartsWith("/lpc/nct6687dr/");
    if((key=="cpu core"||key=="cpu")&&(!dr||id.EndsWith("/temperature/0")))Core=value;
-   else if((key=="system"||key=="motherboard")&&(!dr||id.EndsWith("/temperature/1")))Board=value;
+   else if((key=="system"||key=="motherboard"||key=="system #1")&&(!dr||id.EndsWith("/temperature/1")))Board=value;
    return;
   }
   // Older read-only services omit this field. Never label merged controllers
@@ -75,8 +82,12 @@ internal sealed class SensorPacket {
   if(suffix<0)return;
   string controller=id.Substring(0,suffix);
   FanController=FanController==null||FanController==controller?controller:"multiple";
-  if(id.Contains("/fan/")&&value>=0&&value<50000&&(Rpm.Count<24||Rpm.ContainsKey(name)))Rpm[name]=(int)Math.Round(value);
-  if(id.Contains("/control/")&&value>=0&&value<=100&&(Duty.Count<24||Duty.ContainsKey(name)))Duty[name]=Math.Round(value,1);
+  if(id.Contains("/fan/")&&value>=0&&value<50000&&(Rpm.Count<24||Rpm.ContainsKey(name))){
+   FanIds["f:"+name]=id;Rpm[name]=(int)Math.Round(value);
+  }
+  if(id.Contains("/control/")&&value>=0&&value<=100&&(Duty.Count<24||Duty.ContainsKey(name))){
+   FanIds["d:"+name]=id;Duty[name]=Math.Round(value,1);
+  }
  }
 }
 }

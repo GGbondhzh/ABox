@@ -7,7 +7,8 @@ using System.Windows.Threading;
 
 namespace AWall {
 public partial class MainWindow {
- static readonly string FanKey=ControlBoard.Current.Asus?"control.fan.asus":"control.fan";
+ static readonly string FanKey=ControlBoard.Current.Asus?"control.fan.asus":
+  ControlBoard.Current.Gigabyte?"control.fan.gigabyte":"control.fan";
  string LightKey{get{return UseAura?"control.light.asus":ControlBoard.Current.Asus?"control.light.asus.usb":
   ControlBoard.Current.Gigabyte?"control.light.gigabyte.usb":"control.light";}}
  // A confirmation belongs to this firmware-reported board, even if settings

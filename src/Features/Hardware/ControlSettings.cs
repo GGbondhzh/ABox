@@ -34,11 +34,11 @@ internal sealed class FanSettings:ControlSettings {
  public int Channel,VerifiedChannels;
  public string Curve="balanced",CpuCurve="balanced",PumpCurve="balanced";
  static FanCurve Decode(string text,int channel){return FanCurve.Preset(text,channel)??FanCurve.Parse(text);}
- internal FanCurve Draft {get{return Decode(Channel==FanPort.Pump?PumpCurve:Channel==FanPort.Cpu?CpuCurve:Curve,Channel);}}
+ internal FanCurve Draft {get{return Decode(FanPort.IsPump(Channel)?PumpCurve:FanPort.IsCpu(Channel)?CpuCurve:Curve,Channel);}}
  internal void SetDraft(FanCurve next){
   string text=next.Name=="custom"?next.ToString():next.Name;
-  if(Channel==FanPort.Pump)PumpCurve=text;
-  else if(Channel==FanPort.Cpu)CpuCurve=text;
+  if(FanPort.IsPump(Channel))PumpCurve=text;
+  else if(FanPort.IsCpu(Channel))CpuCurve=text;
   else Curve=text;
  }
  internal override bool Valid {get{

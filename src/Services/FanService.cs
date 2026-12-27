@@ -22,6 +22,7 @@ internal interface IFanDevice {
  double Cpu{get;}
  double Rpm{get;}
  double Duty{get;}
+ bool InitialDutyUnavailable{get;}
  void Set(int percent);
  void Restore();
 }
@@ -29,7 +30,7 @@ internal interface IFanDevice {
 internal static class FanSession {
  public static void Run(IFanDevice device,FanCurve curve,Func<bool> alive,Action wait,Action<string> report){
   bool changed=false;
-  bool pump=device.Channel==FanPort.Pump;
+  bool pump=FanPort.IsPump(device.Channel),startedWithoutDuty=false;
   var json=new JavaScriptSerializer{MaxJsonLength=16384};
   int previous=0,floor=0,misses=0,unchanged=0,flatTemp=0;
   double initialRpm=0,fullRpm=0,lastRpm=-1,lastCpu=-1;
@@ -39,13 +40,18 @@ internal static class FanSession {
     double cpu=device.Cpu,rpm=device.Rpm,duty=device.Duty;
     // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
     if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
-    if(!(rpm>=250&&rpm<20000&&duty>0&&duty<=100))throw new InvalidOperationException("转速过低或反馈丢失");
+    // In automatic mode IT87XX exposes a named Control with a null Value.
+    // Permit only the first full-speed trial. Never fabricate a duty reading.
+    bool autoStart=tick==0&&device.InitialDutyUnavailable&&double.IsNaN(duty);
+    if(!(rpm>=250&&rpm<20000&&(autoStart||(duty>0&&duty<=100))))throw new InvalidOperationException("转速过低或反馈丢失");
+    if(tick==1&&startedWithoutDuty&&duty<98)throw new InvalidOperationException("未收到全速 PWM 反馈，停止接管。");
     if(!alive())return;
     if(tick==0){
      if(!FanPort.ValidChannel(device.Channel)||curve[0]<FanCurve.MinimumFor(device.Channel))
       throw new InvalidOperationException("接口或曲线无效");
      if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
-     floor=pump?FanCurve.PumpMinimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
+     startedWithoutDuty=autoStart;
+     floor=pump?FanCurve.PumpMinimum:autoStart?FanCurve.Minimum:Math.Max(FanCurve.Minimum,(int)Math.Ceiling(duty));
      initialRpm=rpm;
     }
     // A flat temperature cannot lower the requested duty on the full-speed plateau.
@@ -80,7 +86,7 @@ internal static class FanSession {
      device.Set(target);
      previous=target;
     }
-    report(String.Format(CultureInfo.InvariantCulture,"{0} {1} {2} {3}",
+    if(!autoStart)report(String.Format(CultureInfo.InvariantCulture,"{0} {1} {2} {3}",
      calibrating?"CAL":"RUN",target,floor,json.Serialize(device.Sensors)));
     wait();
    }
@@ -95,15 +101,16 @@ internal static class FanSession {
 
 internal sealed class LocalFanDevice:IFanDevice,IDisposable {
  readonly FanLayout layout=FanLayout.Current;
- object computer,chip,control;
+ object computer,chip,secondary,control;
  readonly LhmLibrary library=new LhmLibrary();
  readonly FanPort port;
- public int Channel{get{return port.Channel;}}
+ public int Channel{get;private set;}
+ public bool InitialDutyUnavailable{get;private set;}
  public SensorPacket Sensors{get;private set;}
  public double Cpu{get;private set;}
  public double Rpm{get;private set;}
  public double Duty{get;private set;}
- public LocalFanDevice(int ch){if(layout!=null)port=layout.Find(ch);}
+ public LocalFanDevice(int ch){Channel=ch;if(layout!=null)port=layout.Find(ch);}
  static object Get(object o,string key){
   var prop=o.GetType().GetProperty(key);
   if(prop==null)throw new InvalidOperationException("不兼容的 LHM 属性 "+key);
@@ -148,32 +155,42 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
   foreach(var h in (IEnumerable)Get(computer,"Hardware")){
    if(Get(h,"HardwareType").ToString()!="Motherboard")continue;
    foreach(var sub in (IEnumerable)Get(h,"SubHardware")){
-    if(Get(sub,"HardwareType").ToString()=="SuperIO"&&Get(sub,"Identifier").ToString()==layout.SuperIo){
+    if(Get(sub,"HardwareType").ToString()!="SuperIO")continue;
+    string id=Get(sub,"Identifier").ToString();
+    if(id==layout.SuperIo){
      if(chip!=null)throw new InvalidOperationException("发现多个控制器");
      chip=sub;
+    }else if(id==layout.Secondary){
+     if(secondary!=null)throw new InvalidOperationException("发现多个辅助控制器");
+     secondary=sub;
     }
    }
   }
   if(chip==null)throw new InvalidOperationException("未找到匹配的 "+layout.Chip+"，请检查控制器和驱动权限。");
- }
- static double Number(object sensor){
-  var value=Get(sensor,"Value");
-  return value==null?double.NaN:Convert.ToDouble(value,CultureInfo.InvariantCulture);
+  if(port.Controller==layout.Secondary&&secondary==null)throw new InvalidOperationException("未找到所选接口对应的 IT87952E 辅助控制器。");
  }
  public void Sample(){
   FanConflict.Check(true);
-  Call(chip,"Update");
-  Sensors=new SensorPacket{Source="LHM · HAWK · "+layout.Chip+" 调速助手"};
+  Sensors=new SensorPacket{Source="LHM · HAWK · "+layout.Chip+(secondary==null?"":" + IT87952E")+" 调速助手"};
   Cpu=Rpm=Duty=double.NaN;
+  InitialDutyUnavailable=false;
   object next=null;
-  foreach(var s in (IEnumerable)Get(chip,"Sensors")){
-   string id=Get(s,"Identifier").ToString(),name=Get(s,"Name").ToString();
-   double value=Number(s);
-   Sensors.Add(id,name,value);
-   if(id==layout.CpuId&&name==layout.CpuName)Cpu=value;
-   if(id==port.RpmId&&name==port.RpmName)Rpm=value;
-   if(id==port.DutyId&&name==port.DutyName){
-    Duty=value;next=Get(s,"Control");
+  foreach(var io in new[]{chip,secondary}){
+   if(io==null)continue;
+   Call(io,"Update");
+   foreach(var s in (IEnumerable)Get(io,"Sensors")){
+    string id=Get(s,"Identifier").ToString(),name=Get(s,"Name").ToString().Trim();
+    var raw=Get(s,"Value");
+    double value=raw==null?double.NaN:Convert.ToDouble(raw,CultureInfo.InvariantCulture);
+    Sensors.Add(id,name,value);
+    if(io==chip&&id==layout.CpuId&&name==layout.CpuName)Cpu=value;
+    if(port.Controller!=(io==chip?layout.SuperIo:layout.Secondary))continue;
+    if(id==port.RpmId&&name==port.RpmName)Rpm=value;
+    if(id==port.DutyId&&name==port.DutyName){
+     if(next!=null)throw new InvalidOperationException("所选接口的控制通道不唯一。");
+     Duty=value;next=Get(s,"Control");
+     InitialDutyUnavailable=layout.Ite&&raw==null&&next!=null&&control==null;
+    }
    }
   }
   if(next==null||(control!=null&&!Object.ReferenceEquals(next,control)))throw new InvalidOperationException("无法核对 "+port.Name+" 的控制通道");

@@ -124,9 +124,9 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 ### 硬件控制的启用与恢复
 
-微星主板默认复用现有灯光和风扇模块，遇到不兼容的控制器或板型再单独适配。华硕和技嘉灯光默认走 USB HID。华硕仍可显式切换至 Aura SDK。技嘉仅新增灯控。其他品牌按需接入，未适配时仅保留监测。`ControlBoard` 从 SMBIOS 注册表信息识别厂商、产品和主板版本，控制前通过 WMI 核对，灯光与风扇独立检查设备。
+微星主板默认复用现有灯光和风扇模块，遇到不兼容的控制器或板型再单独适配。华硕和技嘉灯光默认走 USB HID。华硕仍可显式切换至 Aura SDK。技嘉风扇按产品名选择 ITE 通道。其他品牌按需接入，未适配时仅保留监测。`ControlBoard` 从 SMBIOS 注册表信息识别厂商、产品和主板版本，控制前通过 WMI 核对，灯光与风扇独立检查设备。
 
-`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕风扇使用 `control.fan.asus`。华硕 USB、华硕 SDK、技嘉 USB 分别使用 `control.light.asus.usb`、`control.light.asus`、`control.light.gigabyte.usb`，华硕方式由 `lighting.asus.backend` 选择。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕 USB、华硕 SDK、技嘉 USB 分别使用 `control.light.asus.usb`、`control.light.asus`、`control.light.gigabyte.usb`，华硕方式由 `lighting.asus.backend` 选择。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，机箱、CPU、水泵分别保存曲线。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵与技嘉混合接口每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 
@@ -162,13 +162,36 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | NCT6701D | PRIME X870-P、ROG STRIX X870E-E GAMING WIFI、ROG STRIX X870E-E GAMING WIFI7 R2、ROG STRIX X870-I GAMING WIFI、ROG CROSSHAIR X870E HERO、TUF GAMING X870-PRO WIFI7 W NEO |
 | NCT6701D | ROG STRIX B850-A GAMING WIFI、TUF GAMING B850-BTF WIFI W、ROG STRIX B850-E GAMING WIFI、ROG STRIX B850-I GAMING WIFI、TUF GAMING B850M-PLUS II |
 
-MSI Center 应用（`DCv2`）、华硕 Fan Xpert 或 AsusFanControlService、FanControl 或独立 LHM 运行时禁止调速。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和启动时占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
+MSI Center 应用（`DCv2`）、华硕 Fan Xpert 或 AsusFanControlService、技嘉 GCC、SIV、EasyTune 或 EasyTuneEngineService、FanControl 或独立 LHM 运行时禁止调速。常驻 MSI 服务本身不能说明正在调速，助手每次采样检查冲突进程及占空比反馈。用户仍需关闭其他自动调速配置。CPU 和机箱风扇全速验证约 5 秒，下限取 45% 和已知启动占空比的较高值。水泵仅允许 90%–100%，校准时先全速，再降至 90% 验证转速响应，随后核对全速恢复。具体接线和温度条件见 [README](../README.md#主板温度和风扇转速)。
 
-运行期间主板 CPU 温度 达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
+运行期间主板 CPU 温度达到 85 °C 时保持 100% 占空比。持续高温时仍检查转速和占空比反馈。降温后每次最多降低 5 个百分点。读数异常、心跳中断、主动停用或退出时，已写入的会话会在 `finally` 中尝试交还控制。
 
 LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs#L1193-L1279)会在 NCT6687DR 通道重写整条曲线，只保存一个原始值。针对该芯片，助手在打开设备之前检查[直接 PWM 实现](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/master/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/Nct677X.cs)的接口和通道映射字段，遇到旧实现或无法识别的库拒绝校准。结构校验不能代替实机验证。
 
 助手首次调用写入前发送 `ARMED`。未尝试写入时可返回 `NOOP`。调用恢复函数后返回 `RELEASE`，对应 `release_requested`，仅说明已请求交还。缺失或乱序的结束反馈对应 `unconfirmed`。强制结束助手、硬件锁超时或底层驱动故障都可能阻止恢复，需核查实际转速和 BIOS 控制状态。
+
+#### 技嘉风扇接口
+
+用桌面 REA 静态分析了 [GCC 26.12.14.01](https://download.gigabyte.com/FileList/Utility/GCC_26.12.14.01.zip) 中的 MBEasyTune 26.11.10.01。`Gigabyte.Engine.EnvironmentControl` 的风扇模块提供模式选择、校准与 PWM 换算，`Gigabyte.EnvironmentControl` 按芯片安排接口，并有独立的 `EnableSmartFanControl4Secondary` 入口。`EasyTuneEngineService` 初始化风扇控制与停转模块，技嘉主板上将它列为调速冲突进程。ABox 不调用这些组件，也不接管 [Smart Fan 6](https://download.gigabyte.com/FileList/Manual/mb_manual_intel700-X-bios_e.pdf#page=6) 的停转和直流调速功能。
+
+支持下列 39 个产品名，含同板型的不同版本，仅完成代码适配和离线测试。按固定版本 LHM 的[主控接口表](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L1970-L2083)和[辅助接口表](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs#L3003-L3069)匹配。ABox 使用自己的四点曲线，不安装 GCC、技嘉服务或附加驱动包，不向 BIOS 保存配置。
+
+| 主控 | 产品名 | 配置 |
+| --- | --- | --- |
+| IT8689E | B560M AORUS ELITE、B560M AORUS PRO、B560M AORUS PRO AX、B560I AORUS PRO AX、B650 EAGLE AX、X670 AORUS ELITE AX、X670E AORUS XTREME | CPU、SYS 1–3、CPU_OPT |
+| IT8689E | B650I AX | CPU、SYS 1–2 |
+| IT8689E | B650 AORUS ELITE、B650 AORUS ELITE AX、B650 AORUS ELITE V2、B650 AORUS ELITE AX V2、B650 AORUS ELITE AX ICE、B650 GAMING X AX、B650E AORUS ELITE AX ICE、B650M AORUS PRO、B650M AORUS PRO AX、B650M AORUS ELITE、B650M AORUS ELITE AX、Z790 GAMING X、Z790 GAMING X AX | CPU、SYS 1–3、SYS4/PUMP、CPU_OPT |
+| IT8689E | Z690 GAMING X DDR4 | 同上，CPU_OPT 和 SYS4/PUMP 索引互换 |
+| IT8689E | B660 DS3H DDR4、B660 DS3H DDR4-Y1、B660 DS3H AC DDR4、B660 DS3H AC DDR4-Y1、Z790 UD、Z790 UD AC、Z690 AORUS ULTRA | CPU、SYS 1–2、SYS3/PUMP、CPU_OPT |
+| IT8689E | B660M DS3H AX DDR4 | CPU 温度索引 0，SYS 1–3 对应 2–4 |
+| IT8689E + IT87952E | Z790 AORUS PRO X、Z790 AORUS PRO X WIFI7、Z690 AORUS PRO、Z690 AORUS MASTER | CPU、SYS 1–2、SYS3/PUMP、CPU_OPT，另接辅助芯片 |
+| IT8696E + IT87952E | X870 AORUS ELITE WIFI7、X870 AORUS ELITE WIFI7 ICE、X870E AORUS PRO、X870E AORUS PRO ICE、X870E AORUS XTREME AI TOP | CPU、SYS 1–3、CPU_OPT，另接辅助芯片 |
+
+辅助芯片的 SYS4、SYS5/PUMP、SYS6/PUMP 分别对应索引 2、0、1。温度始终取自主控，测速与控制按对应芯片和索引分别核对。设置编号 10、11 表示 SYS5、SYS6 的水泵模式，12、13 为 CPU_OPT 的风扇和水泵模式。混合接口按实际接线选择，每次都要手动确认。
+
+如果 LHM [识别到技嘉辅助控制器](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/LpcIO.cs#L737-L753)，[设置 PWM](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L337-L340) 时可能暂停该芯片的自动调速，最后一个通道[交还时请求恢复](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L646-L649)。启用前提示同时留意其余接口。
+
+[IT87XX 自动调速](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L524-L549)可能返回空占空比。仅当接口与控制对象都存在、温度及转速有效时，允许首轮缺少该读数并请求全速。下一轮必须反馈至少 98%，否则尝试交还控制。该路径风扇下限为 45%，水泵为 90%。不将未知占空比显示为零或伪造采样值。
 
 ### 系统工具与自动化
 

@@ -36,6 +36,7 @@ internal sealed class FanClient {
  volatile bool stopping;
  volatile int heartbeat;
  FanPort port;
+ int approvedChannel;
  string approvedCurve;
  public string ActiveCurve {get{return State=="active"?port.Name+" "+approvedCurve+" %":null;}}
  public bool Busy{get{return session!=null;}}
@@ -64,7 +65,7 @@ internal sealed class FanClient {
   feedback=Elevated?"正在核对主板与通道…":"等待 Windows 授权…";failure="";stopping=false;
   port=FanLayout.Current==null?null:FanLayout.Current.Find(approval.Channel);
   if(port==null)throw new InvalidOperationException("该主板不支持所选接口。");
-  approvedCurve=approval.Curve.ToString();
+  approvedChannel=approval.Channel;approvedCurve=approval.Curve.ToString();
   receipt=new FanReceipt();heartbeat=Environment.TickCount;
   BoardTelemetry.Session(true);
   try{session=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
@@ -97,7 +98,7 @@ internal sealed class FanClient {
         pid!=(uint)worker.Id)throw new IOException("无法验证调速助手，请使用当前账户授权。");
      if(!Live)return;
      requested=true;
-     Send(pipe,"CONFIRM PWM "+port.Channel+" "+approvedCurve);
+     Send(pipe,"CONFIRM PWM "+approvedChannel+" "+approvedCurve);
      using(var reader=new StreamReader(pipe,Encoding.UTF8,false,4096,true)){
       bool sentStop=false;
       int sent=heartbeat;

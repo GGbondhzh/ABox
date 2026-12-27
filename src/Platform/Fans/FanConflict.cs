@@ -6,13 +6,16 @@ internal static class FanConflict {
  // DCv2 is the MSI Center app (including minimized windows). Its installed
  // services stay alive even after the user exits. Also verify PWM readback
  // throughout the session in case a background profile takes over.
- internal static string Reason(string name,bool includeReader){
+ internal static string Reason(string name,bool includeReader,bool gigabyte=false){
   switch(name.ToLowerInvariant()){
    case "dcv2":case "msi center":case "msicenter":
     return "请先完全退出 MSI Center（包括托盘），不要同时运行酷冷指南。";
    case "abox.sensors":return includeReader?"请等待主板监控退出。":null;
    case "fanxpert":case "fanxpert4":case "asusfancontrolservice":case "asusfancontrol":
     return "请先退出华硕 Fan Xpert 调速，避免两套曲线同时生效。";
+   case "gcc":case "siv":case "easytune":case "easytuneengineservice":
+    if(!gigabyte||name=="gcc")return null; // Lowercase gcc.exe is also a compiler.
+    return "请先退出技嘉 GCC、SIV 和 EasyTune 调速服务，避免两套曲线同时生效。";
    case "librehardwaremonitor":case "fancontrol":
     return "请先退出可能占用控制器的 "+name+"。";
    default:return null;
@@ -25,7 +28,7 @@ internal static class FanConflict {
    foreach(var p in processes){
     string name;
     try{name=p.ProcessName;}catch(InvalidOperationException){continue;}
-    string reason=Reason(name,includeReader);
+    string reason=Reason(name,includeReader,ControlBoard.Current.Gigabyte);
     if(reason!=null)return reason;
    }
    return null;

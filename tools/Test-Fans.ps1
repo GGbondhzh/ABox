@@ -35,18 +35,22 @@ class FanTests : IFanDevice {
  public List<string> Messages=new List<string>();
  public double Cpu{get{return Temperature(Tick);}}
  public int Channel{get;set;}
+ public bool InitialDutyUnavailable{get;set;}
+ public bool NullDuty,AfterMissing,AfterWrong;
+ public FanLayout Layout=FanLayout.Mortar;
  public SensorPacket Sensors{get{
   var s=new SensorPacket{Core=Cpu,Board=35};
-  foreach(var port in FanLayout.Mortar.Ports){
-   s.Add(port.RpmId,port.RpmName,port.Channel==Channel?Rpm:0);
-   s.Add(port.DutyId,port.DutyName,port.Channel==Channel?Duty:50);
+  foreach(var port in Layout.Ports){
+   s.Add(port.RpmId,port.RpmName,port.Matches(Channel)?Rpm:0);
+   s.Add(port.DutyId,port.DutyName,port.Matches(Channel)?Duty:50);
   }
   return s;
  }}
- public double Duty{get;private set;}
- public double Rpm{get{return NoRpmChange?800:FreezeRpm&&Tick>=8?1608:Duty*16+Tick;}}
+ double output;
+ public double Duty{get{return (Tick==0&&NullDuty)||(Tick>0&&AfterMissing)?double.NaN:Tick==1&&AfterWrong?70:output;}private set{output=value;}}
+ public double Rpm{get{return NoRpmChange?800:FreezeRpm&&Tick>=8?1608:output*16+Tick;}}
  public List<int> History=new List<int>();
- public FanTests(int channel=4){Channel=channel;Duty=channel==FanPort.Pump?100:57;}
+ public FanTests(int channel=4){Channel=channel;Duty=FanPort.IsPump(channel)?100:57;}
  public void Sample(){if(FailSensor&&Tick==7)throw new InvalidOperationException();}
  public void Set(int n){
   Check(Messages.Count>0&&Messages[0]=="ARMED");
@@ -67,7 +71,54 @@ class FanTests : IFanDevice {
   foreach(var message in Messages)receipt.Accept(message.Split(' ')[0]);
   Check(receipt.Result==(Restores==0?"bios":FailRestore?"unconfirmed":"release_requested"));
  }
+ static FanLayout Gbt(string board){
+  return FanLayout.For(new ControlBoard("Gigabyte Technology Co., Ltd.",board,"x.x"));
+ }
+ static void GigabyteTests(){
+  var b=Gbt("B650 AORUS ELITE AX");
+  Check(b.Ite&&b.Chip=="IT8689E"&&b.Find(5).RpmId=="/lpc/it8689e/0/fan/0");
+  Check(b.Find(6)==b.Find(4)&&b.Find(6).DutyId.EndsWith("/control/4")&&b.Find(12).RpmId.EndsWith("/fan/5"));
+  Check(Gbt("Z690 GAMING X DDR4").Find(6).DutyId.EndsWith("/control/5"));
+  Check(Gbt("B650 EAGLE AX").Find(6)==null&&Gbt("B650I AX").Ports.Length==3);
+  Check(Gbt("B660M DS3H AX DDR4").Find(1).RpmId.EndsWith("/fan/2")&&Gbt("B660M DS3H AX DDR4").CpuId.EndsWith("/0"));
+  Check(Gbt("unknown")==null&&Gbt("Z790 UD AC").Find(6).FanChannel==3);
+  var x=Gbt("X870 AORUS ELITE WIFI7");
+  Check(x.Ports.Length==8&&x.Secondary=="/lpc/it87952e/0"&&x.CpuId=="/lpc/it8696e/0/temperature/2");
+  Check(x.Find(7)==x.Find(10)&&x.Find(8)==x.Find(11)&&x.Find(10).RpmId==x.Secondary+"/fan/0");
+  Check(x.Find(12)==x.Find(13)&&x.Find(4).DutyId==x.Secondary+"/control/2");
+  var data=new SensorPacket();
+  data.Add(x.SuperIo+"/temperature/0","System #1",31);
+  data.Add(x.SuperIo+"/fan/0","CPU Fan",720);
+  data.Add(x.Secondary+"/fan/0","System Fan #5 / Pump",2630);
+  Check(data.Board==31&&data.FanController=="multiple"&&!x.Mismatch(data)&&b.Mismatch(data));
+  Check(x.Find(5).Rpm(data)==720&&x.Find(10).Rpm(data)==2630);
+  data.Add(x.Secondary+"/fan/1","System Fan #5 / Pump",700);
+  Check(x.Find(10).Rpm(data)==null);
+  data.Add("/lpc/other/0/fan/0","Other",700);
+  Check(x.Mismatch(data));
+  data.FanIds["f:Other"]=null;
+  Check(x.Mismatch(data));
+  foreach(int ch in new[]{6,10,11,13}){
+   int decoded;FanCurve parsed;
+   Check(!FanApproval.Decode("CONFIRM PWM "+ch+" 50,65,82,100",out decoded,out parsed));
+   Check(FanApproval.Decode("CONFIRM PWM "+ch+" 90,92,96,100",out decoded,out parsed));
+   var pump=new FanTests(ch){Layout=ch==6?b:x,NullDuty=true,InitialDutyUnavailable=true};
+   pump.Run(false);Check(pump.History.Min()>=90&&pump.History.Take(3).SequenceEqual(new[]{100,90,100}));
+  }
+  foreach(int ch in new[]{4,5,7,8,12}){
+   var fan=new FanTests(ch){Layout=x,NullDuty=true,InitialDutyUnavailable=true};
+   fan.Run(false);Check(fan.History.First()==100&&fan.History.Last()<90&&fan.Messages.First()=="ARMED");
+   var packet=new JavaScriptSerializer().Deserialize<SensorPacket>(fan.Messages[1].Split(new[]{' '},4)[3]);
+   Check(x.Find(ch).Duty(packet)==100&&!x.Mismatch(packet));
+  }
+  var missing=new FanTests{NullDuty=true};missing.Run(true);Check(missing.History.Count==0);
+  foreach(bool drop in new[]{true,false}){
+   var failure=new FanTests(5){Layout=x,NullDuty=true,InitialDutyUnavailable=true,AfterWrong=!drop,AfterMissing=drop};
+   failure.Run(true);Check(failure.Restores==1&&failure.Tick==1&&failure.History.SequenceEqual(new[]{100}));
+  }
+ }
  public static void Main(){
+  GigabyteTests();
   Check(LocalFanDevice.SupportsDirectPwm(typeof(DirectPwm)));
   Check(!LocalFanDevice.SupportsDirectPwm(null));
   Check(!LocalFanDevice.SupportsDirectPwm(typeof(LegacyCurveWriter)));
@@ -101,6 +152,9 @@ class FanTests : IFanDevice {
   Check(FanConflict.Reason("MSI.CentralServer",true)==null&&FanConflict.Reason("DCv2",false)!=null);
   Check(FanConflict.Reason("ABox.Sensors",true)!=null&&FanConflict.Reason("ABox.Sensors",false)==null);
   Check(FanConflict.Reason("FanControl",false)!=null);
+  Check(FanConflict.Reason("GCC",false,true)!=null&&FanConflict.Reason("SIV",true,true)!=null);
+  Check(FanConflict.Reason("EasyTuneEngineService",true,true)!=null&&FanConflict.Reason("GCCMbSensord",true,true)==null);
+  Check(FanConflict.Reason("GCC",false,false)==null&&FanConflict.Reason("gcc",true,true)==null);
   const string maker="Micro-Star International Co., Ltd.",model="MAG B850M MORTAR MAX WIFI (MS-7E92)";
   Check(FanLayout.For(new ControlBoard(maker,model,"2.0")).Ports.Length==7);
   Check(FanLayout.For(new ControlBoard(maker,model,"1.0"))==null);
@@ -180,7 +234,7 @@ class FanTests : IFanDevice {
   new FanTests{FailRestore=true}.Run(true);
   new FanTests{FailSensor=true}.Run(true);
   new FanTests{Stuck=true}.Run(true);
-  Console.WriteLine("PASS: seven ports, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
+  Console.WriteLine("PASS: Gigabyte ITE dual controllers, hybrid roles, automatic PWM handoff, MSI seven ports, CPU and pump calibration, full telemetry, conflicts, PWM, approval, board version, receipt ordering, heartbeat, full speed, cooldown, sensor, write and recovery failures");
  }
 }
 '@
