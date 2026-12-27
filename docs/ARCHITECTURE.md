@@ -146,7 +146,7 @@ F02 和配置单共用 `MemorySpecs`。保留 Windows 报告的厂商名，遇�
 
 `ControlBoard` 从 SMBIOS 注册表信息识别主板厂商、产品和版本，启用前用 WMI 复核。微星、华硕、技嘉各自选择本品牌的 HID 设备和风扇接口表。灯控与风扇独立检查，匹配失败时不尝试其他品牌。未知主板不扫描灯控设备、不读取或保存控制设置。
 
-`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定运行版本、厂商、产品和主板版本，灯控还绑定控制方式。风扇确认按接口区分，固定模式按 CPU、水泵、系统风扇选表，自定义曲线按逻辑通道分别保存。旧版三类草稿作为各接口的初值。首次验证先由用户开始测试，再由用户确认实体变化。只有测试成功且用户在 30 秒内确认才记为通过。水泵与技嘉混合接口每次重新验证。测试期间阻止会改写试验状态的命令、服务配置或更新。手动停用清除自动恢复意愿，正常退出只释放硬件。版本变化保留参数，重新验证前不自动控制。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定厂商、产品和主板版本，灯控还绑定程序版本和控制方式。首次测试成功后，用户需在 30 秒内确认实体变化。测试期间阻止干扰测试的命令、其他服务配置和更新。手动停用清除自动恢复意愿，正常退出只释放硬件。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 
@@ -168,9 +168,13 @@ F02 和配置单共用 `MemorySpecs`。保留 Windows 报告的厂商名，遇�
 
 ### 风扇会话
 
-`FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，只有微星在首次读取预览曲线时使用旧版 `fan-curve.ini`。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息包含每路逻辑通道及校验过的四点曲线。助手重新选表，拒绝未知通道、重复输出、混合接口的双重角色或越界曲线。通过同一个 LHM 和 HAWK 会话控制多路，每秒采样一次所有控制器。先验证整组反馈，再按每路校准状态和独立下限写入。直到所有接口校准完成才发送 `RUN`。每次回传各路目标值、下限和整板读数。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
+`FanCurve` 按 35、55、70、85 °C 四个点插值。四种模式共用整组启停。静音、均衡、性能按 CPU、水泵、系统风扇选取固定曲线。只有自定义可以编辑数值、拖动曲线点或选择单个接口。点选只限定编辑范围，切换模式清除选择。接线类型仅在自定义停用时可改。相同设备类型和曲线合并显示。自定义曲线按通道保存，旧版单路预设按原数值读入自定义。微星可从旧版 `fan-curve.ini` 读取初值。
 
-风扇页默认显示全部可用接口，按设备类型和曲线合并显示。点击接口后，单独选择模式、编辑或启用都只作用于所选的逻辑通道。选中范围不写入设置。每个通道的预设和自定义曲线分别保存。运行中选中单个接口不会重建会话，更新以最新的整组请求为基础，仅替换对应一项，保留其他等待确认的修改。恢复范围仍由上次确认的 `ResumeMask` 决定。恒速泵可设为仅监测，混合接口须先选择接线用途。
+首次手动启用时，`ABox.FanSetup.exe` 经当前本机管理员账户授权，在 `%ProgramFiles%\ABox Fans` 安装内嵌的 `ABox.Service.exe` 和校验过的依赖，注册按需启动的 `ABoxFans`。这与只读的 `ABoxSensors` 分开编译、安装和卸载。服务配置绑定账户，受保护的 `channels.ini` 绑定主板、程序目录和允许的逻辑通道。更换授权范围时只在服务已停止时原子替换此文件。主程序通过 SCM 核对连接进程，服务通过随机本地管道核对交互会话、账户、进程名、目录和请求范围。服务一次只运行一组调速，退出或断开时交还控制。
+
+`FanSettings` 在同一主板上保留旧版记录的启用状态和确认范围。只有 `Enabled` 为真且 `ResumeMask` 每一路都已确认、角色匹配并允许控制时，启动才恢复该组。水泵和混合接口沿用已确认的用途，更换用途清除相应的确认。启动过程不打开验证窗口或请求 UAC。未安装风扇服务时，旧版已启用的记录仅在 ABox 已有管理员权限时可调用同目录的一次性助手。普通权限下需手动完成一次服务授权。暂时失败时恢复监控，保留用户的启用选择。
+
+调速前暂停 ABox 的只读助手并等待退出。确认消息包含每路逻辑通道及校验过的四点曲线。助手重新选表，拒绝未知通道、重复输出、混合接口的双重角色或越界曲线。通过同一个 LHM 和 HAWK 会话控制多路，每秒采样一次所有控制器。先验证整组反馈，再按每路校准状态和独立下限写入。直到所有接口校准完成才发送 `RUN`。每次回传各路目标值、下限和整板读数。首次收到 `RUN` 后还需人工确认实际转速变化。
 
 界面仅在人工确认完成后允许更新运行中的曲线。主程序按本次接管的固定顺序发送 `CURVES`，只含各路的四点占空比。助手继续检查心跳，在下一轮采样前核对数量、各路下限、单调性和全速点，沿用原校准状态与降速限制。整组写入后才回传 `APPLIED`。主程序核对回执，连续编辑只保留最后一份待发值。异常或超时会结束会话并尝试交还控制。命令行和场景只能预览或停用。
 
@@ -220,7 +224,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | IT8689E + IT87952E | Z790 AORUS PRO X、Z790 AORUS PRO X WIFI7、Z690 AORUS PRO、Z690 AORUS MASTER | CPU、SYS 1–2、SYS3/PUMP、CPU_OPT，另接辅助芯片 |
 | IT8696E + IT87952E | X870 AORUS ELITE WIFI7、X870 AORUS ELITE WIFI7 ICE、X870E AORUS PRO、X870E AORUS PRO ICE、X870E AORUS XTREME AI TOP | CPU、SYS 1–3、CPU_OPT，另接辅助芯片 |
 
-辅助芯片的 SYS4、SYS5/PUMP、SYS6/PUMP 分别对应索引 2、0、1。温度始终取自主控，测速与控制按对应芯片和索引分别核对。设置编号 10、11 表示 SYS5、SYS6 的水泵模式，12、13 为 CPU_OPT 的风扇和水泵模式。混合接口按实际接线选择，每次都要手动确认。
+辅助芯片的 SYS4、SYS5/PUMP、SYS6/PUMP 分别对应索引 2、0、1。温度始终取自主控，测速与控制按对应芯片和索引分别核对。设置编号 10、11 表示 SYS5、SYS6 的水泵模式，12、13 为 CPU_OPT 的风扇和水泵模式。混合接口按实际接线选择，相同接口同时选择两种用途时不接管。
 
 如果 LHM [识别到技嘉辅助控制器](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/LpcIO.cs#L737-L753)，[设置 PWM](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L337-L340) 时可能暂停该芯片的自动调速，最后一个通道[交还时请求恢复](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/Lpc/IT87XX.cs#L646-L649)。启用前提示同时留意其余接口。
 

@@ -9,6 +9,7 @@ internal sealed class FanApproval {
  public readonly int Channel;
  public readonly FanCurve Curve;
  public FanApproval(int channel,FanCurve curve){Channel=channel;Curve=curve;}
+ public static int Mask(FanApproval[] group){return group.Aggregate(0,(mask,a)=>mask|(1<<(a.Channel-1)));}
  public bool Valid(int channel,FanCurve curve,bool confirmedPwm,bool unavailable){
   return !unavailable&&confirmedPwm&&FanPort.ValidChannel(Channel)&&Channel==channel&&
    Curve!=null&&Curve[0]>=FanCurve.MinimumFor(channel)&&Object.ReferenceEquals(Curve,curve);

@@ -48,10 +48,10 @@ public partial class MainWindow {
    window.TestDiskHealth();
    log.AppendLine("OK disk selector, refresh, hidden serial number, raw formats and missing SMART");
    TestControlSettings();
-   log.AppendLine("OK hardware controls, revision and channel confirmation, saved profiles and disabled startup");
+   log.AppendLine("OK hardware controls, board and channel confirmation, saved profiles and disabled startup");
    HardwareSampler.WaitForCommand("hardware.status");
    window.TestLocalNavigation();
-   log.AppendLine("OK local navigation, direct routes, cached panes and settings return");
+   log.AppendLine("OK local navigation, cached panes, read-only fan presets and group control in all four modes");
    foreach(bool compact in new[]{false,true}){
     window.darkNow=compact;
     window.Resources.MergedDictionaries[0]=Theme.Palette(compact,false);
@@ -128,7 +128,8 @@ public partial class MainWindow {
     Func<string,ComboBox> choice=hint=>choices.Single(c=>Object.Equals(c.ToolTip,hint));
     var profile=choice("测试配置");var unit=choice("显示单位");
     var volumes=choice("目标卷、已用比例和容量");
-    if(probe){
+    // Both test modes enumerate volumes asynchronously before applying profile changes.
+    if(!volumes.IsEnabled){
      var frame=new DispatcherFrame();
      var elapsed=System.Diagnostics.Stopwatch.StartNew();
      var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
@@ -304,6 +305,7 @@ public partial class MainWindow {
    throw new InvalidOperationException("Unexpected fan port list or test mode could start control");
   var sample=new SensorPacket{Source="offline"};
   sample.Add(FanLayout.Mortar.SuperIo+"/fan/0","CPU Fan",909);
+  sample.Add(FanLayout.Mortar.SuperIo+"/control/0","CPU Fan",55);
   sample.Add(FanLayout.Mortar.SuperIo+"/fan/1","Pump Fan #1",3234);
   sample.Add(FanLayout.Mortar.SuperIo+"/control/1","Pump Fan",100);
   sample.Add(FanLayout.Mortar.SuperIo+"/fan/10","System Fan #1",0);
@@ -312,30 +314,53 @@ public partial class MainWindow {
    BoardTelemetry.Publish(sample,sample.FormatFans());
    RefreshFans();
    if(fanSpeeds[0].Text!="909 RPM"||fanSpeeds[1].Text!="3234 RPM"||fanDuties[1].Text!="100%"||
-      fanSpeeds[2].Text!="0 RPM"||fanSpeeds[3].Text!="—"||fanRun.IsEnabled||!fanPorts[0].IsEnabled)
+      fanSpeeds[2].Text!="0 RPM"||fanSpeeds[3].Text!="—"||fanRun.IsEnabled||fanChoices.Items.Count!=4)
     throw new InvalidOperationException("Fan telemetry or scope incorrect");
-   if(fanChoices.Items.Count!=4||fanLines.Sum(line=>line.Fields.Length)!=9)
-    throw new InvalidOperationException("Missing editable fan plan");
-   fanChoices.SelectedIndex=2;
-   fanLines[1].Fields[0].Text="93";
-   if(fanChoices.SelectedIndex!=3||fanSettings.For(6)[0]!=93||fanDraft[0]!=65||fanSettings.For(1)[0]!=55)
-    throw new InvalidOperationException("Preset copied incorrectly");
-   fanChoices.SelectedIndex=2;
-   if(fanSettings.For(6)[0]!=100)throw new InvalidOperationException("Performance preset changed");
+   Func<bool> groupReady=()=>Equals(fanRun.Content,"启用")&&fanSettings.Plan(fanLayout,sample)
+    .Select(a=>a.Channel).SequenceEqual(new[]{FanPort.Cpu,FanPort.Pump});
+   fanGraph.Measure(new Size(380,164));fanGraph.Arrange(new Rect(0,0,380,164));
+   Func<int> handles=()=>fanGraph.Children.OfType<System.Windows.Shapes.Ellipse>()
+    .Count(dot=>dot.Cursor==System.Windows.Input.Cursors.SizeNS);
+   for(int i=0;i<3;i++){
+    fanChoices.SelectedIndex=i;
+    fanPorts[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    if(!fanChoices.IsEnabled||fanSettings.Mode!=FanProfiles[i]||FanEditable||fanSettings.Selected!=0||
+       fanPorts.Any(b=>b.IsEnabled)||TestElements<TextBox>(fanTable).Any()||fanGraph.Focusable||handles()!=0||!groupReady())
+     throw new InvalidOperationException("Expected a read-only group preset "+FanProfiles[i]);
+   }
    fanChoices.SelectedIndex=3;
-   if(fanSettings.For(6)[0]!=93)throw new InvalidOperationException("Custom pump curve lost");
+   if(!FanEditable||!fanPorts[0].IsEnabled||fanLines.Sum(line=>line.Fields.Length)!=9||handles()!=9||!groupReady())
+    throw new InvalidOperationException("Missing custom fan controls");
+   fanLines[1].Fields[0].Text="93";
+   fanChoices.SelectedIndex=2;
+   if(fanSettings.For(FanPort.Pump)[0]!=100)throw new InvalidOperationException("Performance preset changed");
+   fanChoices.SelectedIndex=3;
+   if(fanSettings.For(FanPort.Pump)[0]!=93)throw new InvalidOperationException("Custom pump curve lost");
+   int other=fanSettings.For(2)[0];
    fanPorts[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-   if(fanSettings.Selected!=1||fanLines.Length!=1||fanLines[0].Channel!=1||fanSettings.Plan(fanLayout,sample).Length!=0)
-    throw new InvalidOperationException("Selecting a stopped header must not fall back to another output");
+   if(fanSettings.Selected!=1||fanLines.Length!=1||fanLines[0].Channel!=1||!groupReady())
+    throw new InvalidOperationException("Editing a stopped header changed the group");
    fanLines[0].Fields[0].Text="52";
-   if(fanSettings.For(1)[0]!=52||fanSettings.For(2)[0]!=55)throw new InvalidOperationException("Single SYS edit leaked");
-   fanAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanSettings.For(1)[0]!=52||fanSettings.For(2)[0]!=other)throw new InvalidOperationException("Single SYS edit leaked");
+   fanPorts[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
    if(fanSettings.Selected!=0||fanLines.Length!=4)throw new InvalidOperationException("Fan overview lost distinct curves");
+   fanPorts[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(fanSettings.Selected!=FanPort.Cpu||!groupReady())throw new InvalidOperationException("Single-output activation available");
+   fanChoices.SelectedIndex=1;
+   if(fanSettings.Selected!=0||fanLines.Length!=3||!groupReady()||TestElements<TextBox>(fanTable).Any()||
+      fanSettings.For(1).Name!="balanced"||fanSettings.For(FanPort.Cpu).Name!="balanced")
+    throw new InvalidOperationException("Switching from a selected header did not restore the group preset");
+   // A saved on state must still be switchable off after a failed startup.
+   fanSettings.Accept(fanSettings.Plan(fanLayout,sample));
+   RefreshFans();
+   if(!Equals(fanRun.Content,"停用")||!commands.Execute("fan.profile",new CommandArgs().Set("name","bios")).Ok||
+      fanSettings.Enabled||fanSettings.Plan(fanLayout,null,true).Length!=0||!groupReady())
+    throw new InvalidOperationException("Fan disable did not clear startup control");
   }finally{BoardTelemetry.Session(false);}
   foreach(string tab in new[]{"fans","lighting"}){
    var buttons=TestElements<Button>(views[tab]).Where(b=>b.Visibility==Visibility.Visible).ToArray();
    int expected=tab=="lighting"&&LightKey==null?0:1;
-   if(buttons.Count(b=>tab=="fans"?b==fanRun:Equals(b.Content,"启用"))!=expected||
+   if(buttons.Count(b=>Equals(b.Content,"启用"))!=expected||buttons.Any(b=>Equals(b.Content,"全部风扇"))||
       buttons.Any(b=>Equals(b.Content,"重新检测")||Equals(b.Content,"启用本次控制")||Equals(b.Content,"校准并启用"))||
       TestElements<TextBlock>(views[tab]).Any(t=>t.Text=="主板灯控"||t.Text=="ABox 未接管风扇"))
     throw new InvalidOperationException("Unexpected control actions "+tab);
@@ -345,7 +370,7 @@ public partial class MainWindow {
   var fan=ControlSettings.Read<FanSettings>(null,"first");
   fan.Channel=4;fan.Curve="49,55,72,100";
   if(fan.Enabled||fan.Confirmed)throw new InvalidOperationException("Unconfirmed fan");
-  fan.Accept(new[]{new FanApproval(4,fan.Draft)},true);
+  fan.Accept(new[]{new FanApproval(4,fan.Draft)});
   var saved=fan.Encode();
   fan=ControlSettings.Read<FanSettings>(saved,"first");
   if(!fan.Enabled||!fan.Confirmed||fan.Channel!=4||fan.Draft.ToString()!=fan.Curve)
@@ -357,7 +382,7 @@ public partial class MainWindow {
   if(fan.Verified(1))throw new InvalidOperationException("Reused wiring check on a different fan");
   fan=ControlSettings.Read<FanSettings>(saved,"next");
   if(fan.Enabled||fan.Confirmed||fan.Channel!=4||fan.Curve!="49,55,72,100")
-   throw new InvalidOperationException("Fan approval survived an update or lost its draft");
+   throw new InvalidOperationException("Fan approval carried over to a different board or lost its draft");
   fan.Channel=FanPort.Cpu;fan.Profile="custom";fan.Edit(FanPort.Cpu,0,58);
   fan.Channel=FanPort.Pump;
   fan.Edit(FanPort.Pump,0,90);

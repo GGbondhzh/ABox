@@ -6,6 +6,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.ServiceProcess;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -92,19 +93,32 @@ internal sealed class FanClient {
   return failure==""?note:failure+" · "+note;
  }}
  public static string Missing(){
+  if(FanInstallation.Installed)return File.Exists(Path.Combine(FanInstallation.DirectoryPath,FanInstallation.Reader))?"":
+   "调速服务文件缺失，请在设置中卸载调速服务后重新启用。";
   if(!File.Exists(AppPaths.InBase("ABox.Service.exe")))return "缺少 ABox.Service.exe，请重新构建。";
   if(!File.Exists(AppPaths.InBase(@"lhm\LibreHardwareMonitorLib.dll")))return "缺少本地控制库，请先还原随版本锁定的 LHM 及其依赖。";
   return "";
  }
+ public static bool Authorized(FanApproval[] group){
+  return group.Length>0&&FanInstallation.Installed&&FanInstallation.Allows(AppPaths.BaseDir,FanApproval.Mask(group));
+ }
+ public static bool UseInstalledService(FanApproval[] group){
+  if(Authorized(group))return true;
+  if(Elevated&&!FanInstallation.Installed)return false;
+  throw new InvalidOperationException("请停用后重新启用，完成一次调速服务授权。");
+ }
  public void Begin(FanApproval[] group,bool confirmedPwm){
   if(Busy||!confirmedPwm||Missing()!=""||FanApproval.Decode(FanApproval.Encode(group),FanLayout.Current)==null)
    throw new InvalidOperationException("调速助手不可用或接口清单无效。");
-  feedback=Elevated?"正在核对主板与通道…":"等待 Windows 授权…";failure="";stopping=false;
+  // Legacy sessions can still run when the app already has the required rights.
+  // Starting a session never prompts or installs anything.
+  bool service=UseInstalledService(group);
+  feedback="正在核对主板与通道…";failure="";stopping=false;
   revisions=new FanRevisions((FanApproval[])group.Clone());
   ports=group.Select(a=>FanLayout.Current.Find(a.Channel)).ToArray();
   receipt=new FanReceipt();heartbeat=Environment.TickCount;
   BoardTelemetry.Session(true);
-  try{session=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
+  try{session=Task.Factory.StartNew(()=>Work(service),CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
   catch{BoardTelemetry.Session(false);throw;}
  }
  [DllImport("kernel32.dll")]static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe,out uint pid);
@@ -113,7 +127,15 @@ internal sealed class FanClient {
   var bytes=Encoding.UTF8.GetBytes(text+"\n");
   if(!pipe.WriteAsync(bytes,0,bytes.Length).Wait(1500))throw new IOException("调速通信超时。");
  }
- void Work(){
+ void StartInstalled(string token){
+  using(var controller=new ServiceController(FanInstallation.Name)){
+   controller.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(6));
+   if(!Live)return;
+   controller.Start(new[]{token});
+   controller.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(6));
+  }
+ }
+ void Work(bool service){
   bool requested=false;
   try{
    string token=Guid.NewGuid().ToString("N");
@@ -121,17 +143,18 @@ internal sealed class FanClient {
    security.SetAccessRuleProtection(true,false);
    using(var self=WindowsIdentity.GetCurrent())
     security.AddAccessRule(new PipeAccessRule(self.User,PipeAccessRights.FullControl,AccessControlType.Allow));
+   if(service)security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null),PipeAccessRights.FullControl,AccessControlType.Allow));
    security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid,null),PipeAccessRights.FullControl,AccessControlType.Deny));
    using(var pipe=new NamedPipeServerStream("ABox.Fans."+token,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,16384,4096,security)){
     if(!Live)return;
-    var start=new ProcessStartInfo(AppPaths.InBase("ABox.Service.exe"),"--fan-session "+token){
-     WorkingDirectory=AppPaths.BaseDir,UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden};
-    using(var worker=Process.Start(start)){
+    if(service)StartInstalled(token);
+    using(var worker=service?null:Process.Start(new ProcessStartInfo(AppPaths.InBase(FanInstallation.Reader),"--fan-session "+token){
+     WorkingDirectory=AppPaths.BaseDir,UseShellExecute=false,CreateNoWindow=true})){
      if(!Live)return;
      feedback="正在核对主板与通道…";
      uint pid;
-     if(!pipe.WaitForConnectionAsync().Wait(6000)||!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out pid)||
-        pid!=(uint)worker.Id)throw new IOException("无法验证调速助手，请使用当前账户授权。");
+     if(!pipe.WaitForConnectionAsync().Wait(6000)||!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out pid)||pid==0||
+        pid!=(service?SensorLink.RunningServicePid(FanInstallation.Name):(uint)worker.Id))throw new IOException("无法验证调速助手，请使用当前账户授权。");
      if(!Live)return;
      requested=true;
      Send(pipe,FanApproval.Encode(revisions.Current));

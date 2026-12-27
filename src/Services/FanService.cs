@@ -1,5 +1,5 @@
-// Short-lived, elevated worker for verified PWM headers. No service installation,
-// listening socket, arbitrary file name, register, device ID or driver command.
+// One session for verified PWM headers. No arbitrary file name, register,
+// device ID or driver command is accepted from the client.
 using System;
 using System.Collections;
 using System.Diagnostics;
@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Win32.SafeHandles;
 
@@ -276,12 +277,22 @@ internal static class FanService {
  static string pending;
  static int heartbeat;
  static bool Alive(){return !stop&&unchecked((uint)(Environment.TickCount-Volatile.Read(ref heartbeat)))<4500u;}
+ // Limit client input before allocating a line. Commands are ASCII and LF terminated.
+ internal static string ReadCommand(TextReader input,int limit){
+  var command=new StringBuilder(limit);
+  for(;;){
+   int c=input.Read();
+   if(c=='\n')return command.ToString();
+   if(c<32||c>126||command.Length==limit)return null;
+   command.Append((char)c);
+  }
+ }
  static void Listen(StreamReader input){
   try{
    string line;
-   while((line=input.ReadLine())!=null){
+   while((line=ReadCommand(input,263))!=null){
     if(line=="PING")Interlocked.Exchange(ref heartbeat,Environment.TickCount);
-    else if(line.StartsWith("CURVES ",StringComparison.Ordinal)&&line.Length<=263){
+    else if(line.StartsWith("CURVES ",StringComparison.Ordinal)){
      if(Interlocked.CompareExchange(ref pending,line.Substring(7),null)!=null)break;
     }else break;
    }
@@ -298,7 +309,10 @@ internal static class FanService {
     String.Equals(Path.GetDirectoryName(path),Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),StringComparison.OrdinalIgnoreCase);
   }
  }
- static int Serve(NamedPipeClientStream pipe){
+ internal static int Serve(NamedPipeClientStream pipe,CancellationToken shutdown,string appDirectory){
+  return ServeSession(pipe,shutdown,group=>FanInstallation.Allows(appDirectory,FanApproval.Mask(group)));
+ }
+ static int ServeSession(NamedPipeClientStream pipe,CancellationToken shutdown,Func<FanApproval[],bool> allowed){
   var input=new StreamReader(pipe,Encoding.UTF8,false,1024,true);
   Action<string> send=delegate(string line){
    var bytes=Encoding.UTF8.GetBytes(line+"\n");
@@ -309,15 +323,20 @@ internal static class FanService {
    using(var gate=new Mutex(true,@"Global\ABox.FanSession",out created)){
     if(!created){send("NOOP");send("ERROR 已有调速助手");return 1;}
     FanApproval[] group;
-    var request=input.ReadLineAsync();
-    if(!request.Wait(5000)||(group=FanApproval.Decode(request.Result,FanLayout.Current))==null){
+    var request=Task.Run(()=>ReadCommand(input,512));
+    if(!request.Wait(5000,shutdown)||(group=FanApproval.Decode(request.Result,FanLayout.Current))==null){
      send("NOOP");send("ERROR 未确认 PWM 模式或曲线无效");return 64;
     }
+    if(!allowed(group)){
+     send("NOOP");send("ERROR 当前主板、程序目录或风扇接口未经授权。");return 65;
+    }
+    shutdown.ThrowIfCancellationRequested();
     heartbeat=Environment.TickCount;
     new Thread(new ThreadStart(delegate{Listen(input);})){IsBackground=true}.Start();
     using(var device=new LocalFanDevice(group)){
      try{device.Open();}catch{send("NOOP");throw;}
-     FanSession.Run(device,group,Alive,delegate{Thread.Sleep(1000);},send,()=>Interlocked.Exchange(ref pending,null));
+     FanSession.Run(device,group,()=>!shutdown.IsCancellationRequested&&Alive(),
+      delegate{shutdown.WaitHandle.WaitOne(1000);},send,()=>Interlocked.Exchange(ref pending,null));
     }
     return 0;
    }
@@ -327,6 +346,7 @@ internal static class FanService {
   }
  }
  public static int Main(string[] args){
+  if(args.Length==2&&args[0]=="--service")return SensorWindowsService.RunAsSystem(args[1]);
   Guid token;
   if(args.Length!=2||args[0]!="--fan-session"||!Guid.TryParseExact(args[1],"N",out token))return 64;
   try{
@@ -336,7 +356,7 @@ internal static class FanService {
        PipeOptions.Asynchronous,TokenImpersonationLevel.Identification)){
     pipe.Connect(5000);
     if(!OwnerIsApp(pipe))return 65;
-    return Serve(pipe);
+    return ServeSession(pipe,CancellationToken.None,group=>true);
    }
   }catch(Exception){return 1;}
  }

@@ -270,6 +270,24 @@ class FanTests : IFanDevice,IFanOutput {
   GroupTests();
   MsiTests();
   GigabyteTests();
+  var headers=FanLayout.Mortar;
+  var commands=new System.IO.StringReader("PING\nSTOP\n");
+  Check(FanService.ReadCommand(commands,4)=="PING"&&FanService.ReadCommand(commands,4)=="STOP");
+  foreach(string bad in new[]{"PING","PING!\n","PI\0G\n","PING\r\n","\u0100\n"})
+   Check(FanService.ReadCommand(new System.IO.StringReader(bad),4)==null);
+  string identity="MSI|test|2.0",folder=@"D:\ABox\bin-desktop";
+  var policy=new[]{identity,folder,"49"};
+  Check(FanInstallation.Matches(headers,identity,folder,49,policy));
+  Check(FanInstallation.Matches(headers,identity,folder.ToUpperInvariant(),17,policy));
+  foreach(int invalid in new[]{0,2,51,-1,1<<FanPort.Last})
+   Check(!FanInstallation.Matches(headers,identity,folder,invalid,policy));
+  Check(!FanInstallation.Matches(headers,identity+"x",folder,1,policy));
+  Check(!FanInstallation.Matches(headers,identity,folder+"-copy",1,policy));
+  Check(!FanInstallation.Matches(headers,identity,folder,1,new[]{identity,folder,"-1"}));
+  Check(!FanInstallation.ValidMask(headers,1<<6));
+  var hybridBoard=Gbt("B650 AORUS ELITE AX");
+  Check(FanInstallation.ValidMask(hybridBoard,8)&&FanInstallation.ValidMask(hybridBoard,32));
+  Check(!FanInstallation.ValidMask(hybridBoard,8|32));
   Check(LocalFanDevice.SupportsDirectPwm(typeof(DirectPwm)));
   Check(!LocalFanDevice.SupportsDirectPwm(null));
   Check(!LocalFanDevice.SupportsDirectPwm(typeof(LegacyCurveWriter)));
@@ -422,7 +440,7 @@ class FanTests : IFanDevice,IFanOutput {
 $source = Join-Path $out 'FanTests.cs'
 $binary = Join-Path $out 'FanTests.exe'
 Set-Content -LiteralPath $source -Value $test -Encoding UTF8
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Features\Fans\MsiFanLayout.cs" "$root\src\Platform\Hardware\ControlBoard.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /main:FanTests /define:FAN_SERVICE /reference:System.Management.dll /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll /out:"$binary" "$source" "$root\src\Services\FanService.cs" "$root\src\Services\SensorWindowsService.cs" "$root\src\Platform\Fans\FanInstallation.cs" "$root\src\Features\Fans\FanCurve.cs" "$root\src\Features\Fans\FanPort.cs" "$root\src\Features\Fans\MsiFanLayout.cs" "$root\src\Platform\Hardware\ControlBoard.cs" "$root\src\Platform\Fans\FanConflict.cs" "$root\src\Platform\Fans\FanClient.cs" "$root\src\Platform\Fans\BoardTelemetry.cs" "$root\src\Platform\Hardware\SensorLink.cs" "$root\src\Platform\Hardware\SensorPacket.cs" "$root\src\App\AppPaths.cs" "$root\src\Services\LhmLibrary.cs" "/resource:$root\src\Services\lhm.lock,ABox.lhm.lock"
 if ($LASTEXITCODE -ne 0) { throw 'Fan test compile failed' }
 & $binary
 if ($LASTEXITCODE -ne 0) { throw 'Fan tests failed' }

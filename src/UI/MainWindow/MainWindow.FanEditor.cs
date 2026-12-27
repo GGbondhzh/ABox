@@ -12,7 +12,7 @@ public partial class MainWindow {
  sealed class FanLine {
   public int Channel;
   public string Label,Color,Ports;
-  public TextBox[] Fields=new TextBox[3];
+  public TextBox[] Fields;
  }
  FanLine[] fanLines=new FanLine[0];
  Grid fanTable;
@@ -24,7 +24,8 @@ public partial class MainWindow {
  double fanDragY;
  FanLine fanDrag;
  bool fanChanged;
- bool FanEditable {get{return fanBoard&&fanAttempt==null&&(!fanClient.Busy||fanClient.Running);}}
+ bool FanModeSelectable {get{return fanBoard&&fanAttempt==null&&(!fanClient.Busy||fanClient.Running);}}
+ bool FanEditable {get{return FanModeSelectable&&fanSettings.Mode=="custom";}}
  static readonly string[] FanColors={"Accent","SceneFore","VideoFore"};
  static readonly string[] ExtraFanColors={"ImageFore","WebFore","Text"};
  static readonly string[] FanKinds={"CPU","水泵","系统"};
@@ -60,7 +61,7 @@ public partial class MainWindow {
  }
  void FinishFanDrag(){
   fanDrag=null;
-  if(!fanChanged)return;
+  if(!fanChanged){RefreshFanEditor();return;}
   fanChanged=false;
   UpdateFanDraft(true);
  }
@@ -85,6 +86,7 @@ public partial class MainWindow {
   field.TextChanged+=delegate{EditFanNumber(line,point,false);};
   field.LostKeyboardFocus+=delegate{EditFanNumber(line,point,true);};
   field.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
+   if(!FanEditable)return;
    if(e.Key==Key.Up||e.Key==Key.Down)
     field.Text=(fanSettings.For(line.Channel)[point]+(e.Key==Key.Up?1:-1)).ToString();
    else if(e.Key!=Key.Enter&&e.Key!=Key.Escape)return;
@@ -96,6 +98,7 @@ public partial class MainWindow {
   Grid.SetRow(cell,row);Grid.SetColumn(cell,col);fanTable.Children.Add(cell);
  }
  void BuildFanTable(int[] channels){
+  bool custom=fanSettings.Mode=="custom";
   var groups=channels.GroupBy(ch=>new{Kind=FanSettings.Kind(ch),Points=fanSettings.For(ch).ToString()})
    .OrderBy(g=>g.Key.Kind).ToArray();
   int extra=0;
@@ -104,7 +107,7 @@ public partial class MainWindow {
    bool split=groups.Count(h=>h.Key.Kind==kind)>1;
    string label=!split?FanKinds[kind]:g.Count()==1?fanLayout.Find(g.First()).Name:FanKinds[kind]+" × "+g.Count();
    return new FanLine{
-    Channel=g.First(),Label=label,
+    Channel=g.First(),Label=label,Fields=new TextBox[custom?3:0],
     Color=groups.First(h=>h.Key.Kind==kind)==g?FanColors[kind]:ExtraFanColors[extra++%ExtraFanColors.Length],
     Ports=String.Join("、",g.Select(ch=>fanLayout.Find(ch).Name))
    };
@@ -122,9 +125,13 @@ public partial class MainWindow {
    var line=fanLines[r];
    var name=BoxText("●  "+line.Label,12,line.Color,true);name.ToolTip=line.Ports;
    name.Margin=new Thickness(0,0,9,0);FanCell(name,r+1,0);
-   for(int i=0;i<3;i++)FanCell(line.Fields[i]=FanNumber(line,i),r+1,i+1);
-   var last=BoxText("100",13,"Muted",true);last.TextAlignment=TextAlignment.Center;
-   last.ToolTip="85 °C 固定全速";FanCell(last,r+1,4);
+   for(int i=0;i<line.Fields.Length;i++)FanCell(line.Fields[i]=FanNumber(line,i),r+1,i+1);
+   var curve=DisplayedCurve(line);
+   for(int i=line.Fields.Length;i<4;i++){
+    var value=BoxText(curve[i].ToString(),13,i==3?"Muted":line.Color,true);
+    value.TextAlignment=TextAlignment.Center;value.Margin=new Thickness(3,8,3,8);
+    value.ToolTip=i==3?"85 °C 固定全速":line.Ports;FanCell(value,r+1,i+1);
+   }
   }
  }
  void ShowFanDraft(){
@@ -138,10 +145,11 @@ public partial class MainWindow {
    if(fanSettings.Selected!=0)channels=channels.Where(ch=>ch==fanSettings.Selected).ToArray();
    bool changedGroup=(active==null)!=(fanShown==null)||shownSelection!=fanSettings.Selected;
    fanShown=active;shownSelection=fanSettings.Selected;
-   if(fanDrag==null&&(changedGroup||!fanTable.IsKeyboardFocusWithin))BuildFanTable(channels);
+   if(fanSettings.Mode!="custom"||fanDrag==null&&(changedGroup||!fanTable.IsKeyboardFocusWithin))BuildFanTable(channels);
    foreach(var line in fanLines){
+    if(line.Fields.Length==0)continue;
     var curve=DisplayedCurve(line);
-    for(int i=0;i<3;i++)if(!line.Fields[i].IsKeyboardFocusWithin)line.Fields[i].Text=curve[i].ToString();
+    for(int i=0;i<line.Fields.Length;i++)if(!line.Fields[i].IsKeyboardFocusWithin)line.Fields[i].Text=curve[i].ToString();
    }
    RefreshFanEditor();
    DrawFans();
@@ -155,12 +163,14 @@ public partial class MainWindow {
   return fanSettings.For(line.Channel);
  }
  void RefreshFanEditor(){
-  bool editable=FanEditable;
-  fanTable.IsEnabled=fanGraph.IsEnabled=fanChoices.IsEnabled=editable;
+  fanChoices.IsEnabled=FanModeSelectable&&fanDrag==null;
+  fanTable.IsEnabled=fanGraph.IsEnabled=FanModeSelectable;
+  fanGraph.Focusable=FanEditable;
   var selected=fanLayout.Find(fanSettings.Selected);
   fanPreset.Text=(selected==null?"":selected.Name+" · ")+FanName()+" · "+
    (fanChanged?"编辑中":fanClient.Pending?"正在应用":fanClient.Running?"当前方案":fanClient.Busy?"调速中":"方案预览");
-  fanEditorHint.Text=editable?"拖动曲线点或修改数字，自动切换为自定义":"校准或停用期间暂不可编辑";
+  fanEditorHint.Text=!FanModeSelectable?"校准或停用期间暂不可编辑":
+   FanEditable?"拖动曲线点或修改数字，85 °C 固定全速":"预设曲线只读，切换到自定义可编辑";
  }
  void DrawFans(){
   if(fanGraph==null||fanGraph.ActualWidth<100)return;
@@ -187,13 +197,14 @@ public partial class MainWindow {
     int point=i,t=FanCurve.Degrees[i];
     var dot=new Ellipse{Width=11,Height=11,StrokeThickness=2,ToolTip=line.Label+" · "+t+" °C · "+curve[i]+"%"};
     dot.SetResourceReference(Shape.FillProperty,"Card");dot.SetResourceReference(Shape.StrokeProperty,line.Color);
-    if(i<3){
+    if(i<3&&fanSettings.Mode=="custom"){
      dot.Cursor=Cursors.SizeNS;
      dot.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
       if(!FanEditable)return;
       fanGraph.Focus();
       if(!fanGraph.CaptureMouse())return;
       fanDrag=line;fanDragPoint=point;fanDragStart=curve[point];fanDragY=e.GetPosition(fanGraph).Y;e.Handled=true;
+      RefreshFanEditor();
      };
     }
     Canvas.SetLeft(dot,x(t)-5.5);Canvas.SetTop(dot,y(curve[i])-5.5);Panel.SetZIndex(dot,1);fanGraph.Children.Add(dot);

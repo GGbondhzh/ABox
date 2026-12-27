@@ -59,89 +59,128 @@ public class LightingOffline {
  }
  static void FanProfiles(){
   var layout=FanLayout.Mortar;
-  var f=new FanSettings{Revision="test",Profile="balanced",Channel=FanPort.Cpu};
+  string board=new ControlBoard("MSI",ControlBoard.Mortar,"2.0").Identity;
+  var f=new FanSettings{Revision=board,Profile="balanced",Channel=FanPort.Cpu};
   var data=new SensorPacket();
   foreach(var p in layout.Ports){
    data.Add(p.RpmId,p.RpmName,p.Channel==3?0:850);
    data.Add(p.DutyId,p.DutyName,p.Channel==4?95:55);
   }
   Check(f.Plan(layout,null).Length==0);
-  foreach(string mode in new[]{"silent","balanced","performance"}){
-   f.Profile=mode;
+  var channels=new[]{FanPort.Cpu,FanPort.Pump,1,2};
+  foreach(string mode in new[]{"silent","balanced","performance","custom"}){
+   f.Selected=1;f.Choose(mode);
    var group=f.Plan(layout,data);
-   Check(group.Select(a=>a.Channel).SequenceEqual(new[]{5,6,1,2}));
-   Check(group.All(a=>a.Curve.Name==mode&&a.Curve.ToString()==FanCurve.Preset(mode,a.Channel).ToString()));
+   Check(f.Selected==0&&group.Select(a=>a.Channel).SequenceEqual(channels));
+   Check(group.All(a=>a.Curve.Name==mode));
+   if(mode=="custom")continue;
+   Check(group.All(a=>a.Curve.ToString()==FanCurve.Preset(mode,a.Channel).ToString()));
    Check(group.Select(a=>a.Curve.ToString()).Distinct().Count()==3);
-   string initial=FanApproval.Points(group);
-   Check(!f.Edit(5,0,f.Draft[0])&&f.Mode==mode);
-   Check(f.Edit(5,0,51)&&f.Mode=="custom");
-   Check(f.For(5)[0]==51&&f.For(1).ToString()==FanCurve.Preset(mode,1).ToString()&&f.For(6).ToString()==FanCurve.Preset(mode,6).ToString());
-   f.Profile=mode;Check(FanApproval.Points(f.Plan(layout,data))==initial);
+   string initial=f.Encode();
+   Check(!f.Edit(FanPort.Cpu,0,51)&&!f.Edit(FanPort.Pump,0,92)&&!f.Edit(1,1,51));
+   f.PumpMonitorOnly(FanPort.Pump,true);
+   Check(f.Encode()==initial);
   }
-  f.PumpMonitorOnly(6,true);
+  Check(f.Edit(1,0,56)&&f.For(2)[0]==56&&f.For(FanPort.Cpu)[0]==50);
+  Check(f.Edit(FanPort.Pump,0,50)&&f.For(FanPort.Pump)[0]==90);
+  f.Selected=1;
+  Check(!f.Edit(2,0,55)&&f.Edit(1,0,54)&&f.Draft[0]==54&&f.For(2)[0]==56);
+  Check(f.Plan(layout,data).Select(a=>a.Channel).SequenceEqual(channels));
+  f.Selected=3;Check(f.Plan(layout,data).Select(a=>a.Channel).SequenceEqual(channels));
+  f.Choose("performance");Check(f.For(1)[0]==55&&f.For(2)[0]==55);
+  f=ControlSettings.Read<FanSettings>(f.Encode(),board);
+  f.Choose("custom");Check(f.For(1)[0]==54&&f.For(2)[0]==56);
+  Check(f.Edit(1,0,50)&&f.For(1)[0]==50&&f.For(2)[0]==56);
+  // A legacy per-port preset is a custom curve, even with that port selected.
+  f.PortProfiles[0]="performance";f=ControlSettings.Read<FanSettings>(f.Encode(),board);
+  f.Selected=1;
+  Check(f.Draft.Name=="custom"&&f.Draft.ToString()==FanCurve.Preset("performance",1).ToString());
+  Check(f.Edit(1,0,57)&&f.PortProfiles[0]==null&&f.For(1)[0]==57&&f.For(2)[0]==56);
+  f.Accept(f.Plan(layout,data));
+  var saved=f.Encode();
+  f=ControlSettings.Read<FanSettings>(saved,board);
+  Check(f.Selected==0&&f.Enabled&&f.Confirmed&&f.Plan(layout,null,true).Select(a=>a.Channel).SequenceEqual(channels));
+  f.PumpMonitorOnly(FanPort.Pump,true);
+  Check(!f.Enabled&&!f.Verified(FanPort.Pump)&&f.Plan(layout,null,true).Length==0);
+  f.Choose("balanced");f.PumpMonitorOnly(FanPort.Pump,false);
   var fans=f.Plan(layout,data);
-  Check(fans.Length==3&&fans.All(a=>a.Channel!=6));
-  f.Accept(fans,true);
-  f=ControlSettings.Read<FanSettings>(f.Encode(),"test");
-  Check(f.Enabled&&f.Confirmed&&f.Plan(layout,null,true).Length==3);
-  f=ControlSettings.Read<FanSettings>(f.Encode(),"changed");
-  Check(!f.Enabled&&!f.Confirmed&&f.FixedPump(6));
-  f.Profile="balanced";
-  Check(f.Edit(1,0,56)&&f.Mode=="custom");
-  Check(f.For(1)[0]==56&&f.For(2)[0]==56&&f.For(5)[0]==50&&f.For(6)[0]>=90);
-  Check(f.Edit(6,0,50)&&f.For(6)[0]==90);
-  f.Profile="performance";f=ControlSettings.Read<FanSettings>(f.Encode(),"changed");
-  f.Profile="custom";Check(f.For(2)[0]==56&&f.Plan(layout,data).Length==3);
-  f.PumpMonitorOnly(6,false);
-  Check(f.Plan(layout,data).Length==4);
-  var single=new FanSettings{Profile="balanced",Channel=FanPort.Cpu,Selected=1,Revision="fan-scope"};
-  Check(single.Plan(layout,data).Single().Channel==1);
-  Check(!single.Edit(2,0,55)&&single.Mode=="balanced");
-  Check(single.Edit(1,0,54)&&single.For(1)[0]==54&&single.For(2)[0]==45);
-  Check(single.For(5)[1]==65&&single.For(6)[1]==95);
-  single.Choose("performance");
-  Check(single.Draft[0]==55&&single.For(2).Name=="balanced");
-  single.Choose("custom");Check(single.Draft[0]==54);
-  single.Selected=2;single.Choose("silent");
-  Check(single.For(1)[0]==54&&single.Draft[1]==45);
-  single.Accept(single.Plan(layout,data),true);
-  single.Selected=3;Check(single.Plan(layout,data).Length==0);
-  single=ControlSettings.Read<FanSettings>(single.Encode(),"fan-scope");
-  Check(single.Selected==0&&single.Plan(layout,data).Length==4&&single.Plan(layout,null,true).Single().Channel==2);
-  Check(single.For(1)[0]==54&&single.For(2).Name=="silent");
-  single.Selected=6;Check(single.Edit(6,0,45)&&single.Draft[0]==90&&single.For(1)[0]==54);
-  f.Custom[1]="48,57,72,100";
-  Check(f.Edit(1,0,50)&&f.For(1)[0]==50&&f.For(2)[0]==48);
+  Check(f.FixedPump(FanPort.Pump)&&fans.Length==3&&fans.All(a=>a.Channel!=FanPort.Pump));
+  f.Accept(fans);
+  f=ControlSettings.Read<FanSettings>(f.Encode(),board);
+  Check(f.Enabled&&f.FixedPump(FanPort.Pump)&&f.Plan(layout,null,true).Length==3);
+  f.Choose("custom");f.PumpMonitorOnly(FanPort.Pump,false);
+  Check(!f.Verified(FanPort.Pump)&&f.Plan(layout,data).Length==4&&f.Plan(layout,null,true).Length==3);
   f.Custom[5]="50,60,75,100";Check(!f.Valid);
   f=ControlSettings.Read<FanSettings>("{\"Curve\":\"48,56,70,100\",\"Single\":true,\"Channel\":2,\"Enabled\":true}","legacy");
   Check(f.Mode=="custom"&&f.For(2)[0]==48&&!f.Enabled);
-  var gig=FanLayout.For(new ControlBoard("Gigabyte","B650 AORUS ELITE AX","1.0"));
+  FanResume(layout,board,saved);
+  FanWiring();
+ }
+ static void FanResume(FanLayout layout,string board,string saved){
+  foreach(int length in new[]{40,32}){
+   var f=ControlSettings.Read<FanSettings>(saved,board);
+   f.Revision=new string('a',length)+"|"+board;
+   var legacy=f.Encode();
+   var same=ControlSettings.Read<FanSettings>(legacy,board);
+   Check(same.Revision==board&&same.Enabled&&same.For(1)[0]==57&&same.Plan(layout,null,true).Length==4);
+   var changed=ControlSettings.Read<FanSettings>(legacy,board+"X");
+   Check(!changed.Enabled&&!changed.Confirmed&&changed.For(1)[0]==57&&changed.Plan(layout,null,true).Length==0);
+   f.Enabled=false;
+   var off=ControlSettings.Read<FanSettings>(f.Encode(),board);
+   Check(!off.Enabled&&off.Confirmed&&off.Plan(layout,null,true).Length==0);
+   f.Enabled=true;f.Revision=new string('z',length)+"|"+board;
+   Check(!ControlSettings.Read<FanSettings>(f.Encode(),board).Enabled);
+  }
+  // Invalid plans must fail as a whole, even if some headers still match.
+  var bad=ControlSettings.Read<FanSettings>(saved,board);
+  bad.VerifiedChannels=0;Check(bad.Plan(layout,null,true).Length==0);
+  bad.VerifiedChannels=bad.ResumeMask;bad.Excluded=1<<(FanPort.Pump-1);
+  Check(bad.Plan(layout,null,true).Length==0);
+  bad.Excluded=0;bad.ResumeMask|=1<<(FanPort.OptFan-1);bad.VerifiedChannels=bad.ResumeMask;
+  Check(bad.Plan(layout,null,true).Length==0&&bad.Plan(null,null,true).Length==0);
+ }
+ static void FanWiring(){
+  var board=new ControlBoard("Gigabyte","B650 AORUS ELITE AX","1.0");
+  var gig=FanLayout.For(board);
+  var f=new FanSettings{Revision=board.Identity,Profile="balanced",Channel=FanPort.Cpu};
   var samples=new SensorPacket();
   foreach(var p in gig.Ports)samples.Add(p.RpmId,p.RpmName,950);
+  var hybrid=gig.Find(4);
+  f.Select(hybrid,4);
+  Check(f.Role(hybrid)==0);
+  f.Choose("custom");
   Check(f.Plan(gig,samples).All(a=>!gig.Find(a.Channel).Hybrid));
-  f.Select(gig.Find(4),4);f.Select(gig.Find(13),13);
-  Check(f.Plan(gig,samples).Length==gig.Ports.Length&&f.Role(gig.Find(6))==4);
-  f.Select(gig.Find(6),6);
-  Check(f.Role(gig.Find(4))==6&&f.Plan(gig,samples).Count(a=>FanPort.IsPump(a.Channel))==2);
-  f.Selected=6;Check(f.Plan(gig,samples).Single().Channel==6);
-  f.Selected=4;Check(f.Plan(gig,samples).Length==0);f.Selected=0;
+  f.Select(hybrid,4);f.Select(gig.Find(FanPort.OptPump),FanPort.OptPump);
+  f.Selected=4;f.Accept(f.Plan(gig,samples));
+  f=ControlSettings.Read<FanSettings>(f.Encode(),board.Identity);
+  Check(f.Role(hybrid)==4&&f.Verified(4)&&f.Plan(gig,null,true).Length==gig.Ports.Length);
+  f.Select(hybrid,FanPort.Pump);
+  Check(!f.Enabled&&!f.Verified(4)&&!f.Verified(FanPort.Pump)&&f.Verified(FanPort.Cpu));
+  Check(f.Plan(gig,null,true).Length==0&&f.Plan(gig,samples).Count(a=>FanPort.IsPump(a.Channel))==2);
+  f.Accept(f.Plan(gig,samples));
+  var saved=f.Encode();
+  f=ControlSettings.Read<FanSettings>(saved,board.Identity);
+  Check(f.Role(hybrid)==FanPort.Pump&&f.Verified(FanPort.Pump)&&f.Plan(gig,null,true).Length==gig.Ports.Length);
+  Check(ControlSettings.Read<FanSettings>(saved,"another board").Roles==0);
   samples.Add("/lpc/test/0/fan/0","wrong",700);
-  Check(f.Plan(gig,samples).Length==0);
+  Check(f.Plan(gig,samples).Length==0&&f.Plan(gig,samples,true).Length==0);
+  f.Roles|=1<<(hybrid.FanChannel-1);
+  Check(f.Plan(gig,null,true).Length==0);
  }
  public static void Usb(){
   var fan=new FanSettings{Channel=1,Revision="gigabyte",Profile="custom"};
-  fan.Accept(new[]{new FanApproval(1,fan.Draft)},true);
+  fan.Accept(new[]{new FanApproval(1,fan.Draft)});
   var cfg=LightSettings.ForBackend(fan.Encode(),"gigabyte",8);
   Check(!cfg.Enabled&&!cfg.Confirmed);
   fan.Channel=FanPort.OptFan;
   fan.Edit(fan.Channel,0,46);
-  fan.Accept(new[]{new FanApproval(fan.Channel,fan.Draft)},false);
+  fan.Accept(new[]{new FanApproval(fan.Channel,fan.Draft)});
   fan.Channel=FanPort.OptPump;
   Check(!fan.Verified(fan.Channel)&&fan.Draft[0]>=90);
   fan.Edit(fan.Channel,1,98);fan.Edit(fan.Channel,0,96);
-  fan.Accept(new[]{new FanApproval(fan.Channel,fan.Draft)},false);
+  fan.Accept(new[]{new FanApproval(fan.Channel,fan.Draft)});
   fan=ControlSettings.Read<FanSettings>(fan.Encode(),"gigabyte");
-  Check(fan.Verified(fan.Channel)&&!fan.Enabled&&fan.Draft[0]==96);
+  Check(fan.Verified(fan.Channel)&&fan.Enabled&&fan.Draft[0]==96);
   fan.Channel=FanPort.OptFan;
   Check(fan.Verified(fan.Channel)&&fan.Draft[0]==46);
   fan.Channel=7;
@@ -318,6 +357,7 @@ public class LightingOffline {
 Add-Type -TypeDefinition $source -Language CSharp -ReferencedAssemblies 'System.Core.dll','System.Management.dll','System.Web.Extensions.dll','System.dll'
 [AWall.LightingOffline]::Run()
 [AWall.LightingOffline]::Usb()
+Write-Output 'Fan modes, group activation, wiring and startup settings offline tests passed.'
 Write-Output 'MSI, ASUS USB and Gigabyte USB lighting offline tests passed.'
 if ($ReadOnlyProbe) {
     $length = [AWall.LightingProbe]::Read()

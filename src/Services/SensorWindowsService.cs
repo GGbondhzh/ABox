@@ -10,14 +10,19 @@ using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace AWall {
-// A demand-start service handles exactly one local, read-only sensor connection.
+// Each binary handles one local connection. Its protocol is fixed at build time.
 // The owner SID comes from the protected SCM configuration, never a start request.
 internal sealed class SensorWindowsService : ServiceBase {
+#if FAN_SERVICE
+ const string Name=FanInstallation.Name,Prefix="ABox.Fans.";
+#else
+ const string Name="ABoxSensors",Prefix="ABox.Sensors.";
+#endif
  readonly SecurityIdentifier owner;
  readonly CancellationTokenSource shutdown=new CancellationTokenSource();
  readonly ManualResetEvent finished=new ManualResetEvent(false);
  SensorWindowsService(SecurityIdentifier owner){
-  this.owner=owner;ServiceName="ABoxSensors";CanShutdown=true;AutoLog=false;
+  this.owner=owner;ServiceName=Name;CanShutdown=true;AutoLog=false;
  }
  [DllImport("advapi32.dll",CharSet=CharSet.Unicode)]
  static extern bool LookupAccountSid(string system,byte[] sid,StringBuilder name,ref uint names,
@@ -51,7 +56,8 @@ internal sealed class SensorWindowsService : ServiceBase {
   SafeFileHandle process,uint flags,StringBuilder path,ref int size);
  [DllImport("advapi32.dll")]static extern bool OpenProcessToken(SafeFileHandle process,uint access,out SafeFileHandle token);
  [DllImport("advapi32.dll")]static extern bool GetTokenInformation(SafeFileHandle token,int info,out uint session,int size,out int returned);
- static bool IsOwner(NamedPipeClientStream pipe,SecurityIdentifier owner){
+ static bool IsOwner(NamedPipeClientStream pipe,SecurityIdentifier owner,out string appDirectory){
+  appDirectory=null;
   uint pid,session;
   if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out pid)||pid==0||
      !GetNamedPipeServerSessionId(pipe.SafePipeHandle,out session)||session==0)return false;
@@ -62,6 +68,7 @@ internal sealed class SensorWindowsService : ServiceBase {
    string file=Path.GetFileName(path.ToString());
    if(!String.Equals(file,"ABox.exe",StringComparison.OrdinalIgnoreCase)&&
       !String.Equals(file,"AWall.exe",StringComparison.OrdinalIgnoreCase))return false;
+   appDirectory=Path.GetDirectoryName(path.ToString());
    SafeFileHandle token;
    if(!OpenProcessToken(process,8,out token))return false; // TOKEN_QUERY
    using(token){
@@ -80,7 +87,7 @@ internal sealed class SensorWindowsService : ServiceBase {
   Guid id;
   if(args==null||args.Length!=1||args[0]==null||args[0].Length!=32||
      !Guid.TryParseExact(args[0],"N",out id)||id==Guid.Empty)throw new ArgumentException("Invalid sensor endpoint.");
-  return "ABox.Sensors."+id.ToString("N");
+  return Prefix+id.ToString("N");
  }
  protected override void OnStart(string[] args){
   string endpoint=Endpoint(args);
@@ -96,7 +103,13 @@ internal sealed class SensorWindowsService : ServiceBase {
    using(var pipe=new NamedPipeClientStream(".",endpoint,PipeDirection.InOut,PipeOptions.Asynchronous,
      TokenImpersonationLevel.Identification)){
     pipe.Connect(5000);
-    if(IsOwner(pipe,owner))SensorService.Serve(pipe,shutdown.Token);
+    string directory;
+    if(!IsOwner(pipe,owner,out directory))return;
+#if FAN_SERVICE
+    FanService.Serve(pipe,shutdown.Token,directory);
+#else
+    SensorService.Serve(pipe,shutdown.Token);
+#endif
    }
   }catch(Exception){/* Fail closed on disconnect, cancellation, or an unverifiable peer. */}
   finally{
@@ -106,7 +119,7 @@ internal sealed class SensorWindowsService : ServiceBase {
  }
  protected override void OnStop(){
   shutdown.Cancel();
-  // Only the sampling thread closes LHM. Its own call to Stop sees finished already set.
+  // The worker releases outputs and closes LHM before the process can exit.
   finished.WaitOne(20000);
  }
  protected override void OnShutdown(){OnStop();}

@@ -8,11 +8,22 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Threading;
+#if FAN_SERVICE
+using System.Globalization;
+using Installation=AWall.FanInstallation;
+#else
 using Installation=AWall.SensorInstallation;
+#endif
 
 namespace AWall {
-// Explicit UAC only. Never run an external installer, accept a destination, or install the PWM helper.
+// Each installer has one fixed destination and one distinct, embedded executable.
+// The read-only sensor package cannot install or authorize the PWM service.
 internal static class SensorSetup {
+#if FAN_SERVICE
+ const string Title="ABox 风扇调速";
+#else
+ const string Title="ABox 主板传感器（只读）";
+#endif
  const uint Delete=0x10000,WriteDac=0x40000,QueryStatus=4;
  [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern IntPtr OpenSCManager(string host,string database,uint access);
  [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern IntPtr OpenService(IntPtr manager,string name,uint access);
@@ -28,19 +39,25 @@ internal static class SensorSetup {
   var d=new RawSecurityDescriptor("D:P(A;;0xF01FF;;;SY)(A;;0xF01FF;;;BA)(A;;0x14;;;"+sid+")");
   var bytes=new byte[d.BinaryLength];d.GetBinaryForm(bytes,0);return bytes;
  }
- static DirectorySecurity Permissions(){
-  var security=new DirectorySecurity();
+ static T Permissions<T>(T security,InheritanceFlags inherit) where T:FileSystemSecurity {
   var admins=new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid,null);
   security.SetAccessRuleProtection(true,false);security.SetOwner(admins);
-  const InheritanceFlags inherit=InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit;
   foreach(var user in new[]{admins,new SecurityIdentifier(WellKnownSidType.LocalSystemSid,null),new SecurityIdentifier(Installation.Owner)}){
    security.AddAccessRule(new FileSystemAccessRule(user,user.Value==Installation.Owner?FileSystemRights.ReadAndExecute:FileSystemRights.FullControl,
     inherit,PropagationFlags.None,AccessControlType.Allow));
   }
   return security;
  }
- static void CheckDir(string dir){
-  if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected directory link.");
+ static void CreateDirectory(string path){
+  Directory.CreateDirectory(path,Permissions(new DirectorySecurity(),InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit));
+ }
+ // The interactive SID must not become the owner of files loaded as SYSTEM.
+ static FileStream NewFile(string path){
+  return new FileStream(path,FileMode.CreateNew,FileSystemRights.Write|FileSystemRights.Synchronize,FileShare.None,4096,FileOptions.None,
+   Permissions(new FileSecurity(),InheritanceFlags.None));
+ }
+ static void CheckUnlinked(string path){
+  if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected link.");
  }
  static string[] Dependencies(){
   using(var input=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("ABox.lhm.lock"))){
@@ -52,12 +69,12 @@ internal static class SensorSetup {
  static void CopyPayload(string target){
   var app=Assembly.GetExecutingAssembly();
   string source=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"lhm");
-  CheckDir(source);
+  CheckUnlinked(source);
   using(var exe=app.GetManifestResourceStream(Installation.Reader)){
    if(exe==null||exe.Length==0)throw new InvalidDataException();
    if(target!=null){
-    using(var output=File.Open(Path.Combine(target,Installation.Reader),FileMode.CreateNew,FileAccess.Write))exe.CopyTo(output);
-    Directory.CreateDirectory(Path.Combine(target,"lhm"));
+    using(var output=NewFile(Path.Combine(target,Installation.Reader)))exe.CopyTo(output);
+    CreateDirectory(Path.Combine(target,"lhm"));
    }
   }
   using(var sha=SHA256.Create()){
@@ -75,7 +92,7 @@ internal static class SensorSetup {
       if(n==0)throw new EndOfStreamException();used+=n;
      }
      if(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","")!=fields[4])throw new InvalidDataException();
-     if(target!=null)File.WriteAllBytes(Path.Combine(target,"lhm",file),bytes);
+     if(target!=null)using(var output=NewFile(Path.Combine(target,"lhm",file)))output.Write(bytes,0,bytes.Length);
     }
    }
   }
@@ -83,26 +100,70 @@ internal static class SensorSetup {
  // Delete only our fixed inventory. Never recursively remove an installation tree.
  static void Clean(string dir){
   if(!Directory.Exists(dir))return;
-  CheckDir(dir);
+  CheckUnlinked(dir);
   string libs=Path.Combine(dir,"lhm");
   if(Directory.Exists(libs)){
-   CheckDir(libs);
+   CheckUnlinked(libs);
    foreach(string line in Dependencies())File.Delete(Path.Combine(libs,line.Split(' ')[0]+".dll"));
    Directory.Delete(libs);
   }
+#if FAN_SERVICE
+  File.Delete(Path.Combine(dir,Installation.Policy));
+#endif
   File.Delete(Path.Combine(dir,Installation.Reader));Directory.Delete(dir);
  }
- static void Install(IntPtr manager){
+#if FAN_SERVICE
+ static void WritePolicy(FileStream file,int mask){
+  string app=Installation.CheckDirectory(AppDomain.CurrentDomain.BaseDirectory);
+  CheckUnlinked(Path.Combine(app,"ABox.exe"));
+  string board=ControlBoard.Current.Identity;
+  if(board.IndexOfAny(new[]{'\r','\n'})>=0)throw new InvalidDataException();
+  byte[] policy=System.Text.Encoding.UTF8.GetBytes(board+"\n"+app+"\n"+mask.ToString(CultureInfo.InvariantCulture));
+  if(policy.Length>4096)throw new InvalidDataException();
+  file.Write(policy,0,policy.Length);file.Flush(true);
+ }
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+ static extern bool MoveFileEx(string source,string destination,uint flags);
+ static void ReplacePolicy(int mask){
+  // Commit with a single same-directory rename. The previous policy stays in
+  // place on validation, permission, sharing or service-state failures.
+  string target=Installation.PolicyPath();
+  CheckUnlinked(Path.Combine(Installation.DirectoryPath,Installation.Reader));
+  string temp=target+"."+Guid.NewGuid().ToString("N");
+  bool pending=false;
+  try{
+   using(var stream=NewFile(temp)){pending=true;WritePolicy(stream,mask);}
+   using(var service=new ServiceController(Installation.Name)){
+    if(!Installation.Installed||service.Status!=ServiceControllerStatus.Stopped)throw new InvalidOperationException();
+    const uint replaceExisting=1,writeThrough=8;
+    if(!MoveFileEx(temp,target,replaceExisting|writeThrough))throw new Win32Exception();
+    pending=false;
+   }
+  }finally{if(pending)File.Delete(temp);}
+ }
+#endif
+ static void Install(IntPtr manager,int mask){
   string path=Installation.DirectoryPath;
-  CheckDir(Path.GetDirectoryName(path));
+#if FAN_SERVICE
+  ControlBoard.RequireCurrent();
+  if(!Installation.ValidMask(FanLayout.Current,mask))throw new InvalidDataException();
+  Installation.CheckDirectory(Path.GetDirectoryName(path));
+  if(Installation.Installed){ReplacePolicy(mask);return;}
+#else
+  CheckUnlinked(Path.GetDirectoryName(path));
+#endif
   if(Directory.Exists(path)||File.Exists(path))throw new IOException("Existing installation.");
   string stage=path+"."+Guid.NewGuid().ToString("N");
-  Directory.CreateDirectory(stage,Permissions());
+  CreateDirectory(stage);
   bool moved=false,registered=false;
   try{
-   CopyPayload(stage);Directory.Move(stage,path);moved=true;
+   CopyPayload(stage);
+#if FAN_SERVICE
+   using(var stream=NewFile(Path.Combine(stage,Installation.Policy)))WritePolicy(stream,mask);
+#endif
+   Directory.Move(stage,path);moved=true;
    // Own process, demand start, normal error handling. LocalSystem is required by the driver.
-   var service=Checked(CreateService(manager,Installation.Name,"ABox 主板传感器（只读）",Delete|WriteDac,16,3,1,
+   var service=Checked(CreateService(manager,Installation.Name,Title,Delete|WriteDac,16,3,1,
     Installation.Image,null,IntPtr.Zero,null,null,null));
    try{
     if(!SetServiceObjectSecurity(service,4,Access(Installation.Owner)))throw new Win32Exception();
@@ -112,7 +173,11 @@ internal static class SensorSetup {
  }
  static void Remove(IntPtr manager){
   if(!Installation.Installed)throw new InvalidOperationException();
-  CheckDir(Installation.DirectoryPath);
+#if FAN_SERVICE
+  Installation.CheckDirectory(Installation.DirectoryPath);
+#else
+  CheckUnlinked(Installation.DirectoryPath);
+#endif
   using(var controller=new ServiceController(Installation.Name)){
    controller.WaitForStatus(ServiceControllerStatus.Stopped,TimeSpan.FromSeconds(12));
   }
@@ -130,14 +195,22 @@ internal static class SensorSetup {
  public static int Main(string[] args){
   try{
    if(args.Length==1&&args[0]=="--verify-payload"){CopyPayload(null);return 0;}
-   if(args.Length!=2||(args[0]!="--install"&&args[0]!="--remove"))return 64;
+   bool install=args.Length>0&&args[0]=="--install";
+   int mask=0;
+#if FAN_SERVICE
+   if(install){
+    if(args.Length!=3||!Int32.TryParse(args[2],NumberStyles.None,CultureInfo.InvariantCulture,out mask)||
+       mask<=0||mask>=(1<<FanPort.Last))return 64;
+   }else if(args.Length!=2||args[0]!="--remove")return 64;
+#else
+   if(args.Length!=2||(!install&&args[0]!="--remove"))return 64;
+#endif
    using(var user=WindowsIdentity.GetCurrent()){
     if(!new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)||
      args[1]!=user.User.Value||!user.Name.StartsWith(Environment.MachineName+@"\",StringComparison.OrdinalIgnoreCase))return 5;
    }
-   bool install=args[0]=="--install";
    var manager=Checked(OpenSCManager(null,null,install?3u:1u));
-   try{if(install)Install(manager);else Remove(manager);}
+   try{if(install)Install(manager,mask);else Remove(manager);}
    finally{CloseServiceHandle(manager);}
    return 0;
   }catch(Win32Exception ex){return ex.NativeErrorCode;}

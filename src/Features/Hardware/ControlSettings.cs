@@ -10,6 +10,7 @@ internal abstract class ControlSettings {
  internal abstract bool Valid {get;}
  internal abstract bool Confirmed {get;}
  protected abstract void ForgetConfirmation();
+ protected virtual bool MatchesRevision(string revision){return Revision==revision;}
 
  internal static T Read<T>(string value,string revision) where T:ControlSettings,new(){
   T result=null;
@@ -18,10 +19,8 @@ internal abstract class ControlSettings {
    catch(ArgumentException){}catch(InvalidOperationException){}catch(OverflowException){}catch(FormatException){}
   }
   if(result==null||!result.Valid)result=new T();
-  if(String.IsNullOrEmpty(revision)||result.Revision!=revision){
-   result.ForgetConfirmation();
-   result.Revision=revision;
-  }
+  if(String.IsNullOrEmpty(revision)||!result.MatchesRevision(revision))result.ForgetConfirmation();
+  result.Revision=revision;
   result.Enabled=result.Enabled&&result.Confirmed;
   return result;
  }
@@ -31,53 +30,45 @@ internal abstract class ControlSettings {
  }
 }
 internal sealed class FanSettings:ControlSettings {
- public int Channel,VerifiedChannels,ResumeMask,Excluded;
+ public int Channel,VerifiedChannels,ResumeMask,Excluded,Roles;
  public string Profile;
  // Keep old per-role drafts as seeds when upgrading from the single-output editor.
  public string Curve="balanced",CpuCurve="balanced",PumpCurve="balanced";
  public string[] Custom=new string[FanPort.Last];
  public string[] PortProfiles=new string[FanPort.Last];
  internal int Selected; // Editor scope is transient. Only ResumeMask describes an approved session.
- int roles; // Hybrid wiring is explicitly chosen again after each launch.
+ // Old builds stored "<commit or module id>|<board identity>". Upgrades on
+ // the same board keep the last explicit decision, including an explicit off.
+ protected override bool MatchesRevision(string board){
+  if(Revision==board)return true;
+  int split=Revision==null?-1:Revision.IndexOf('|');
+  return (split==40||split==32)&&Revision.Substring(0,split).All(Uri.IsHexDigit)&&Revision.Substring(split+1)==board;
+ }
  static int Bit(int ch){return FanPort.ValidChannel(ch)?1<<(ch-1):0;}
  static FanCurve Decode(string text,int ch){return FanCurve.Preset(text,ch)??FanCurve.Parse(text);}
  FanCurve Legacy(int ch){return Decode(FanPort.IsPump(ch)?PumpCurve:FanPort.IsCpu(ch)?CpuCurve:Curve,ch);}
  internal string Mode {get{return Profile??Legacy(Channel).Name;}}
  internal int PreviewChannel {get{return Selected==0?Channel:Selected;}}
- internal FanCurve Draft {get{
-  var curve=For(PreviewChannel);
-  return Selected==0&&Mode=="custom"&&curve.Name!="custom"?FanCurve.Parse(curve.ToString()):curve;
- }}
+ internal FanCurve Draft {get{return For(PreviewChannel);}}
  internal FanCurve For(int ch){
   if(Mode!="custom")return FanCurve.Preset(Mode,ch);
-  if(ch>0&&PortProfiles[ch-1]!=null)return FanCurve.Preset(PortProfiles[ch-1],ch);
+  // Per-port preset names from older custom plans are now just point values.
+  if(ch>0&&PortProfiles[ch-1]!=null)return FanCurve.Parse(FanCurve.Preset(PortProfiles[ch-1],ch).ToString());
   string text=ch>0?Custom[ch-1]:null;
   return FanCurve.Parse(text??Legacy(ch).ToString());
  }
- void CopyPreset(){
-  if(Mode=="custom")return;
-  for(int i=1;i<=FanPort.Last;i++){
-   // When one header branches off, retain the named preset on all others.
-   if(Selected==0||Custom[i-1]==null)Custom[i-1]=For(i).ToString();
-   PortProfiles[i-1]=Selected==0?null:Mode;
-  }
-  Profile="custom";
- }
  internal void Choose(string name){
   if(name!="custom"&&FanCurve.Preset(name)==null)throw new ArgumentException("name");
-  if(Selected==0){Profile=name;return;}
-  CopyPreset();
-  PortProfiles[Selected-1]=name=="custom"?null:name;
+  Selected=0;
+  Profile=name;
  }
  internal static int Kind(int ch){return FanPort.IsCpu(ch)?0:FanPort.IsPump(ch)?1:2;}
  internal bool Edit(int ch,int point,int value){
   if(!FanPort.ValidChannel(ch))throw new ArgumentOutOfRangeException("ch");
-  if(Selected!=0&&Selected!=ch)return false;
+  if(Mode!="custom"||(Selected!=0&&Selected!=ch))return false;
   var original=For(ch);
   var next=original.Edit(point,value,ch);
   if(next==original)return false;
-  // Fork the whole visible profile so untouched roles do not jump to old custom values.
-  CopyPreset();
   for(int id=1;id<=FanPort.Last;id++){
    if(Selected!=0&&id!=Selected)continue;
    if(Kind(id)!=Kind(ch)||For(id).ToString()!=original.ToString())continue;
@@ -88,15 +79,25 @@ internal sealed class FanSettings:ControlSettings {
  }
  internal int Role(FanPort port){
   if(!port.Hybrid)return port.Channel;
-  return (roles&Bit(port.Channel))!=0?port.Channel:(roles&Bit(port.FanChannel))!=0?port.FanChannel:0;
+  bool pump=(Roles&Bit(port.Channel))!=0,fan=(Roles&Bit(port.FanChannel))!=0;
+  return pump==fan?0:pump?port.Channel:port.FanChannel;
+ }
+ void WiringChanged(int mask){
+  VerifiedChannels&=~mask;
+  if((ResumeMask&mask)!=0){ResumeMask=0;Enabled=false;}
  }
  internal void Select(FanPort port,int channel){
   if(!port.Matches(channel))throw new ArgumentException("channel");
-  if(port.Hybrid)roles=(roles&~(Bit(port.Channel)|Bit(port.FanChannel)))|Bit(channel);
+  if(Mode!="custom"||!port.Hybrid||Role(port)==channel)return;
+  int pair=Bit(port.Channel)|Bit(port.FanChannel);
+  WiringChanged(pair);
+  Roles=(Roles&~pair)|Bit(channel);
  }
  internal bool FixedPump(int ch){return FanPort.IsPump(ch)&&(Excluded&Bit(ch))!=0;}
  internal void PumpMonitorOnly(int ch,bool monitor){
   if(!FanPort.IsPump(ch))throw new ArgumentException("channel");
+  if(Mode!="custom"||FixedPump(ch)==monitor)return;
+  WiringChanged(Bit(ch));
   if(monitor)Excluded|=Bit(ch);else Excluded&=~Bit(ch);
  }
  internal string Skip(FanLayout layout,FanPort port,SensorPacket sample){
@@ -104,7 +105,6 @@ internal sealed class FanSettings:ControlSettings {
   if(port.Channel==0)return "仅监测";
   if(ch==0)return "请选择风扇或水泵";
   if(FixedPump(ch))return "水泵仅监测";
-  if(Selected!=0&&Selected!=ch)return "本次未选择";
   if(sample==null)return "等待监控读数";
   var rpm=port.Rpm(sample);
   var duty=port.Duty(sample);
@@ -116,16 +116,17 @@ internal sealed class FanSettings:ControlSettings {
   return null;
  }
  internal FanApproval[] Plan(FanLayout layout,SensorPacket sample,bool resume=false){
-  if(layout==null||(!resume&&layout.Mismatch(sample)))return new FanApproval[0];
-  return layout.Ports.Where(port=>resume?(ResumeMask&Bit(Role(port)))!=0:Skip(layout,port,sample)==null)
+  if(layout==null||layout.Mismatch(sample)||(resume&&(!Enabled||!Confirmed)))return new FanApproval[0];
+  // Selection scopes editing only. Never silently expand or shrink an approved startup group.
+  var group=layout.Ports.Where(port=>resume?(ResumeMask&Bit(Role(port)))!=0&&!FixedPump(Role(port)):Skip(layout,port,sample)==null)
    .Select(port=>new FanApproval(Role(port),For(Role(port)))).ToArray();
+  return resume&&FanApproval.Mask(group)!=ResumeMask?new FanApproval[0]:group;
  }
- internal static int Mask(FanApproval[] group){return group.Aggregate(0,(mask,a)=>mask|Bit(a.Channel));}
  internal bool Verified(int ch){return (VerifiedChannels&Bit(ch))!=0;}
  internal override bool Valid {get{
   var pump=Decode(PumpCurve,FanPort.Pump);
-  if((Channel!=0&&!FanPort.ValidChannel(Channel))||(VerifiedChannels|ResumeMask|Excluded)<0||
-     (VerifiedChannels|ResumeMask|Excluded)>=(1<<FanPort.Last)||Custom==null||Custom.Length!=FanPort.Last||
+  int mask=VerifiedChannels|ResumeMask|Excluded|Roles;
+  if((Channel!=0&&!FanPort.ValidChannel(Channel))||mask<0||mask>=(1<<FanPort.Last)||Custom==null||Custom.Length!=FanPort.Last||
      PortProfiles==null||PortProfiles.Length!=FanPort.Last||PortProfiles.Any(p=>p!=null&&FanCurve.Preset(p)==null)||
      (Profile!=null&&Profile!="custom"&&FanCurve.Preset(Profile)==null)||
      Decode(Curve,1)==null||Decode(CpuCurve,FanPort.Cpu)==null||pump==null||pump[0]<FanCurve.PumpMinimum)return false;
@@ -136,9 +137,9 @@ internal sealed class FanSettings:ControlSettings {
   return true;
  }}
  internal override bool Confirmed {get{return ResumeMask!=0&&(VerifiedChannels&ResumeMask)==ResumeMask;}}
- protected override void ForgetConfirmation(){VerifiedChannels=ResumeMask=0;}
- internal void Accept(FanApproval[] group,bool resume){
-  ResumeMask=Mask(group);VerifiedChannels|=ResumeMask;Enabled=resume&&Confirmed;
+ protected override void ForgetConfirmation(){VerifiedChannels=ResumeMask=Roles=0;}
+ internal void Accept(FanApproval[] group){
+  ResumeMask=FanApproval.Mask(group);VerifiedChannels|=ResumeMask;Enabled=Confirmed;
  }
 }
 internal sealed class LightSettings:ControlSettings {

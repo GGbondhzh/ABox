@@ -104,12 +104,12 @@ internal sealed class SensorLink {
  [DllImport("advapi32.dll",SetLastError=true)]
  static extern bool QueryServiceStatusEx(IntPtr handle,int level,out ServiceStatus status,int size,out int needed);
  [DllImport("advapi32.dll")]static extern bool CloseServiceHandle(IntPtr handle);
- static uint RunningServicePid(){
+ internal static uint RunningServicePid(string name){
   IntPtr manager=OpenSCManager(null,null,1); // SC_MANAGER_CONNECT
   if(manager==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
   IntPtr handle=IntPtr.Zero;
   try{
-   handle=OpenService(manager,ServiceName,4); // SERVICE_QUERY_STATUS
+   handle=OpenService(manager,name,4); // SERVICE_QUERY_STATUS
    if(handle==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
    ServiceStatus status;int needed;
    if(!QueryServiceStatusEx(handle,0,out status,Marshal.SizeOf(typeof(ServiceStatus)),out needed))
@@ -163,7 +163,7 @@ internal sealed class SensorLink {
      if(!channel.WaitForConnectionAsync().Wait(8000))throw new TimeoutException("主板传感器助手未连接。");
      uint pid;
      if(!GetNamedPipeClientProcessId(channel.SafePipeHandle,out pid)||pid==0||
-        pid!=(service?RunningServicePid():(uint)worker.Id))throw new IOException("传感器助手身份不匹配。");
+        pid!=(service?RunningServicePid(ServiceName):(uint)worker.Id))throw new IOException("传感器助手身份不匹配。");
      var json=new JavaScriptSerializer{MaxJsonLength=16384,RecursionLimit=5};
      using(var reader=new StreamReader(channel,Encoding.UTF8,false,2048,true)){
       while(true){

@@ -174,7 +174,11 @@ public partial class MainWindow : Window {
   var heading=BoxHeading(title);heading.Margin=new Thickness(3,0,0,9);box.Children.Add(heading);
   var list=new StackPanel();var card=BoxCard(list);card.Padding=new Thickness(0,3,0,3);card.Margin=new Thickness(0);box.Children.Add(card);
   for(int i=0;i<rows.Length;i++){
-   if(i>0){var line=BoxDivider();line.Margin=new Thickness(18,0,18,0);list.Children.Add(line);}
+   if(i>0){
+    var line=BoxDivider();line.Margin=new Thickness(18,0,18,0);
+    line.SetBinding(VisibilityProperty,new Binding("Visibility"){Source=rows[i]});
+    list.Children.Add(line);
+   }
    list.Children.Add(rows[i]);
   }
   if(footer!=null){footer.FontSize=12;footer.TextWrapping=TextWrapping.Wrap;footer.Margin=new Thickness(4,7,4,0);Fg(footer,"Muted");box.Children.Add(footer);}

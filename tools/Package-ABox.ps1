@@ -66,7 +66,7 @@ function Test-ABoxArchive($File, $Hashes) {
 # A fixed allowlist also excludes untracked material accidentally copied by a build step.
 $files = @(
     'ABox.cmd','AWall.cmd',
-    'bin/ABox.exe','bin/ABoxCmd.exe','bin/ABox.Sensors.exe','bin/ABox.SensorSetup.exe','bin/ABox.Service.exe',
+    'bin/ABox.exe','bin/ABoxCmd.exe','bin/ABox.Sensors.exe','bin/ABox.SensorSetup.exe','bin/ABox.Service.exe','bin/ABox.FanSetup.exe',
     'bin/AWall.exe','bin/AWallCmd.exe','bin/ABox.ico',
     'bin/Set-LockImage.ps1','bin/THIRD-PARTY-NOTICES.md','bin/WebView2-LICENSE.txt',
     'bin/Microsoft.Web.WebView2.Core.dll','bin/WebView2Loader.dll',
