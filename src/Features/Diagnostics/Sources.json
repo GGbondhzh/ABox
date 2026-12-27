@@ -113,7 +113,7 @@
     },
     {
       "id": "F07",
-      "title": "磁盘测速结果与测试条件",
+      "title": "磁盘测速",
       "group": "存储",
       "samples": [
         "SE5C724CA7A",
@@ -128,6 +128,8 @@
         "执行与计分 · bf00fa6": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskBench.cpp#L898-L926",
         "临时文件": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskBench.cpp#L626-L729",
         "下拉框索引": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskMarkDlg.cpp#L544-L582",
+        "默认与 NVMe 参数": "https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskMarkDlg.cpp#L377-L411",
+        "无缓存 I/O": "https://learn.microsoft.com/en-us/windows/win32/fileio/file-buffering",
         "DiskSpd 参数": "https://github.com/microsoft/diskspd/wiki/Command-line-and-parameters",
         "DiskSpd XML 输出": "https://github.com/microsoft/diskspd/blob/master/XmlResultParser/XmlResultParser.cpp"
       },

@@ -9,9 +9,9 @@ using System.Windows.Controls;
 
 namespace AWall {
 public partial class MainWindow {
- void BuildTestReports(DiagnosticPage page,string id){
+ Action<string> BuildTestReports(DiagnosticPage page,string id){
   bool disk=id=="F07",gpu=id=="F18";
-  page.Note(disk?"导入 DiskSpd XML。按实测秒数计算 MB/s 与 IOPS，保留每轮的独立延迟。只读报告，不写入测试数据。":
+  page.Note(disk?"可直接查看下方的测速档案，或导入外部 DiskSpd XML。附加的引擎文件仅用于核对指纹。":
     gpu?"选择 FurMark 的 _scores.csv。按列名识别条件、得分、温度与 FPS。选填组件只用于版本核对，不会启动。":
     "选择 TestMem5 或 Prime95 英文日志，其他工具可用下方模板。可附上程序、核心 DLL 与配置。只记录结果，不运行压力测试，也不做稳定认证。");
   TestReport current=null,previous=null;
@@ -89,11 +89,14 @@ public partial class MainWindow {
    SetStatus("已固定记录。再选一份历史档案进行对比。");
   });
   pin.IsEnabled=false;
+  Action<string> selectSaved=delegate(string file){
+   entries=DiagnosticHistory.Entries(id);PopulateHistory(menu,entries);menu.SelectedIndex=1+Array.IndexOf(entries,file);
+  };
   save=page.AddAction("保存为新档案",delegate{
    if(current==null)return;
    string file=DiagnosticHistory.Save(id,Path.GetFileName(current.Files[0].PathName),current);
    current=null;save.IsEnabled=false;
-   entries=DiagnosticHistory.Entries(id);PopulateHistory(menu,entries);menu.SelectedIndex=1+Array.IndexOf(entries,file);
+   selectSaved(file);
    SetStatus("已保存测试结果与所附文件的指纹。");
   });
   cancel=page.AddAction("取消导入",()=>token.Cancel());cancel.IsEnabled=save.IsEnabled=false;
@@ -103,6 +106,7 @@ public partial class MainWindow {
    page.Note("将下方示例复制为 UTF-8 文本，按实际记录填写。时间用 UTC，缺失的字段请整行删除。");
    page.Output(StabilityResults.Template);
   }
+  return selectSaved;
  }
 }
 }

@@ -122,6 +122,36 @@ public partial class MainWindow {
     if(status.Text.StartsWith("读取设备失败")||status.Text.StartsWith("正在读取设备"))
      throw new InvalidOperationException(id+" "+status.Text);
    }
+   if(i==7){
+    var view=TestElements<BenchmarkView>(selectedDiagnostic.Body).Single();
+    var choices=TestElements<ComboBox>(view).ToArray();
+    Func<string,ComboBox> choice=hint=>choices.Single(c=>Object.Equals(c.ToolTip,hint));
+    var profile=choice("测试配置");var unit=choice("显示单位");
+    var volumes=choice("目标卷、已用比例和容量");
+    if(probe){
+     var frame=new DispatcherFrame();
+     var elapsed=System.Diagnostics.Stopwatch.StartNew();
+     var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+     timer.Tick+=delegate{if(volumes.IsEnabled||elapsed.ElapsedMilliseconds>6000)frame.Continue=false;};
+     timer.Start();try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+     if(!volumes.IsEnabled)throw new InvalidOperationException("Volume enumeration timed out");
+    }
+    if(!Object.Equals(choice("测试轮数").SelectedItem,"3 次")||!Object.Equals(choice("测试文件大小").SelectedItem,"1 GiB"))
+     throw new InvalidOperationException("Invalid benchmark defaults");
+    profile.SelectedIndex=1;unit.SelectedIndex=2;
+    var labels=TestElements<TextBlock>(view).Select(t=>t.Text).ToArray();
+    if(!labels.Contains("RND4K\nQ32T16")||!labels.Contains("SEQ128K\nQ32T1")||!labels.Contains("读取 (IOPS)"))
+     throw new InvalidOperationException("Benchmark NVMe profile or unit not applied");
+    var history=TestElements<Button>(view).Single(b=>Object.Equals(b.Content,"导入与历史"));
+    history.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    if(!Object.Equals(history.Content,"收起历史")||!TestElements<Button>(selectedDiagnostic.Body).Any(b=>Object.Equals(b.Content,"导入预览")))
+     throw new InvalidOperationException("DiskSpd report history missing");
+    history.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    profile.SelectedIndex=0;unit.SelectedIndex=0;
+    TestElements<Button>(view).Single(b=>Object.Equals(b.Content,"全部测速")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    if(diskBenchmarkWork!=null)throw new InvalidOperationException("Benchmark started in test mode");
+    log.AppendLine("OK benchmark profiles, units, history and offline guard");
+   }
    panel.Measure(new Size(960,580));panel.Arrange(new Rect(0,0,960,580));panel.UpdateLayout();
    Dispatcher.Invoke(DispatcherPriority.Loaded,new Action(delegate{}));panel.UpdateLayout();
    if(selectedDiagnostic.Body.ActualWidth<400)throw new InvalidOperationException("Layout missing "+id);

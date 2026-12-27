@@ -365,6 +365,9 @@ public partial class MainWindow : Window {
  void SetStatus(string s){status.Text=s;status.ToolTip=s;UpdateNowPlaying();AppLog.Write(Path.Combine(data,"AWall.log"),DateTime.Now.ToString("s")+" "+s);}
  void Exit(){
   if(exiting)return;
+  if(diskBenchmarkWork!=null){
+   exitAfterBenchmark=true;diskBenchmarkWork.Cancel();SetStatus("正在停止磁盘测速，清理后退出。");return;
+  }
   exiting=true;
   ShutdownBox();
   if(overlay!=null)overlay.Dispose();

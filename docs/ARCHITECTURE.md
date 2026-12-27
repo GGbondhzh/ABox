@@ -91,6 +91,10 @@ F04 从硬件监控和诊断目录进入同一页。打开、刷新或设备变�
 - 参照 [CrystalDiskInfo 9.7.2 的健康判断](https://github.com/hiyohiyo/CrystalDiskInfo/blob/86813a9c111af5563cce50a4f2ef06959ea622c7/AtaSmart.cpp#L12298-L12339)，关键警告非零或备用空间低于阈值时显示异常。备用空间到达有效阈值（1%–99%）或估算剩余寿命不高于 10% 时显示警告。剩余寿命最低显示 0%，已用寿命保留原值。
 - 直连 ATA / SATA 使用 Windows 故障预测接口。通过校验的属性按 ID 关联同一设备的 WMI 阈值。厂商私有计数保留原值。无有效健康数据时保留可用的设备信息、温度和失败原因。
 
+F07 的 `DiskBenchmark` 参考 [CrystalDiskMark 的默认与 NVMe 配置](https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskMarkDlg.cpp#L377-L411)。只允许从界面选择本地卷并确认。`DiskBenchFile` 在创建前核对卷 GUID、盘符、容量和可用空间，保留 256 MiB 余量。新目录与文件使用关闭时删除的句柄。写满文件后，按线程重新打开同一个文件对象，使用 4 KiB 对齐缓冲区、[无缓存 I/O](https://learn.microsoft.com/en-us/windows/win32/fileio/file-buffering)和独立完成端口维持队列深度。取消后先收回在途请求，再释放缓冲区。
+
+每项先预热一次，实测按计时窗口内完成的请求计算吞吐、IOPS 和平均延迟。表格取吞吐最高的整轮，档案保留逐轮结果，按引擎、卷、负载和计时条件对比。外部 DiskSpd 报告单独比较，只读取所选文件。`app.update.status` 的 `benchmarking` 标志在清理完毕后解除。测速期间阻止更新重启，退出时先请求取消。
+
 ### 桌面安装和更新
 
 `build.ps1` 将构建时的 Git HEAD 写到 `ABox.revision`，启动后由 `AppUpdate` 缓存。比较基准始终是该程序副本的提交号，即使工作区已经拉到新版本，也能提示更新。设置页按需异步检查，十分钟内自动去重。检查和安装互斥，手动检查允许立即刷新。

@@ -154,7 +154,8 @@ public partial class MainWindow {
     case "F03":case "F08":case "F10":case "F11":case "F12":BuildMediaDiagnostics(page,id);break;
     case "F05":case "F06":case "F15":case "F16":BuildStorageDiagnostics(page,id);break;
     case "F14":case "F19":BuildToolCatalog(page,id);break;
-    case "F07":case "F17":case "F18":BuildTestReports(page,id);break;
+    case "F07":BuildDiskBenchmark(page);break;
+    case "F17":case "F18":BuildTestReports(page,id);break;
     default:throw new ArgumentException(id);
    }
   }catch(Exception e){if(testMode)throw;page.Note("无法打开此项。"+e.GetBaseException().Message);}

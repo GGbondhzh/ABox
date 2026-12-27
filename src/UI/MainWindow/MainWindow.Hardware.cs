@@ -191,6 +191,9 @@ public partial class MainWindow {
   var snapshots=BoxButton("导出与对比",()=>OpenDiagnostic("F01"));
   snapshots.Style=TryFindResource("PlainButton") as Style;Fg(snapshots,"Accent");
   DockPanel.SetDock(snapshots,Dock.Right);actions.Children.Add(snapshots);
+  var speed=BoxButton("磁盘测速",()=>OpenDiagnostic("F07"));
+  speed.Style=TryFindResource("PlainButton") as Style;Fg(speed,"Accent");
+  DockPanel.SetDock(speed,Dock.Right);actions.Children.Add(speed);
   var health=BoxButton("磁盘健康",()=>OpenDiagnostic("F04"));
   health.Style=TryFindResource("PlainButton") as Style;Fg(health,"Accent");
   DockPanel.SetDock(health,Dock.Right);actions.Children.Add(health);
