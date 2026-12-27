@@ -187,7 +187,44 @@ class FanTests : IFanDevice,IFanOutput {
    Check(failed==fail);
   }
  }
+ static void RevisionTests(){
+  var bank=new Bank();
+  var initial=bank.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Preset("balanced",f.Channel))).ToArray();
+  var changes=new FanRevisions(initial);
+  Check(!changes.Pending&&changes.Take()==null);
+  changes.Queue(ch=>FanCurve.Preset("silent",ch));
+  string first=changes.Take();
+  Check(changes.Pending&&first.StartsWith("CURVES ")&&changes.Current==initial);
+  changes.Queue(ch=>FanCurve.Preset("performance",ch));
+  changes.Queue(ch=>FanCurve.Preset("balanced",ch).Edit(0,FanPort.IsPump(ch)?91:54,ch)
+   .Edit(1,FanPort.IsPump(ch)?100:70,ch));
+  Check(changes.Take()==null);
+  try{changes.Applied("invalid");Check(false);}catch(System.IO.InvalidDataException){}
+  changes.Applied(first.Substring(7));
+  Check(changes.Pending&&changes.Current.All(a=>a.Curve.Name=="silent"));
+  string last=changes.Take();
+  Check(FanApproval.Revision(last.Substring(7),initial).Select(c=>c[0]).SequenceEqual(new[]{54,91,54}));
+  changes.Applied(last.Substring(7));
+  Check(!changes.Pending&&changes.Current.All(a=>a.Curve.Name=="custom"));
+  foreach(var bad in new[]{"","bad",first,"45,50,85,100","45,55,75,100 45,55,75,100 45,55,75,100",
+   "45,55,75,100 90,95,99,100 65,55,75,100","45,55,75,100 90,95,99,100 45,55,75,98"})
+   Check(FanApproval.Revision(bad,initial)==null);
+  foreach(var bad in new[]{false,true}){
+   bank=new Bank();
+   foreach(var f in bank.Fans){f.Messages=bank.Events;if(f.Channel!=6)f.Duty=45;}
+   bool failed=false;
+   try{
+    FanSession.Run(bank,initial,()=>bank.Tick<30,()=>bank.Tick++,bank.Events.Add,
+     ()=>bank.Tick==13?(bad?"bad":FanApproval.Points(changes.Current)):null);
+   }catch(InvalidOperationException){failed=true;}
+   Check(failed==bad&&bank.Fans.All(f=>f.Restores==1)&&bank.Events.Last()=="RELEASE");
+   Check(bank.Events.Count(e=>e.StartsWith("APPLIED "))==(bad?0:1));
+   Check(bank.Events.Count(e=>e=="ARMED")==1&&bank.Events.Count(e=>e.StartsWith("CAL "))==11);
+   if(!bad)Check(bank.Fans.Select(f=>f.Duty).SequenceEqual(new double[]{70,100,70}));
+  }
+ }
  static void GroupTests(){
+  RevisionTests();
   var all=new Bank{Fans=FanLayout.Mortar.Ports.Where(p=>p.Channel!=0).Select(p=>new FanTests(p.Channel)).ToArray()};
   var custom=all.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Parse(FanPort.IsPump(f.Channel)?
    "92,95,98,100":"55,"+(55+5*f.Channel)+",85,100"))).ToArray();
@@ -323,7 +360,7 @@ class FanTests : IFanDevice,IFanOutput {
     previous=v;
    }
    Check(curve.Target(85)==100);
-   try{curve.Edit(0,46,1);Check(false);}catch(InvalidOperationException){}
+   Check(curve.Edit(1,62,1).Name=="custom"&&curve.Name!="custom");
    var custom=FanCurve.Parse(curve.ToString());
    Check(custom.Edit(0,101,1)[0]==curve[1]);
    Check(custom.Edit(2,1,1)[2]==curve[1]);

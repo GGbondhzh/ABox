@@ -36,7 +36,6 @@ internal static class FanSession {
  // Each output has its own feedback, starting floor and calibration state.
  sealed class Track {
   readonly IFanOutput device;
-  readonly FanCurve curve;
   readonly bool pump;
   bool startedWithoutDuty;
   int previous,misses,unchanged,flatTemp;
@@ -45,9 +44,9 @@ internal static class FanSession {
   internal int Target,Floor;
   internal Track(IFanOutput output,FanApproval approval){
    if(approval.Channel!=output.Channel)throw new InvalidOperationException("接口顺序不匹配");
-   device=output;curve=approval.Curve;pump=FanPort.IsPump(output.Channel);
+   device=output;pump=FanPort.IsPump(output.Channel);
   }
-  internal void Evaluate(int tick,double cpu){
+  internal void Evaluate(int tick,double cpu,FanCurve curve){
    double rpm=device.Rpm,duty=device.Duty;
    // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
    if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
@@ -98,18 +97,24 @@ internal static class FanSession {
    previous=Target;
   }
  }
- public static void Run(IFanDevice device,FanApproval[] group,Func<bool> alive,Action wait,Action<string> report){
-  bool armed=false;
+ public static void Run(IFanDevice device,FanApproval[] group,Func<bool> alive,Action wait,Action<string> report,Func<string> revision=null){
+  bool armed=false,running=false;
+  var curves=group.Select(a=>a.Curve).ToArray();
   var json=new JavaScriptSerializer{MaxJsonLength=16384};
   var outputs=device.Outputs;
   if(group.Length==0||group.Length!=outputs.Length)throw new InvalidOperationException("接口清单不匹配");
   var tracks=outputs.Select((output,i)=>new Track(output,group[i])).ToArray();
   try{
    for(int tick=0;alive();tick++){
+    string next=running&&revision!=null?revision():null;
+    if(next!=null){
+     curves=FanApproval.Revision(next,group);
+     if(curves==null)throw new InvalidOperationException("调速曲线更新无效");
+    }
     device.Sample();
     // Validate the entire snapshot before the first write of each tick.
     for(int i=0;i<tracks.Length;i++){
-     try{tracks[i].Evaluate(tick,device.Cpu);}
+     try{tracks[i].Evaluate(tick,device.Cpu,curves[i]);}
      catch(InvalidOperationException ex){throw new InvalidOperationException(outputs[i].Name+" · "+ex.Message);}
     }
     for(int i=0;i<tracks.Length;i++){
@@ -117,8 +122,10 @@ internal static class FanSession {
      if(!armed){report("ARMED");armed=true;}
      tracks[i].Apply();
     }
+    running=!tracks.Any(t=>t.Calibrating);
+    if(next!=null)report("APPLIED "+next);
     if(tick>0||!outputs.Any(o=>o.InitialDutyUnavailable))
-     report((tracks.Any(t=>t.Calibrating)?"CAL ":"RUN ")+String.Join(",",tracks.Select(t=>t.Target))+" "+
+     report((running?"RUN ":"CAL ")+String.Join(",",tracks.Select(t=>t.Target))+" "+
       String.Join(",",tracks.Select(t=>t.Floor))+" "+json.Serialize(device.Sensors));
     wait();
    }
@@ -266,10 +273,19 @@ internal sealed class LocalFanDevice:IFanDevice,IDisposable {
 
 internal static class FanService {
  static volatile bool stop;
+ static string pending;
  static int heartbeat;
  static bool Alive(){return !stop&&unchecked((uint)(Environment.TickCount-Volatile.Read(ref heartbeat)))<4500u;}
  static void Listen(StreamReader input){
-  try{while(input.ReadLine()=="PING")Interlocked.Exchange(ref heartbeat,Environment.TickCount);}
+  try{
+   string line;
+   while((line=input.ReadLine())!=null){
+    if(line=="PING")Interlocked.Exchange(ref heartbeat,Environment.TickCount);
+    else if(line.StartsWith("CURVES ",StringComparison.Ordinal)&&line.Length<=263){
+     if(Interlocked.CompareExchange(ref pending,line.Substring(7),null)!=null)break;
+    }else break;
+   }
+  }
   catch(IOException){}catch(ObjectDisposedException){}finally{stop=true;}
  }
  [DllImport("kernel32.dll")]static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out uint pid);
@@ -301,7 +317,7 @@ internal static class FanService {
     new Thread(new ThreadStart(delegate{Listen(input);})){IsBackground=true}.Start();
     using(var device=new LocalFanDevice(group)){
      try{device.Open();}catch{send("NOOP");throw;}
-     FanSession.Run(device,group,Alive,delegate{Thread.Sleep(1000);},send);
+     FanSession.Run(device,group,Alive,delegate{Thread.Sleep(1000);},send,()=>Interlocked.Exchange(ref pending,null));
     }
     return 0;
    }

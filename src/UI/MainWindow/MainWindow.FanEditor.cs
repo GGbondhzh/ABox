@@ -1,0 +1,193 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace AWall {
+public partial class MainWindow {
+ sealed class FanLine {
+  public int Channel;
+  public string Label,Color,Ports;
+  public TextBox[] Fields=new TextBox[3];
+ }
+ FanLine[] fanLines=new FanLine[0];
+ Grid fanTable;
+ TextBlock fanPreset,fanEditorHint;
+ Canvas fanGraph;
+ FanApproval[] fanShown;
+ int fanDragPoint,fanDragStart;
+ double fanDragY;
+ FanLine fanDrag;
+ bool fanChanged;
+ bool FanEditable {get{return fanBoard&&fanAttempt==null&&(!fanClient.Busy||fanClient.Running);}}
+ static readonly string[] FanColors={"Accent","SceneFore","VideoFore"};
+ static readonly string[] FanKinds={"CPU","水泵","系统"};
+ FrameworkElement FanEditor(){
+  var panel=new StackPanel();
+  var head=new DockPanel{Margin=new Thickness(0,0,0,10)};
+  fanPreset=BoxHeading("");fanPreset.Margin=new Thickness(0,0,16,0);
+  head.Children.Add(fanPreset);
+  fanEditorHint=BoxText("",12,"Muted");fanEditorHint.TextAlignment=TextAlignment.Right;
+  head.Children.Add(fanEditorHint);panel.Children.Add(head);
+  var chart=new Grid();
+  chart.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.25,GridUnitType.Star)});
+  chart.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star),MinWidth=284});
+  fanGraph=new Canvas{Height=164,Margin=new Thickness(0,0,20,0),ClipToBounds=true,Background=Brushes.Transparent,Focusable=true};
+  fanGraph.SizeChanged+=delegate{DrawFans();};
+  fanGraph.MouseMove+=delegate(object sender,MouseEventArgs e){
+   if(fanDrag!=null&&fanGraph.IsMouseCaptured&&e.LeftButton==MouseButtonState.Pressed)
+    MoveFanPoint(e.GetPosition(fanGraph).Y);
+  };
+  fanGraph.MouseLeftButtonUp+=delegate{if(fanGraph.IsMouseCaptured)fanGraph.ReleaseMouseCapture();};
+  fanGraph.LostMouseCapture+=delegate{FinishFanDrag();};
+  chart.Children.Add(fanGraph);
+  fanTable=new Grid{VerticalAlignment=VerticalAlignment.Center};
+  Grid.SetColumn(fanTable,1);chart.Children.Add(fanTable);
+  panel.Children.Add(chart);
+  return panel;
+ }
+ void MoveFanPoint(double y){
+  if(!FanEditable||fanDrag==null)return;
+  int value=fanDragStart+(int)Math.Round((fanDragY-y)*60/(fanGraph.Height-40));
+  if(!fanSettings.Edit(fanDrag.Channel,fanDragPoint,value))return;
+  fanChanged=true;fanDraft=fanSettings.Draft;ShowFanDraft();
+ }
+ void FinishFanDrag(){
+  fanDrag=null;
+  if(!fanChanged)return;
+  fanChanged=false;
+  UpdateFanDraft(true);
+ }
+ void EditFanNumber(FanLine line,int point,bool commit){
+  if(fanSync||!FanEditable||!fanLines.Contains(line))return;
+  var field=line.Fields[point];
+  int value;
+  if(Int32.TryParse(field.Text,out value)&&value>=FanCurve.MinimumFor(line.Channel)&&value<=100&&
+     fanSettings.Edit(line.Channel,point,value))UpdateFanDraft(true);
+  if(commit)field.Text=fanSettings.For(line.Channel)[point].ToString();
+ }
+ TextBox FanNumber(FanLine line,int point){
+  var field=new TextBox{Style=TryFindResource("Field") as Style,Margin=new Thickness(3,3,3,3),
+   Padding=new Thickness(2,3,2,3),MaxLength=3,TextAlignment=TextAlignment.Center,IsUndoEnabled=false,FontSize=13};
+  field.SetResourceReference(Control.ForegroundProperty,line.Color);
+  AutomationProperties.SetName(field,line.Label+" "+FanCurve.Degrees[point]+" °C 占空比百分数");
+  field.ToolTip=line.Ports+" · "+FanCurve.MinimumFor(line.Channel)+"–100%";
+  field.GotKeyboardFocus+=delegate{field.SelectAll();};
+  field.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+   if(!field.IsKeyboardFocusWithin){field.Focus();e.Handled=true;}
+  };
+  field.TextChanged+=delegate{EditFanNumber(line,point,false);};
+  field.LostKeyboardFocus+=delegate{EditFanNumber(line,point,true);};
+  field.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
+   if(e.Key==Key.Up||e.Key==Key.Down)
+    field.Text=(fanSettings.For(line.Channel)[point]+(e.Key==Key.Up?1:-1)).ToString();
+   else if(e.Key!=Key.Enter&&e.Key!=Key.Escape)return;
+   EditFanNumber(line,point,true);field.SelectAll();e.Handled=true;
+  };
+  return field;
+ }
+ void FanCell(FrameworkElement cell,int row,int col){
+  Grid.SetRow(cell,row);Grid.SetColumn(cell,col);fanTable.Children.Add(cell);
+ }
+ void BuildFanTable(int[] channels){
+  var groups=channels.GroupBy(ch=>new{Kind=FanSettings.Kind(ch),Points=fanSettings.For(ch).ToString()})
+   .OrderBy(g=>g.Key.Kind).ToArray();
+  fanLines=groups.Select(g=>new FanLine{
+   Channel=g.First(),Color=FanColors[g.Key.Kind],
+   Label=groups.Count(h=>h.Key.Kind==g.Key.Kind)==1?FanKinds[g.Key.Kind]:fanLayout.Find(g.First()).Name,
+   Ports=String.Join("、",g.Select(ch=>fanLayout.Find(ch).Name))
+  }).ToArray();
+  fanTable.Children.Clear();fanTable.RowDefinitions.Clear();fanTable.ColumnDefinitions.Clear();
+  fanTable.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+  for(int i=0;i<=fanLines.Length;i++)fanTable.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+  FanCell(BoxText("PWM %",12,"Muted"),0,0);
+  for(int i=0;i<4;i++){
+   fanTable.ColumnDefinitions.Add(new ColumnDefinition());
+   var temp=BoxText(FanCurve.Degrees[i]+" °C",12,"Muted");
+   temp.TextAlignment=TextAlignment.Center;temp.Margin=new Thickness(0,0,0,5);FanCell(temp,0,i+1);
+  }
+  for(int r=0;r<fanLines.Length;r++){
+   var line=fanLines[r];
+   var name=BoxText("●  "+line.Label,12,line.Color,true);name.ToolTip=line.Ports;
+   name.Margin=new Thickness(0,0,9,0);FanCell(name,r+1,0);
+   for(int i=0;i<3;i++)FanCell(line.Fields[i]=FanNumber(line,i),r+1,i+1);
+   var last=BoxText("100",13,"Muted",true);last.TextAlignment=TextAlignment.Center;
+   last.ToolTip="85 °C 固定全速";FanCell(last,r+1,4);
+  }
+ }
+ void ShowFanDraft(){
+  if(fanGraph==null)return;
+  fanSync=true;
+  try{
+   fanChoices.SelectedIndex=Array.IndexOf(FanProfiles,fanDraft.Name);
+   var active=fanClient.Active;
+   int[] channels=active!=null?active.Select(a=>a.Channel).ToArray():
+    fanLayout.Ports.Select(fanSettings.Role).Where(ch=>ch!=0&&!fanSettings.FixedPump(ch)).ToArray();
+   bool changedGroup=(active==null)!=(fanShown==null);
+   fanShown=active;
+   if(fanDrag==null&&(changedGroup||!fanTable.IsKeyboardFocusWithin))BuildFanTable(channels);
+   foreach(var line in fanLines){
+    var curve=DisplayedCurve(line);
+    for(int i=0;i<3;i++)if(!line.Fields[i].IsKeyboardFocusWithin)line.Fields[i].Text=curve[i].ToString();
+   }
+   RefreshFanEditor();
+   DrawFans();
+  }finally{fanSync=false;}
+ }
+ FanCurve DisplayedCurve(FanLine line){
+  if(fanShown!=null&&!fanChanged&&!fanClient.Pending){
+   var used=Array.Find(fanShown,a=>a.Channel==line.Channel);
+   if(used!=null)return used.Curve;
+  }
+  return fanSettings.For(line.Channel);
+ }
+ void RefreshFanEditor(){
+  bool editable=FanEditable;
+  fanTable.IsEnabled=fanGraph.IsEnabled=fanChoices.IsEnabled=editable;
+  fanPreset.Text=FanName()+" · "+(fanChanged?"编辑中":fanClient.Pending?"正在应用":fanClient.Running?"当前方案":fanClient.Busy?"调速中":"方案预览");
+  fanEditorHint.Text=editable?"拖动曲线点或修改数字，自动切换为自定义":"校准或停用期间暂不可编辑";
+ }
+ void DrawFans(){
+  if(fanGraph==null||fanGraph.ActualWidth<100)return;
+  fanGraph.Children.Clear();
+  Func<double,double> x=t=>42+(fanGraph.ActualWidth-58)*(t-30)/60;
+  Func<double,double> y=v=>fanGraph.Height-28-(v-40)*(fanGraph.Height-40)/60;
+  for(int level=40;level<=100;level+=20){
+   var label=BoxText(level+"%",12,"Muted");Canvas.SetTop(label,y(level)-8);fanGraph.Children.Add(label);
+   var rule=new Line{X1=x(30),X2=x(90),Y1=y(level),Y2=y(level),StrokeThickness=1};
+   rule.SetResourceReference(Shape.StrokeProperty,"Line");fanGraph.Children.Add(rule);
+  }
+  foreach(int t in FanCurve.Degrees){
+   var label=BoxText(t+" °C",12,"Muted");label.Width=50;label.TextAlignment=TextAlignment.Center;
+   Canvas.SetLeft(label,x(t)-25);Canvas.SetTop(label,y(40)+8);fanGraph.Children.Add(label);
+  }
+  foreach(var line in fanLines){
+   var curve=DisplayedCurve(line);
+   var plot=new Polyline{StrokeThickness=2.4,StrokeLineJoin=PenLineJoin.Round,ToolTip=line.Ports};
+   plot.SetResourceReference(Shape.StrokeProperty,line.Color);
+   plot.Points.Add(new Point(x(30),y(curve[0])));
+   for(int i=0;i<4;i++)plot.Points.Add(new Point(x(FanCurve.Degrees[i]),y(curve[i])));
+   plot.Points.Add(new Point(x(90),y(100)));fanGraph.Children.Add(plot);
+   for(int i=0;i<4;i++){
+    int point=i,t=FanCurve.Degrees[i];
+    var dot=new Ellipse{Width=11,Height=11,StrokeThickness=2,ToolTip=line.Label+" · "+t+" °C · "+curve[i]+"%"};
+    dot.SetResourceReference(Shape.FillProperty,"Card");dot.SetResourceReference(Shape.StrokeProperty,line.Color);
+    if(i<3){
+     dot.Cursor=Cursors.SizeNS;
+     dot.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+      if(!FanEditable)return;
+      fanGraph.Focus();
+      if(!fanGraph.CaptureMouse())return;
+      fanDrag=line;fanDragPoint=point;fanDragStart=curve[point];fanDragY=e.GetPosition(fanGraph).Y;e.Handled=true;
+     };
+    }
+    Canvas.SetLeft(dot,x(t)-5.5);Canvas.SetTop(dot,y(curve[i])-5.5);Panel.SetZIndex(dot,1);fanGraph.Children.Add(dot);
+   }
+  }
+ }
+}
+}

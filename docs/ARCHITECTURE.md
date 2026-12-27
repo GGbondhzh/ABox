@@ -150,6 +150,10 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `FanCurve` 按 35、55、70、85 °C 四个点插值。编辑曲线无需控制库，只有微星在首次读取预览曲线时使用旧版 `fan-curve.ini`。调速前暂停 ABox 的只读助手并等待退出。主程序用 `runas` 按需启动同目录的 `ABox.Service.exe`，不注册 Windows 服务。双方通过随机命名的本地管道核对进程身份。确认消息包含每路逻辑通道及校验过的四点曲线。助手重新选表，拒绝未知通道、重复输出、混合接口的双重角色或越界曲线。通过同一个 LHM 和 HAWK 会话控制多路，每秒采样一次所有控制器。先验证整组反馈，再按每路校准状态和独立下限写入。直到所有接口校准完成才发送 `RUN`。每次回传各路目标值、下限和整板读数。首次收到 `RUN` 后还需人工确认实际转速变化。普通启动不会请求提权。自动恢复仅适用于主程序已有管理员权限且曾在该权限下启用的 CPU 和机箱风扇。
 
+风扇页顶部的四个模式统一作用于全部可用接口。下方按设备类型和曲线合并显示，保留旧版不同的自定义曲线。修改预设点时先复制全部曲线到自定义。旧版单路范围不再生效。恒速泵仍可设为仅监测，混合接口须先按接线选择用途。
+
+界面仅在人工确认完成后允许更新运行中的曲线。主程序按本次接管的固定顺序发送 `CURVES`，只含各路的四点占空比。助手继续检查心跳，在下一轮采样前核对数量、各路下限、单调性和全速点，沿用原校准状态与降速限制。整组写入后才回传 `APPLIED`。主程序核对回执，连续编辑只保留最后一份待发值。异常或超时会结束会话并尝试交还控制。命令行和场景只能预览或停用。
+
 界面按 `SensorPacket.FanIds` 核对通道。仅微星 NCT6687DR 允许用已核实进程身份的旧版 ABox 监控服务按名称显示接口。其他来源和品牌缺少标识时只保留原始读数。助手按 `FanLayout` 复核控制器、CPU 温度、测速和 PWM 通道的标识与名称。
 
 华硕根据[相同版本 LHM 的板型定义](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/c1b6a530f7f29ed8a9028639184ef9ddc02e038f/LibreHardwareMonitorLib/Hardware/Motherboard/SuperIOHardware.cs)匹配以下 14 个产品名。新增适配尚未实机验证。按板型选择 CPU、机箱和 AIO 水泵接口，其他辅助通道只读。设置编号 1–4 表示机箱风扇 1–4，5、6 为 CPU 和水泵，7–9 表示机箱风扇 5–7。助手独立解析编号，管道不接受传感器索引。
@@ -227,7 +231,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `lighting.color` | `color=RRGGBB [zone=N] [mode=solid\|breath] [brightness=1..5]` | 本次启用后可用。0 为全部，微星 1–3 对应 JARGB，4 对应 EZ Conn。华硕 USB 1 为主板 / RGB，2–4 为 ARGB 1–3。技嘉 1–8 对应 LED 1–8。默认全区常亮、亮度 5 |
 | `lighting.off` | `[zone=N]` | 本次启用后临时关闭指定灯区，默认全部 |
 | `lighting.restore` | | 停用并释放灯控。微星尝试恢复原灯效，华硕与技嘉 USB 可能保留当前灯效 |
-| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。`scope` 为全部或单路，`ports` 含各路曲线、参与状态和跳过原因。无接口表时总数为 `null` |
+| `fan.status` | | 查看板型、版本、预期控制器、接口总数 `portCount` 和清单 `ports`、冲突提示、读数及待用曲线。`scope` 固定为 `all`。`activeProfile`、`pending` 区分实际方案和待确认的更新，`ports` 含各路预览及生效曲线、参与状态和跳过原因。无接口表时总数为 `null` |
 | `fan.profile` | `name=silent\|balanced\|performance\|custom\|bios` | 已适配的主板可选择预览曲线，`quiet` 等同 `silent`。`bios` 请求释放当前控制 |
 | `monitor.status` | | 读取物理显示器编号、亮度或不可用原因 |
 | `monitor.brightness` | `value=0..100 [display=1]` | 设置指定显示器的亮度并回读 |

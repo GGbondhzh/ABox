@@ -32,7 +32,6 @@ internal abstract class ControlSettings {
 }
 internal sealed class FanSettings:ControlSettings {
  public int Channel,VerifiedChannels,ResumeMask,Excluded;
- public bool Single;
  public string Profile;
  // Keep old per-role drafts as seeds when upgrading from the single-output editor.
  public string Curve="balanced",CpuCurve="balanced",PumpCurve="balanced";
@@ -42,17 +41,27 @@ internal sealed class FanSettings:ControlSettings {
  static FanCurve Decode(string text,int ch){return FanCurve.Preset(text,ch)??FanCurve.Parse(text);}
  FanCurve Legacy(int ch){return Decode(FanPort.IsPump(ch)?PumpCurve:FanPort.IsCpu(ch)?CpuCurve:Curve,ch);}
  internal string Mode {get{return Profile??Legacy(Channel).Name;}}
- internal bool One {get{return Mode=="custom"&&Single;}}
  internal FanCurve Draft {get{return For(Channel);}}
  internal FanCurve For(int ch){
   if(Mode!="custom")return FanCurve.Preset(Mode,ch);
   string text=ch>0?Custom[ch-1]:null;
   return FanCurve.Parse(text??Legacy(ch).ToString());
  }
- internal void SetDraft(FanCurve next){
-  if(Mode!="custom"||!FanPort.ValidChannel(Channel)||next.Name!="custom"||next[0]<FanCurve.MinimumFor(Channel))
-   throw new InvalidOperationException("请选择自定义模式和有效接口。");
-  Custom[Channel-1]=next.ToString();
+ internal static int Kind(int ch){return FanPort.IsCpu(ch)?0:FanPort.IsPump(ch)?1:2;}
+ internal bool Edit(int ch,int point,int value){
+  if(!FanPort.ValidChannel(ch))throw new ArgumentOutOfRangeException("ch");
+  var original=For(ch);
+  var next=original.Edit(point,value,ch);
+  if(next==original)return false;
+  // Fork the whole visible profile so untouched roles do not jump to old custom values.
+  if(Mode!="custom"){
+   for(int i=1;i<=FanPort.Last;i++)Custom[i-1]=For(i).ToString();
+  }
+  Profile="custom";
+  // Identical curves of the same role share one line. Preserve distinct legacy drafts.
+  for(int id=1;id<=FanPort.Last;id++)
+   if(Kind(id)==Kind(ch)&&For(id).ToString()==original.ToString())Custom[id-1]=next.ToString();
+  return true;
  }
  internal int Role(FanPort port){
   if(!port.Hybrid)return port.Channel;
@@ -61,16 +70,18 @@ internal sealed class FanSettings:ControlSettings {
  internal void Select(FanPort port,int channel){
   if(!port.Matches(channel))throw new ArgumentException("channel");
   if(port.Hybrid)roles=(roles&~(Bit(port.Channel)|Bit(port.FanChannel)))|Bit(channel);
-  Channel=channel;
  }
- internal bool Included(int ch){return (Excluded&Bit(ch))==0;}
- internal void Include(int ch,bool include){if(include)Excluded&=~Bit(ch);else Excluded|=Bit(ch);}
+ internal bool FixedPump(int ch){return FanPort.IsPump(ch)&&(Excluded&Bit(ch))!=0;}
+ internal void PumpMonitorOnly(int ch,bool monitor){
+  if(!FanPort.IsPump(ch))throw new ArgumentException("channel");
+  if(monitor)Excluded|=Bit(ch);else Excluded&=~Bit(ch);
+ }
  internal string Skip(FanLayout layout,FanPort port,SensorPacket sample){
   int ch=Role(port);
   if(port.Channel==0)return "仅监测";
   if(ch==0)return "请选择风扇或水泵";
-  if(One?ch!=Channel:!Included(ch))return "不参与";
-  if(sample==null)return One?null:"等待监控读数";
+  if(FixedPump(ch))return "水泵仅监测";
+  if(sample==null)return "等待监控读数";
   var rpm=port.Rpm(sample);
   var duty=port.Duty(sample);
   if(!rpm.HasValue)return "无转速读数";

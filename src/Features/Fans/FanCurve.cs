@@ -16,6 +16,17 @@ internal sealed class FanApproval {
  public static string Encode(FanApproval[] group){
   return "CONFIRM PWM "+String.Join(" ",group.Select(a=>a.Channel.ToString(CultureInfo.InvariantCulture)+" "+a.Curve));
  }
+ // Live revisions contain only the points, in the original approval order.
+ public static string Points(FanApproval[] group){return String.Join(" ",group.Select(a=>a.Curve.ToString()));}
+ public static FanCurve[] Revision(string text,FanApproval[] group){
+  if(String.IsNullOrEmpty(text)||text.Length>256)return null;
+  var values=text.Split(' ');
+  if(values.Length!=group.Length||group.Length==0)return null;
+  var curves=values.Select(FanCurve.Parse).ToArray();
+  for(int i=0;i<curves.Length;i++)
+   if(curves[i]==null||curves[i][0]<FanCurve.MinimumFor(group[i].Channel))return null;
+  return curves;
+ }
  // The worker resolves logical roles itself. Two roles can refer to the same header.
  public static FanApproval[] Decode(string line,FanLayout layout){
   if(layout==null||String.IsNullOrEmpty(line)||line.Length>512)return null;
@@ -66,11 +77,10 @@ internal sealed class FanCurve {
   return values[3]==100?new FanCurve("custom",values):null;
  }
  public FanCurve Edit(int point,int value,int channel){
-  if(Name!="custom")throw new InvalidOperationException("固定模式不允许编辑。");
   if(point<0||point>=3)throw new ArgumentOutOfRangeException("point");
   var result=(int[])duty.Clone();
   result[point]=Math.Max(point==0?MinimumFor(channel):duty[point-1],Math.Min(value,duty[point+1]));
-  return new FanCurve("custom",result);
+  return result[point]==duty[point]?this:new FanCurve("custom",result);
  }
  public override string ToString(){return string.Join(",",duty);}
  public int Target(double celsius){

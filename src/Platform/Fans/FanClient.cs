@@ -30,16 +30,49 @@ internal sealed class FanReceipt {
   invalid=true;throw new InvalidDataException();
  }
 }
+// Only the pipe thread advances Current. Newer UI edits may replace a queued
+// revision, but an acknowledgement always belongs to the exact one in flight.
+internal sealed class FanRevisions {
+ volatile FanApproval[] current,latest;
+ FanApproval[] sent;
+ int started;
+ public FanRevisions(FanApproval[] initial){current=latest=initial;}
+ public FanApproval[] Current{get{return current;}}
+ public bool Pending{get{return latest!=current;}}
+ public void Queue(Func<int,FanCurve> curve){
+  var group=current.Select(a=>new FanApproval(a.Channel,curve(a.Channel))).ToArray();
+  if(FanApproval.Revision(FanApproval.Points(group),current)==null)throw new InvalidOperationException("曲线超出范围。");
+  latest=group;
+ }
+ public string Take(){
+  if(sent!=null){
+   if(unchecked((uint)(Environment.TickCount-started))>5000u)throw new IOException("未收到曲线更新确认。");
+   return null;
+  }
+  if(!Pending)return null;
+  started=Environment.TickCount;sent=latest;
+  return "CURVES "+FanApproval.Points(sent);
+ }
+ public void Applied(string points){
+  if(sent==null||FanApproval.Points(sent)!=points)throw new InvalidDataException("曲线确认与请求不一致。");
+  current=sent;sent=null;
+ }
+}
 internal sealed class FanClient {
  Task session;
  volatile string feedback="",failure="";
  FanReceipt receipt;
  volatile bool stopping;
  volatile int heartbeat;
- FanApproval[] approved;
+ FanRevisions revisions;
  FanPort[] ports;
  public bool Controls(FanPort port){return Busy&&ports.Contains(port);}
- public string ActiveCurve {get{return State=="active"?String.Join(" · ",approved.Select((a,i)=>ports[i].Name+" "+a.Curve+" %")):null;}}
+ public FanApproval[] Active{get{return Running?revisions.Current:null;}}
+ public string ActiveCurve {get{return State=="active"?String.Join(" · ",revisions.Current.Select((a,i)=>ports[i].Name+" "+a.Curve+" %")):null;}}
+ public bool Pending{get{return Running&&revisions.Pending;}}
+ public void Update(Func<int,FanCurve> curve){
+  if(Running)revisions.Queue(curve);
+ }
  public bool Busy{get{return session!=null;}}
  public bool Running{get{return State=="active"&&!session.IsCompleted&&failure.Length==0;}}
  public static bool Elevated {get{
@@ -65,8 +98,8 @@ internal sealed class FanClient {
   if(Busy||!confirmedPwm||Missing()!=""||FanApproval.Decode(FanApproval.Encode(group),FanLayout.Current)==null)
    throw new InvalidOperationException("调速助手不可用或接口清单无效。");
   feedback=Elevated?"正在核对主板与通道…":"等待 Windows 授权…";failure="";stopping=false;
-  approved=(FanApproval[])group.Clone();
-  ports=approved.Select(a=>FanLayout.Current.Find(a.Channel)).ToArray();
+  revisions=new FanRevisions((FanApproval[])group.Clone());
+  ports=group.Select(a=>FanLayout.Current.Find(a.Channel)).ToArray();
   receipt=new FanReceipt();heartbeat=Environment.TickCount;
   BoardTelemetry.Session(true);
   try{session=Task.Factory.StartNew(Work,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
@@ -99,7 +132,7 @@ internal sealed class FanClient {
         pid!=(uint)worker.Id)throw new IOException("无法验证调速助手，请使用当前账户授权。");
      if(!Live)return;
      requested=true;
-     Send(pipe,FanApproval.Encode(approved));
+     Send(pipe,FanApproval.Encode(revisions.Current));
      using(var reader=new StreamReader(pipe,Encoding.UTF8,false,4096,true)){
       bool sentStop=false;
       int sent=heartbeat;
@@ -110,7 +143,11 @@ internal sealed class FanClient {
         if(timer.ElapsedMilliseconds>8000)throw new IOException("调速助手未响应。");
         if(sentStop)continue;
         if(!Live){Send(pipe,"STOP");sentStop=true;}
-        else if(sent!=heartbeat){sent=heartbeat;Send(pipe,"PING");}
+        else{
+         if(sent!=heartbeat){sent=heartbeat;Send(pipe,"PING");}
+         string update=revisions.Take();
+         if(update!=null)Send(pipe,update);
+        }
        }
        if(read.Result==null)break;
        Message(read.Result);
@@ -125,6 +162,10 @@ internal sealed class FanClient {
  }
  void Message(string line){
   if(line.StartsWith("ERROR ")){failure=line.Substring(6);return;}
+  if(line.StartsWith("APPLIED ",StringComparison.Ordinal)){
+   if(!receipt.Active)throw new InvalidDataException();
+   revisions.Applied(line.Substring(8));return;
+  }
   if(line=="ARMED"||line=="NOOP"||line=="RELEASE"){
    receipt.Accept(line);
    feedback=line=="ARMED"?"准备校准…":line=="NOOP"?"本次未接管。":"已请求交还控制，请核对风扇转速。";
