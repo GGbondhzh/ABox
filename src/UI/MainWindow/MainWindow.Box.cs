@@ -149,7 +149,7 @@ public partial class MainWindow {
  internal void ShutdownBox(){
   if(boxStopped)return;boxStopped=true;
   if(aiPane!=null)aiPane.Close();
-  foreach(Action stop in new Action[]{CloseDiagnostic,()=>StopGameRecording(),StopFans,StopAutomation,StopLighting,StopHardware,SensorLink.Stop}){
+  foreach(Action stop in new Action[]{StopUpdateSubscription,CloseDiagnostic,()=>StopGameRecording(),StopFans,StopAutomation,StopLighting,StopHardware,SensorLink.Stop}){
    try{stop();}catch(Exception e){TransitionLog("shutdown: "+e.Message);}
   }
  }

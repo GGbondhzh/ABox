@@ -14,7 +14,7 @@ public partial class MainWindow {
  bool UpdateBusy{get{return updateState=="checking"||updateState=="updating";}}
  void RegisterUpdateCommands(){
   commands.Register("app.update.status",null,"读取安装版本、最近一次检查结果和可更新的提交",delegate{
-   return CommandResult.Success(updateHint.Text,new {state=updateState,revision=AppUpdate.Revision,restartBlocker=RestartBlocker(),
+   return CommandResult.Success(updateHint.Text,new {state=updateState,subscribed=subscribed,notificationVisible=notice!=null,revision=AppUpdate.Revision,restartBlocker=RestartBlocker(),
     configuringService=sensorSetupBusy,readingTimings=memoryTimingBusy,hardwareControl=FanInUse||LightsEnabled||lightAttempt!=null,
     verifyingFiles=hashWork!=null||catalogBusy!=0||storageHashBusy!=0,recording=GameRecordingActive,benchmarking=diskBenchmarkWork!=null,
     latest=updateInfo==null?null:updateInfo.latest,count=updateInfo==null?0:updateInfo.count,
@@ -40,6 +40,7 @@ public partial class MainWindow {
   updateHint.Margin=new Thickness(0,4,0,0);labels.Children.Add(updateHint);
   updateSummary=BoxText("",12,"Muted");updateSummary.Visibility=Visibility.Collapsed;
   updateSummary.Margin=new Thickness(0,8,0,0);labels.Children.Add(updateSummary);
+  labels.Children.Add(SubscriptionOption());
   row.Children.Add(labels);
   return Group("应用更新",null,row);
  }
@@ -53,10 +54,11 @@ public partial class MainWindow {
   if(available)updateSummary.Text=String.Join("\n",(updateInfo.summary??new string[0]).Take(5).Select(x=>"•  "+x));
  }
  void CheckUpdateIfStale(){
-  if(testMode||boxStopped||UpdateBusy||DateTime.UtcNow-updateLast<TimeSpan.FromMinutes(10))return;
+  if(testMode||boxStopped||notice!=null||UpdateBusy||DateTime.UtcNow-updateLast<TimeSpan.FromMinutes(10))return;
   Run("app.update.check");
  }
- async void CheckBoxUpdate(){
+ async void CheckBoxUpdate(bool background=false){
+  CloseNotice();
   updateLast=DateTime.UtcNow;updateInfo=null;
   UpdateView("checking","正在检查 GitHub 上的 main 分支…");
   try{
@@ -65,6 +67,7 @@ public partial class MainWindow {
    updateInfo=result;
    if(result.count==0)UpdateView("current","已是最新版本   ·   "+DateTime.Now.ToString("HH:mm")+" 检查");
    else UpdateView("available","有 "+result.count+" 项更新   ·   "+AppUpdate.Short(result.latest)+(AppUpdate.CanInstall?"":"   ·   请在桌面版更新"));
+   if(background)NotifyUpdate();
   }catch(Exception e){if(!boxStopped)UpdateView("failed","检查失败   ·   "+e.GetBaseException().Message);}
  }
  string RestartBlocker(){
@@ -88,6 +91,7 @@ public partial class MainWindow {
  }
  async void InstallUpdate(){
   if(testMode||updateState!="available"||updateInfo==null)return;
+  CloseNotice();
   string expected=updateInfo.latest;
   try{
    if(!CanRestartForUpdate())return;
