@@ -380,9 +380,11 @@ class FanTests : IFanDevice,IFanOutput {
       return line.Result;
      };
      string sensors=new JavaScriptSerializer().Serialize(bank.Sensors);
+     Check(client.RestartBlocker(true)!=null);
      writer.WriteLine("ARMED");
      writer.WriteLine("RUN 65,95,60 20,90,20 "+sensors);
      Check(changed.WaitOne(2000)&&client.Running&&!client.Pending);
+     Check(client.RestartBlocker(true)==null&&client.RestartBlocker(false)!=null);
      Check(ports.Select(p=>client.Target(p).Value).SequenceEqual(new[]{65,95,60}));
      Check(ports.Select(p=>client.Floor(p).Value).SequenceEqual(new[]{20,90,20}));
      Check(ports[0].Duty(bank.Sensors)==57&&client.Target(FanLayout.Mortar.Find(2))==null);
@@ -393,7 +395,7 @@ class FanTests : IFanDevice,IFanOutput {
      Check(System.Threading.SpinWait.SpinUntil(()=>wake.GetValue(client)!=null,1000));
      var idle=(System.Threading.Tasks.TaskCompletionSource<bool>)wake.GetValue(client);
      client.Update(ch=>FanCurve.Preset("silent",ch),0);
-     Check(idle.Task.IsCompleted);
+     Check(idle.Task.IsCompleted&&client.RestartBlocker(true)!=null);
      var first=receive();
      Check(first=="CURVES 45,55,70,100 90,90,95,100 45,45,60,100");
      client.Update(ch=>FanCurve.Preset("balanced",ch),FanPort.Cpu);
@@ -410,12 +412,14 @@ class FanTests : IFanDevice,IFanOutput {
      Check(changed.WaitOne(2000)&&!client.Pending&&FanApproval.Points(client.Active)==second.Substring(7));
      writer.WriteLine("RUN 80,90,20 20,90,20 "+sensors);
      Check(changed.WaitOne(2000)&&client.Target(ports[0])==80&&client.Target(ports[2])==20&&client.Floor(ports[2])==20);
-     client.Stop();Check(receive()=="STOP");
+     Check(client.RestartBlocker(true)==null);
+     client.Stop();Check(receive()=="STOP"&&client.RestartBlocker(true)!=null);
      writer.WriteLine("RELEASE");
     }
     peer.Close();
     Check(worker.Wait(2000));
     client.Pulse();
+    Check(client.RestartBlocker(false)==null);
     Check(!client.Busy&&client.State=="release_requested"&&client.Target(ports[0])==null&&client.Floor(ports[1])==null);
    }
   }

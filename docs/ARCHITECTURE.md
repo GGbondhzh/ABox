@@ -248,7 +248,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | 命令 | 参数 | 说明 |
 |---|---|---|
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
-| `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。 |
+| `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。hardwareControl 表示硬件控制是否在用，restartBlocker 返回当前阻止重启的具体原因，无阻塞时为 null。 |
 | `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|settings\|hardware\|lighting\|fans\|diagnostics` | 显示窗口并切换页面。`local` 打开本机，最后四个值直达本机对应分区 |
 | `diagnostics.open` | `id=F01..F10 或 F13..F15` | 打开对应详情，不启动验屏、音频或负载测试 |
 | `diagnostics.sources` | `[id=F01..F10 或 F13..F15]` | 列出诊断目录，指定编号时返回离线参考版本、样本指纹和上游资料 |

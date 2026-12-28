@@ -57,7 +57,7 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 首次安装在源码根目录用 Windows PowerShell 运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Install-ABoxDesktop.ps1`。脚本生成 Windows x64 压缩包，将程序安装到 `bin-desktop/`，在当前用户桌面创建 `ABox.lnk`。再次运行可修复指向该安装的快捷方式。桌面版和开发版共用素材库、设置及托盘实例。
 
-在 **设置 → 应用更新** 点“检查更新”。进入设置也会自动检查，十分钟内不重复自动查询。ABox 以正在运行的版本号对比 [GitHub main](https://github.com/GGbondhzh/ABox/tree/main)，显示新提交数量及最近五条摘要。检查时不切换版本。点“更新并重启”才会快进本地源码、重新构建、校验并替换安装目录。升级前请结束文件校验、释放灯控和风扇控制。旧程序副本保存在 `research/abox-deploy/<任务号>/previous/`。
+在 **设置 → 应用更新** 点“检查更新”。进入设置也会自动检查，十分钟内不重复自动查询。ABox 以正在运行的版本号对比 [GitHub main](https://github.com/GGbondhzh/ABox/tree/main)，显示新提交数量及最近五条摘要。检查时不切换版本。点“更新并重启”才会快进本地源码、重新构建、校验并替换安装目录。已开启自动恢复的风扇可在稳定调速时更新。重启时暂由主板接管，启动后按原设置恢复调速。请先停用灯控，等待文件校验、风扇校准或曲线应用完成。页面会提示具体原因，解除占用后可直接重试。旧程序副本保存在 `research/abox-deploy/<任务号>/previous/`。
 
 更新使用 Git for Windows 或 `%LOCALAPPDATA%\Programs\ABox\MinGit\cmd\git.exe`，需要保留相邻的 `.git` 和源码，`origin` 须指向 `https://github.com/GGbondhzh/ABox.git`。源码有未提交的跟踪改动、分支发生分叉或目标版本改变时，会停止更新。单独解压的运行包可直接启动，在源码目录外不支持源码更新。
 

@@ -103,6 +103,13 @@ internal sealed class FanClient {
  }
  public bool Busy{get{return session!=null;}}
  public bool Running{get{return State=="active"&&!session.IsCompleted&&failure.Length==0;}}
+ // Normal shutdown handles STOP and startup restores an approved curve.
+ internal string RestartBlocker(bool resume){
+  if(!Busy)return State=="unconfirmed"?"未确认风扇控制已交还，请先核对转速和 BIOS 设置。":null;
+  if(!Running)return "请等待风扇检测、校准或交还控制完成。";
+  if(Pending)return "请等待风扇曲线应用完成。";
+  return resume?null:"当前调速未开启自动恢复，请先在风扇页停用调速。";
+ }
  public static bool Elevated {get{
   using(var self=WindowsIdentity.GetCurrent())return new WindowsPrincipal(self).IsInRole(WindowsBuiltInRole.Administrator);
  }}

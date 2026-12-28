@@ -14,7 +14,7 @@ public partial class MainWindow {
  bool UpdateBusy{get{return updateState=="checking"||updateState=="updating";}}
  void RegisterUpdateCommands(){
   commands.Register("app.update.status",null,"读取安装版本、最近一次检查结果和可更新的提交",delegate{
-   return CommandResult.Success(updateHint.Text,new {state=updateState,revision=AppUpdate.Revision,
+   return CommandResult.Success(updateHint.Text,new {state=updateState,revision=AppUpdate.Revision,restartBlocker=RestartBlocker(),
     configuringService=sensorSetupBusy,readingTimings=memoryTimingBusy,hardwareControl=FanInUse||LightsEnabled||lightAttempt!=null,
     verifyingFiles=hashWork!=null||catalogBusy!=0||storageHashBusy!=0,recording=GameRecordingActive,benchmarking=diskBenchmarkWork!=null,
     latest=updateInfo==null?null:updateInfo.latest,count=updateInfo==null?0:updateInfo.count,
@@ -67,28 +67,38 @@ public partial class MainWindow {
    else UpdateView("available","有 "+result.count+" 项更新   ·   "+AppUpdate.Short(result.latest)+(AppUpdate.CanInstall?"":"   ·   请在桌面版更新"));
   }catch(Exception e){if(!boxStopped)UpdateView("failed","检查失败   ·   "+e.GetBaseException().Message);}
  }
- void EnsureCanRestart(){
-  if(memoryTimingBusy)throw new InvalidOperationException("请等待内存时序读取完成。");
-  if(diskBenchmarkWork!=null)throw new InvalidOperationException("请先停止磁盘测速并等待清理完成。");
-  if(sensorSetupBusy)throw new InvalidOperationException("请等待传感器服务配置完成。");
-  if(GameRecordingActive)throw new InvalidOperationException("请先结束游戏监控记录。");
-  if(boxStopped||exiting||FanInUse||LightsEnabled||lightAttempt!=null||hashWork!=null||catalogBusy!=0||storageHashBusy!=0)
-   throw new InvalidOperationException("请先释放硬件控制并结束文件校验，再检查更新。");
+ string RestartBlocker(){
+  if(boxStopped||exiting)return "程序正在退出。";
+  if(memoryTimingBusy)return "请等待读取内存时序完成。";
+  if(diskBenchmarkWork!=null)return "请先停止磁盘测速并等待清理完成。";
+  if(sensorSetupBusy)return "请等待服务配置完成。";
+  if(GameRecordingActive)return "请先结束游戏监控记录。";
+  if(hashWork!=null||catalogBusy!=0||storageHashBusy!=0)return "请等待文件校验或目录扫描完成。";
+  if(lightAttempt!=null)return "请等待灯控验证完成。";
+  if(LightsEnabled)return "请先在灯光控制页停用灯控。";
+  if(fanAttempt!=null)return "请等待风扇授权或校准完成。";
+  return fanClient.RestartBlocker(fanSettings.Enabled);
+ }
+ bool CanRestartForUpdate(){
+  string reason=RestartBlocker();
+  if(reason==null)return true;
+  if(!boxStopped)UpdateView("available","暂不能重启   ·   "+reason);
+  return false;
  }
  async void InstallUpdate(){
   if(testMode||updateState!="available"||updateInfo==null)return;
   string expected=updateInfo.latest;
   try{
-   EnsureCanRestart();
+   if(!CanRestartForUpdate())return;
    UpdateView("updating","正在核对版本并快进本地源码…");
    await Task.Run(()=>AppUpdate.Sync(expected));
-   EnsureCanRestart();
-   UpdateView("updating","正在构建并验证更新包，完成后自动重启…");
+   if(!CanRestartForUpdate())return;
+   UpdateView("updating",fanClient.Running?"正在验证更新包。重启时暂交主板调速，启动后按原设置恢复。":"正在构建并验证更新包，完成后自动重启…");
    string job=await Task.Run(()=>AppUpdate.Prepare(expected));
-   EnsureCanRestart();
+   if(!CanRestartForUpdate())return;
    UpdateView("updating","正在启动安装助手…");
    await Task.Run(()=>AppUpdate.Handoff(job,expected));
-   EnsureCanRestart();
+   if(!CanRestartForUpdate())return;
    AppUpdate.Confirm(job);Exit();
   }catch(Exception e){
    if(!boxStopped)UpdateView("failed","更新未完成   ·   "+e.GetBaseException().Message);

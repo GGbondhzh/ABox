@@ -63,8 +63,16 @@ if ($Mode -eq 'Stage') {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $Archive).ProviderPath, "$job\package")
     Test-StagedVersion
-    & "$incoming\ABox.Sensors.exe" --verify-library
-    if ($LASTEXITCODE -ne 0) { throw '更新包依赖校验未通过。' }
+    # The fan service treats any ABox.Sensors process as a concurrent chip reader.
+    # Use the identical binary under a distinct name only for the offline assembly check.
+    $verifier = Join-Path $incoming 'ABox.VerifyLibrary.exe'
+    [IO.File]::Copy("$incoming\ABox.Sensors.exe", $verifier)
+    try {
+        & $verifier --verify-library
+        if ($LASTEXITCODE -ne 0) { throw '更新包依赖校验未通过。' }
+    } finally {
+        Remove-Item -LiteralPath $verifier
+    }
     foreach ($setup in 'ABox.SensorSetup.exe','ABox.FanSetup.exe') {
         $check = Start-Process -FilePath "$incoming\$setup" -ArgumentList '--verify-payload' -WindowStyle Hidden -PassThru -Wait
         if ($check.ExitCode -ne 0) { throw "服务安装包校验失败。$setup" }
