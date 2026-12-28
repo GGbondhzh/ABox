@@ -292,3 +292,16 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 - **协议**：一次连接一个请求。客户端写一行 UTF-8 JSON `{"command":"wallpaper.apply","args":{"file":"...","display":"2"}}`，服务端回一行 `{"ok":true,"message":"...","data":...}`。请求最长 65536 字符；参数值一律转成字符串。
 - **执行**：`HardwareSampler.WaitForCommand` 在管道工作线程准备硬件读数。`hardware.*` 命令优先复用 2 秒内的快照，必要时最多等待 2 秒。若无有效缓存且仍在采样，返回 `data.Sampling=true`。`fan.status` 首次读取主板遥测最多等待 1.2 秒。之后 `Dispatcher.Invoke` 切到 UI 线程执行命令并序列化结果，最长等 30 秒，超时回“ABox 正忙”。
 - **命令行**：`CommandLine.Run` 供 `ABoxCmd.exe` 和 `ABox.exe --cmd` 共用。构建时保留兼容入口 `AWallCmd.exe` 和 `AWall.exe`，新旧名称共用单实例互斥量 `Local\AWall.Desktop`、唤醒事件 `Local\AWall.Desktop.Show` 和原管道。
+
+### 本机 MCP 服务
+
+`ABoxCmd.exe --mcp` 通过标准输入输出收发逐行 UTF-8 JSON-RPC。兼容入口为 `AWallCmd.exe --mcp`。客户端可通过 `initialize` 握手或携带 2026-07-28 请求元数据使用 `server/discover`，再用 `tools/list` 和 `tools/call`。工具列表可离线查询，执行时才连接现有命名管道。服务本身不启动桌面程序。连接与调用失败通过工具错误返回。
+
+| 工具 | 可用操作 |
+| --- | --- |
+| `abox_hardware_status`、`abox_hardware_temperature`、`abox_hardware_history` | 读硬件数据，状态响应省略内部传感器表和卷信息 |
+| `abox_wallpaper_status` | 读播放状态，省略显示器的壁纸文件路径 |
+| `abox_scene_list`、`abox_scene_preview` | 列出场景和预览已保存动作。预览只接收 `name`，服务固定追加 `preview=on` |
+| `abox_wallpaper_pause`、`abox_wallpaper_resume`、`abox_wallpaper_next` | 仅当客户端以 `--mcp --allow-wallpaper` 启动时提供 |
+
+`src/Cli/McpServer.cs` 维护独立的工具清单，过滤多余参数。新增内部命令不会自动对模型开放。工具结果同时提供 JSON 文本和 `structuredContent`。客户端负责选择模型和决定向模型发送哪些数据。若客户端还拥有桌面操作、Shell 等其他工具，这里的限制仅覆盖 ABox MCP 通道。

@@ -4,6 +4,7 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 
 - [开发与 AI 协作](#开发与-ai-协作)
 - [启动与使用](#启动与使用)
+- [MCP 与本地模型](#mcp-与本地模型)
 - [构建与验证](#构建与验证)
 - [项目目录](#项目目录)
 
@@ -185,6 +186,34 @@ ABox 运行时，可通过 `bin/ABoxCmd.exe` 或兼容入口 `bin/AWallCmd.exe` 
 
 `--json` 输出完整 JSON（中文转义为 `\uXXXX`，适合脚本）。Git Bash 等 UTF-8 终端加 `--utf8`。退出码 0 表示成功，1 表示命令失败，2 表示 ABox 未运行，64 表示用法错误。`ABox.exe --cmd <命令> ...` 效果相同，但它是窗口程序，PowerShell 和 cmd 不会等它结束，只适合输出被重定向的场合。
 
+### MCP 与本地模型
+
+先启动 ABox，在支持 MCP 的客户端中添加一个 **stdio** 服务。下方是常见的 JSON 配置。把 `command` 改成实际构建出的程序绝对路径。客户端会按需启动和关闭命令行进程。ABox 的 MCP 服务本身不需要模型、Python 或网络端口。
+
+```json
+{
+  "mcpServers": {
+    "abox": {
+      "command": "D:\\ABox\\bin\\ABoxCmd.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+默认可查询硬件状态、温度、近期读数、当前壁纸、场景列表，并预览切换场景的影响。可以试问“CPU 和显卡各多少度？”或“游戏场景会做什么？只看预览”。把 `args` 改为 `["--mcp", "--allow-wallpaper"]` 后才可暂停、继续和切换到下一张壁纸。服务没有执行任意命令、切换硬件配置或写入文件的工具。[工具边界与协议](docs/ARCHITECTURE.md#本机-mcp-服务)
+
+**可选的本地模型示例**
+
+1. [Basalt](https://github.com/jesdga95/basalt/releases) 可在兼容的 NVIDIA Blackwell 显卡上运行。可从 [Qwen4-35B-A3B STQ 模型列表](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt/tree/main) 选择显存档位和保存位置。16 GB 显存可先试 [3.000bpw 版](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt/blob/main/Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt)。在 Basalt 中指定所选文件的路径，按需开启 `--vision dynamic`。模型文件和本机配置留在仓库外。ABox 的构建、安装和更新都不会下载模型。
+2. 也可使用其他支持工具调用的本机 OpenAI 兼容服务。启动服务后，用下方示例让模型选择 MCP 工具并根据结果回答。示例使用 [uv](https://docs.astral.sh/uv/) 独立安装 Python 依赖，默认只连 `http://127.0.0.1:8080/v1`。服务只发布一个模型时自动识别，也可指定 `--model`、`--port` 和 `--cli`。
+
+   ```powershell
+   uv run .\tools\Ask-ABox.py "查一下 CPU 和显卡温度"
+   ```
+
+3. [MiniSkydive Windows 预览版](https://github.com/MiG-NJU/MiniSkydive/blob/main/docs/windows.zh-CN.md) 可另行选择 HTTP VLM，填入本机服务的地址和模型名，使用本地语音识别。需要支持图片输入的模型。先用模拟操作体验，确认屏幕、麦克风和操作权限再开启真实控制。MiniSkydive 的桌面操作与 ABox MCP 的权限相互独立。
+
 ### 素材与兼容性
 
 本地素材库位于 `library/wallpapers/`，下设 `mp4/`、`pkg/`、`html/` 和 `image/`。可放置同名 `.jpg`、`.gif` 或 `.png` 作为预览图，PKG 可附带同名 `.json` 保存原 `project.json`。旧版 `library/wallpaper-engine/` 结构可用 `tools/Migrate-Library.ps1` 整理，默认预览，加 `-Apply` 才执行。
@@ -208,6 +237,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 - 默认生成 `bin/ABox.exe`、`bin/ABoxCmd.exe`、`bin/ABox.Sensors.exe`、`bin/ABox.SensorSetup.exe`、`bin/ABox.Service.exe`、`bin/ABox.FanSetup.exe` 和兼容入口。程序正在运行时可用 `-OutputDirectory bin-next` 生成独立构建。
+- `tools/Test-Mcp.ps1` 检查 MCP 握手、工具列表和越权参数拒绝。加 `-Live` 会查询运行中的 ABox，测试六项只读工具。可用 `-Path` 指定构建出的 `ABoxCmd.exe`。
 - `tools/Test-Autostart.ps1` 离线检查登录启动路径与旧入口兼容。`tools/Test-SensorService.ps1` 使用已构建并还原依赖的程序核对安装包、服务权限和启动策略。两者均不注册服务、不改启动项、不操作硬件。
 - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Package-ABox.ps1` 使用独立构建和依赖清单生成 `test-artifacts/release/ABox-win-x64.zip`，包含运行文件、硬件库及许可证。不会打包本机壁纸、用户配置或 Git 凭据。
 - `tools/Test-SensorPacket.ps1` 离线验证温度来源、零转速和数据往返。`.\bin\ABox.Sensors.exe --verify-library` 使用助手内嵌的依赖清单核对本地库，不申请管理员权限或打开设备。

@@ -122,9 +122,7 @@
 
 ## 对外开放
 
-顺序：本地 named pipe → `AWall.exe --cmd <命令> key=value`（第二个实例把命令转给正在运行的实例并打印结果）→ 在 CLI 外面包一层 MCP server。有了 CLI，agent 用 shell 就能控制 AWall；MCP 只是翻译层。
-
-前两项已实现（第 3 步）：另加了控制台程序 `AWallCmd.exe`，因为 PowerShell / cmd 不等待窗口程序 `AWall.exe` 结束，直接在终端里跑 `--cmd` 时输出会落在提示符之后。
+本地命名管道、命令行和 MCP 服务均已实现。`ABoxCmd.exe --mcp` 复用现有命令管道，保留 `AWallCmd.exe` 兼容入口。配置见 [MCP 与本地模型](../../README.md#mcp-与本地模型)，权限范围见[本机 MCP 服务](../ARCHITECTURE.md#本机-mcp-服务)。
 
 ## 代码落点与参考代码
 
@@ -194,7 +192,7 @@
     3. 程序坞：已移除。
     4. 卡片外观和数据来源：保留，右键可设置，兼容旧 `fences.json`。
     5. 幕布翻页：已移除，双击恢复为干净桌面。
-8. 对外开放：`ext:` 外部数据源、`push:` 频道；MCP 桥接；AI 生成内容包的性能检查。
+8. 对外开放：`ext:` 外部数据源、`push:` 频道；MCP 桥接（已实现）；AI 生成内容包的性能检查。
 
 ## 验证
 

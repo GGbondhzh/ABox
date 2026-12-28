@@ -13,3 +13,12 @@ build.log
 
 # Local wallpaper library and shared assets; never commit.
 /library/
+
+# Local inference weights, partial downloads and machine-specific settings.
+/models/
+*.basalt
+*.basalt.*
+*.gguf
+*.safetensors
+*.onnx
+basalt_config.json

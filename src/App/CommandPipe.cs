@@ -164,6 +164,7 @@ public static class CommandLine {
  public const int ExitOk=0,ExitFailed=1,ExitNotRunning=2,ExitUsage=64;
  public const string Usage=
   "用法：ABoxCmd <命令> [key=value ...] [--json]\n"+
+  "      ABoxCmd --mcp [--allow-wallpaper]  启动本机 MCP 服务（stdio，默认只读）\n"+
   "      ABox.exe --cmd <命令> [key=value ...] [--json]\n"+
   "\n"+
   "把命令交给正在运行的 ABox 执行并打印结果。\n"+

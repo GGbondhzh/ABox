@@ -5,8 +5,8 @@ using System.Collections.Generic;
 using Forms = System.Windows.Forms;
 
 namespace AWall {
-// The command table. Tray items and buttons call these; a CLI / named pipe / MCP bridge will call the
-// same names later (docs/ARCHITECTURE.md). Handlers run on the UI thread.
+// Tray items, buttons and the command pipe (CLI and MCP) share this table.
+// Handlers run on the UI thread (docs/ARCHITECTURE.md).
 public partial class MainWindow {
  readonly CommandBus commands=new CommandBus();
  public CommandBus Commands {get {return commands;}}

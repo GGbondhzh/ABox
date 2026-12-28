@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace AWall {
 // Every user-visible action is a named command ("wallpaper.next", "rotation.set" ...). The tray, the main
-// window and later a CLI / named pipe / MCP bridge call the same entries, so nothing is reachable only by
+// window, CLI and MCP bridge use the same entries, so nothing is reachable only by
 // clicking. Handlers run on the UI thread; external callers must marshal onto it before Execute.
 public sealed class CommandResult {
  public bool Ok; public string Message; public object Data;
