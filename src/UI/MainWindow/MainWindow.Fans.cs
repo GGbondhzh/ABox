@@ -257,6 +257,34 @@ public partial class MainWindow {
    await Task.Delay(160,token);
   }
  }
+ StackPanel FanGuide(int count,string profile,bool authorized,bool pump,bool newFan,bool newPump,bool secondary){
+  var guide=new StackPanel();
+  var summary=BoxText(count+" 路设备  ·  "+profile+"模式",13,"Muted");
+  summary.Margin=new Thickness(0,4,0,18);guide.Children.Add(summary);
+  var rows=new StackPanel();
+  var panel=new Border{CornerRadius=new CornerRadius(12),Padding=new Thickness(16,14,16,14),Child=rows};
+  panel.SetResourceReference(Border.BackgroundProperty,"Workspace");guide.Children.Add(panel);
+  Action<string,string,string> row=(icon,label,body)=>{
+   if(rows.Children.Count>0)rows.Children.Add(BoxDivider());
+   var line=new DockPanel();
+   var glyph=BoxGlyph(icon,16);glyph.VerticalAlignment=VerticalAlignment.Top;glyph.Margin=new Thickness(0,2,12,0);
+   line.Children.Add(glyph);
+   var copy=new StackPanel();
+   copy.Children.Add(BoxText(label,14,"Text",true));
+   var detail=BoxText(body,13,"Muted");detail.LineHeight=21;detail.Margin=new Thickness(0,3,0,0);
+   copy.Children.Add(detail);line.Children.Add(copy);rows.Children.Add(line);
+  };
+  row("\uE73E","检查接线","每路直连一台四针设备，BIOS 设为 PWM。请关闭其他调速软件。使用集线器或接线不明时请取消。"+
+   (secondary?"辅助芯片的其他接口可能暂停自动调速。":""));
+  if(pump)row("\uE7BA","确认水泵支持调速","水泵需支持 90%–100% PWM 连续运行。若为三针、恒速或仅测速泵，请取消并在自定义中设为仅测速。");
+  row("\uE9D9","测试转速",(newFan?"新风扇会全速校准约 5 秒。":"")+
+   (newPump?"新水泵会短暂降至 90%，再恢复全速。":"")+"已验证的设备直接按曲线调速。");
+  if(!authorized){
+   var note=BoxText("Windows 将请求授权，以安装或更新调速服务。可在设置中卸载。",12,"Muted");
+   note.Margin=new Thickness(0,14,0,0);guide.Children.Add(note);
+  }
+  return guide;
+ }
  async void EnableFan(bool automatic){
   if(testMode||FanInUse||boxStopped||exiting||sensorSetupBusy)return;
   if(fanSettings.Selected!=0)SelectFanPort(0);
@@ -285,23 +313,24 @@ public partial class MainWindow {
     await start();
    }
    else{
-    string names=String.Join("、",group.Select(a=>fanLayout.Find(a.Channel).Name+
-     (FanPort.IsPump(a.Channel)?"（水泵）":FanPort.IsCpu(a.Channel)?"（CPU）":"（系统）")));
-    string caution=pump?"水泵须支持 90%–100% PWM 连续运行。恒速、仅测速或三针泵请取消，在自定义中将接口设为仅测速。":"";
-    if(group.Any(a=>fanLayout.Find(a.Channel).Controller==fanLayout.Secondary))
-     caution+="技嘉辅助芯片的其他接口可能暂停自动调速，请留意 SYS_FAN4–6。";
-    if(!VerifyControl("验证风扇调速",
-     FanName()+" · "+names+"\n\n请确认每路仅直连一台匹配的四针设备，BIOS 已设 PWM，其他调速已关闭。接线不明或使用集线器请取消。"+caution+
-     (authorized?"":"\n\n开始测试将请求 Windows 授权，安装或更新上述接口的按需调速服务。可在设置中卸载。")+
-     "\n\n已验证接口直接按曲线调速。"+(group.Any(a=>!a.Calibrated&&!FanPort.IsPump(a.Channel))?"新风扇全速校准约 5 秒。":"")+
-     (group.Any(a=>!a.Calibrated&&FanPort.IsPump(a.Channel))?"新水泵会短暂降至 90%，再恢复全速。":""),
-     (authorized?"":"请按 Windows 提示授权。")+"请观察各路转速。","上述 "+group.Length+" 路设备的转速都按预期变化了吗？",
+    bool newFan=group.Any(a=>!a.Calibrated&&!FanPort.IsPump(a.Channel));
+    bool newPump=group.Any(a=>!a.Calibrated&&FanPort.IsPump(a.Channel));
+    bool secondary=group.Any(a=>fanLayout.Find(a.Channel).Controller==fanLayout.Secondary);
+    var guide=FanGuide(group.Length,FanName(),authorized,pump,newFan,newPump,secondary);
+    if(!VerifyControl("风扇调速","启用风扇调速",
+     (authorized?"":"请按 Windows 提示完成授权。")+"请观察设备转速。",group.Length+" 路设备的转速都符合预期吗？",
      attempt,async delegate{
       if(!authorized)await ConfigureFanService(FanApproval.Mask(group));
       else if(FanInstallation.NeedsUpdate)await ConfigureFanService(0,true);
       pwmConfirmed=true;await start();
      },ready,
-     ()=>fanClient.Busy?fanClient.Status:"等待调速助手…")){SetStatus("已取消风扇调速。");return;}
+     ()=>{
+      if(!fanClient.Busy)return "等待调速助手…";
+      if(!fanClient.Running)return "正在检测设备…";
+      var sampleNow=BoardTelemetry.Read().Detail;
+      var speeds=group.Select(a=>fanLayout.Find(a.Channel).Rpm(sampleNow));
+      return String.Join("  ·  ",speeds.Select(rpm=>rpm.HasValue?rpm.ToString():"—"))+" RPM";
+     },guide,authorized?"开始测试":"授权并测试")){SetStatus("已取消风扇调速。");return;}
    }
    if(!ready())throw new OperationCanceledException();
    accepted=true;fanSettings.Accept(group);
