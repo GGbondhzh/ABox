@@ -56,6 +56,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 | Features | `src/Features/Wallpaper` | 壁纸播放控制器（`WallpaperService`：每屏计划、原地切换、冻结画面遮罩、封面预览与回滚、按屏暂停与遮挡挂起规则、电源/会话恢复、按需指针转发、轮播、静态/快照呈现、布局保存）、闲置锁屏遮罩（`IdleOverlay`）、HTML 参数与呈现声明（`WebProperties`、`WebPresent`） | 引用 UI |
 | Platform | `src/Platform/Hardware`、`Lighting`、`Fans` | 系统与显卡传感器、HID 灯控端口、主板遥测和风扇助手通信 | 引用 UI |
 | Features | `src/Features/Hardware`、`Lighting`、`Fans`、`Automation` | 共享采样、灯光会话、风扇曲线、场景配置及其校验 | 引用 UI |
+| Features | `src/Features/LocalAI` | Basalt 配置、服务生命周期、MiniSkydive 启动和本地流式对话。进程归属由 `src/Platform/LocalAiRuntimeJob.cs` 校验 | 引用 UI、运行模型给出的任意命令 |
 | Services | `src/Services` | `ABox.Sensors.exe` 只采集传感器。`ABox.Service.exe` 只运行一次风扇控制会话，复用 `FanCurve` | 依赖 WPF 主窗口、开放通用硬件写入命令 |
 | UI | `src/UI` | 展示和转发：主窗口（按关注点拆成 partial）、托盘、主题、参数窗口、导入窗口 | 自己实现业务规则；绕过命令表 |
 | Diagnostics | `src/Diagnostics` | 自检和性能测量（`PerfProbe`、`MainWindow.SelfTest`） | 被正式功能依赖 |
@@ -249,7 +250,7 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 |---|---|---|
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
 | `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。hardwareControl 表示硬件控制是否在用，restartBlocker 返回当前阻止重启的具体原因，无阻塞时为 null。 |
-| `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|settings\|hardware\|lighting\|fans\|diagnostics` | 显示窗口并切换页面。`local` 打开本机，最后四个值直达本机对应分区 |
+| `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|ai\|settings\|hardware\|lighting\|fans\|diagnostics` | 显示窗口并切换页面。`ai` 打开本地助手，`local` 打开本机，最后四个值直达本机对应分区 |
 | `diagnostics.open` | `id=F01..F10 或 F13..F15` | 打开对应详情，不启动验屏、音频或负载测试 |
 | `diagnostics.sources` | `[id=F01..F10 或 F13..F15]` | 列出诊断目录，指定编号时返回离线参考版本、样本指纹和上游资料 |
 | `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
@@ -304,4 +305,12 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `abox_scene_list`、`abox_scene_preview` | 列出场景和预览已保存动作。预览只接收 `name`，服务固定追加 `preview=on` |
 | `abox_wallpaper_pause`、`abox_wallpaper_resume`、`abox_wallpaper_next` | 仅当客户端以 `--mcp --allow-wallpaper` 启动时提供 |
 
-`src/Cli/McpServer.cs` 维护独立的工具清单，过滤多余参数。新增内部命令不会自动对模型开放。工具结果同时提供 JSON 文本和 `structuredContent`。客户端负责选择模型和决定向模型发送哪些数据。若客户端还拥有桌面操作、Shell 等其他工具，这里的限制仅覆盖 ABox MCP 通道。
+`src/Cli/McpServer.cs` 和内置助手共用 `src/Core/Commands/AiCommandTool.cs` 的工具清单、参数检查和返回值过滤逻辑。新增内部命令不会自动对模型开放。MCP 工具结果同时提供 JSON 文本和 `structuredContent`。外部客户端负责选择模型和决定向模型发送哪些数据。若客户端还拥有桌面操作、Shell 等其他工具，这里的限制仅覆盖 ABox MCP 通道。
+
+### 内置 AI 助手
+
+`MainWindow.Ai*.cs` 在首次打开 `ai` 页时创建界面。仅在页面可见且空闲时定期检查状态。选择的运行目录保存在本机 `ai.directory`。模型路径保存在外部 `Basalt/basalt_config.json`，切换时验证文件头、暂存并检查 v2 单模型配置，按需同步 `MiniSkydive/local.toml` 的模型、协议和地址，旧配置备份为 `.prev`。
+
+`LocalAiRuntimeJob` 对照回环监听端口、进程文件位置和当前 Windows 会话的命名作业判断归属。释放显存调用 `/v1/unload` 并复查 `/health`。停止时还会重新检查监听者并结束该作业。MiniSkydive 只由界面启动独立授权窗口，模型无权启动它。
+
+`LocalAiChat` 通过本机 `/v1/chat/completions` 接收流式输出，禁用代理与重定向。每次提问最多三轮、六次工具调用，参数验证后才经当前用户的命名管道执行。场景强制预览。壁纸写入逐项等待界面确认，隐藏页面、取消或退出时拒绝待确认操作。历史最多八轮，按序列化后 12,000 字符裁剪，包含已完成的问答、工具调用和简短结果。设备原始快照和推理过程不进入历史。对话或服务操作期间阻止更新重启。

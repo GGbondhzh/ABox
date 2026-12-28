@@ -10,9 +10,9 @@ using System.Windows.Media;
 namespace AWall {
 public partial class MainWindow {
  // A page may be detached without stopping its work (playback, lighting or fan supervision).
- static readonly string[] PageIds={"home","wallpaper","local","tools","automation","settings"};
- static readonly string[] PageLabels={"首页","壁纸","本机","系统工具","自动化","设置"};
- static readonly string[] PageIcons={"\uE80F","\uE91B","\uE7F4","\uE90F","\uE945","\uE713"};
+ static readonly string[] PageIds={"home","wallpaper","local","tools","automation","ai","settings"};
+ static readonly string[] PageLabels={"首页","壁纸","本机","系统工具","自动化","AI 助手","设置"};
+ static readonly string[] PageIcons={"\uE80F","\uE91B","\uE7F4","\uE90F","\uE945","\uE8BD","\uE713"};
  readonly Dictionary<string,Button> navigation=new Dictionary<string,Button>();
  readonly Dictionary<string,FrameworkElement> views=new Dictionary<string,FrameworkElement>();
  readonly ContentControl workspace=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
@@ -111,6 +111,7 @@ public partial class MainWindow {
     case "fans":page=BuildFansPage();break;
     case "tools":page=BuildTools();break;
     case "automation":page=BuildAutomation();break;
+    case "ai":aiPane=new AiPane(this);page=aiPane.View;break;
     default:return;
    }
    view=section<0?page:PageScroll(page);
@@ -133,6 +134,7 @@ public partial class MainWindow {
  void RefreshPageActivity(){
   if(boxStopped || testMode || activePage==null)return;
   string page=IsVisible&&WindowState!=WindowState.Minimized?activePage:null;
+  if(aiPane!=null)aiPane.SetVisible(page=="ai");
   HardwareVisible((page=="home"&&showHomeMetrics)||page=="hardware");LightingVisible(page=="lighting");FansVisible(page=="fans");
   if(page=="home")RefreshHomeWallpaper();
   else if(homeArt!=null){homeArt.ImageSource=null;homePreview=null;}
@@ -146,6 +148,7 @@ public partial class MainWindow {
  }
  internal void ShutdownBox(){
   if(boxStopped)return;boxStopped=true;
+  if(aiPane!=null)aiPane.Close();
   foreach(Action stop in new Action[]{CloseDiagnostic,()=>StopGameRecording(),StopFans,StopAutomation,StopLighting,StopHardware,SensorLink.Stop}){
    try{stop();}catch(Exception e){TransitionLog("shutdown: "+e.Message);}
   }

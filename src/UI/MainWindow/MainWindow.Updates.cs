@@ -69,6 +69,7 @@ public partial class MainWindow {
  }
  string RestartBlocker(){
   if(boxStopped||exiting)return "程序正在退出。";
+  if(aiPane!=null&&aiPane.Busy)return "请等待 AI 助手完成当前操作，或停止生成。";
   if(memoryTimingBusy)return "请等待读取内存时序完成。";
   if(diskBenchmarkWork!=null)return "请先停止磁盘测速并等待清理完成。";
   if(sensorSetupBusy)return "请等待服务配置完成。";

@@ -59,6 +59,8 @@ public partial class MainWindow {
     int width=compact?960:1120,height=compact?580:710;
     foreach(string key in PageIds.Where(id=>id!="local").Concat(LocalIds)){
      window.GoToPage(key);
+     if(key=="ai")window.aiPane.RenderStatus(new LocalAiStatus{Installed=true,Running=true,Owned=true,
+      Loaded=!compact,Vision=true,MiniInstalled=true,ModelAvailable=true,ModelPath="Qwen4-35B-A3B-STQ-3.000bpw-16GB.basalt"});
      if(key=="hardware"&&!compact){
       window.ProbeView(key,log);
       HardwareSampler.WaitForCommand("hardware.status");

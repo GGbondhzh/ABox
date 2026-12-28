@@ -1,0 +1,5 @@
+# 在 ABox 中选择模型时会同步这三项。空别名要求 Basalt 只提供一个模型。
+[llm]
+base_url = "http://127.0.0.1:8080/v1"
+model = ""
+dialect = "openai"

@@ -1,6 +1,4 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -15,40 +13,13 @@ internal sealed class McpServer {
  const string Prefix="io.modelcontextprotocol/";
  const string Current="2026-07-28",Legacy="2025-11-25";
  static readonly string[] Versions={Current,Legacy,"2025-06-18","2025-03-26","2024-11-05"};
- static readonly string[] Scenes={"daily","gaming","cinema","focus"};
  static readonly object Info=new {name="abox",version="1.0.0"};
  static readonly object Capabilities=new {tools=new Map()};
  readonly Stopwatch lastCall=new Stopwatch();
  bool initialized;
 
- sealed class Tool {
-  public readonly string Name,Command;
-  public readonly object Schema;
-  public Tool(string command,string description,bool write=false){
-   Command=command;
-   bool scene=command=="scene.apply";
-   Name=scene?"abox_scene_preview":"abox_"+command.Replace('.','_');
-   var properties=new Map();
-   if(scene)properties["name"]=new {type="string",@enum=Scenes};
-   Schema=new {name=Name,description,
-    inputSchema=new {type="object",properties,required=scene?new[]{"name"}:new string[0],additionalProperties=false},
-    annotations=new {readOnlyHint=!write,destructiveHint=false,idempotentHint=command!="wallpaper.next",openWorldHint=false}};
-  }
- }
- readonly List<Tool> tools=new List<Tool>{
-  new Tool("hardware.status","读取 CPU、内存、GPU 负载、显存用量和磁盘概况。"),
-  new Tool("hardware.temperature","读取 CPU、主板、显卡和物理磁盘温度（摄氏度）。"),
-  new Tool("hardware.history","查询最近至多 31 次硬件负载和温度采样。"),
-  new Tool("wallpaper.status","查看各显示器当前壁纸、暂停与加载状态。"),
-  new Tool("scene.list","列出 ABox 快捷场景、动作和触发条件。"),
-  new Tool("scene.apply","仅预览指定场景将执行哪些动作，不更改设备或桌面。")
- };
- McpServer(bool allowWallpaper){
-  if(!allowWallpaper)return;
-  tools.Add(new Tool("wallpaper.pause","暂停正在播放的动态壁纸。",true));
-  tools.Add(new Tool("wallpaper.resume","继续播放已暂停的动态壁纸。",true));
-  tools.Add(new Tool("wallpaper.next","将壁纸切换到轮播列表中的下一张。",true));
- }
+ readonly AiCommandTool[] tools;
+ McpServer(bool allowWallpaper){tools=AiCommandTool.Allowed(allowWallpaper).ToArray();}
 
  public static int Run(bool allowWallpaper){
   var server=new McpServer(allowWallpaper);
@@ -117,10 +88,10 @@ internal sealed class McpServer {
     return Success(id,new Map{{"supportedVersions",Versions},{"capabilities",Capabilities},
      {"_meta",new Map{{Prefix+"serverInfo",Info}}}},true);
    case "ping":return Success(id,new Map(),modern);
-   case "tools/list":return Success(id,new Map{{"tools",tools.Select(t=>t.Schema).ToArray()}},modern);
+   case "tools/list":return Success(id,new Map{{"tools",tools.Select(t=>t.McpSchema).ToArray()}},modern);
    case "tools/call":
     string name=Get(parameters,"name") as string;
-    Tool tool=tools.FirstOrDefault(t=>t.Name==name);
+    var tool=tools.FirstOrDefault(t=>t.Name==name);
     if(tool==null)return Error(id,-32602,"Unknown tool");
     var args=Get(parameters,"arguments") as Map;
     if(args==null&&parameters.ContainsKey("arguments"))return Error(id,-32602,"Invalid arguments");
@@ -131,31 +102,16 @@ internal sealed class McpServer {
  static Map ToolError(string message){
   return new Map{{"isError",true},{"content",new[]{new {type="text",text=message}}}};
  }
- Map Call(Tool tool,Map args){
-  var pipeArgs=new Dictionary<string,string>();
-  if(tool.Command=="scene.apply"){
-   string scene=Get(args,"name") as string;
-   if(args.Count!=1||!Scenes.Contains(scene))return ToolError("仅接受 name 参数，取值为 daily、gaming、cinema 或 focus。");
-   pipeArgs.Add("name",scene);
-   pipeArgs.Add("preview","on");
-  }else if(args.Count!=0)return ToolError("此工具不接受参数。");
+ Map Call(AiCommandTool tool,Map args){
+  string error;
+  var pipeArgs=tool.Prepare(args,out error);
+  if(pipeArgs==null)return ToolError(error);
 
   // The desktop dispatches requests on its UI thread. Pace sequential calls even for a busy client.
   if(lastCall.IsRunning)Thread.Sleep((int)Math.Max(0,100-lastCall.ElapsedMilliseconds));
   lastCall.Restart();
-  string error;
   var response=CommandClient.Send(tool.Command,pipeArgs,1500,out error);
-  if(response==null)return ToolError(error);
-  if(!true.Equals(Get(response,"ok")))return ToolError(Get(response,"message") as string??"ABox 命令未完成。");
-  var data=Get(response,"data") as Map;
-  if(data!=null&&tool.Command=="wallpaper.status"){
-   var displays=Get(data,"displays") as IEnumerable;
-   if(displays!=null)foreach(var display in displays.OfType<Map>())display.Remove("file");
-  }
-  if(data!=null&&tool.Command=="hardware.status"){
-   data.Remove("BoardSensors"); // Omit internal sensor IDs and local volume paths.
-   data.Remove("Volumes");
-  }
+  if(response==null||!tool.Clean(response,out error))return ToolError(error);
   return new Map{{"isError",false},{"structuredContent",response},
    {"content",new[]{new {type="text",text=CommandPipe.Serialize(response)}}}};
  }
