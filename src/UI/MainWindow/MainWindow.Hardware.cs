@@ -299,6 +299,8 @@ public partial class MainWindow {
     if(row.Key=="内存"){
      string summary=inventory.Modules.Length==0?row.Value:MemorySummary(inventory.Modules,window.currentTimings);
      Row(row.Key,summary,null,()=>window.OpenDiagnostic("F02"),"点击查看内存配置与时序");
+    }else if(row.Key=="显示器"){
+     Row(row.Key,row.Value,null,()=>window.OpenDiagnostic("F09"),"点击查看显示器信息、测试坏点与漏光");
     }else if(row.Key==DeviceConfiguration.DiskLabel&&sample.Disks.Count>0){
      for(int i=0;i<sample.Disks.Count;i++){
       var disk=sample.Disks[i];

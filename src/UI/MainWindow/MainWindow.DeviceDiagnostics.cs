@@ -15,6 +15,7 @@ namespace AWall {
 public partial class MainWindow {
  bool memoryTimingBusy;
  void BuildDeviceDiagnostics(DiagnosticPage p,string id,string diskIdentity=null){
+  if(id=="F09")BuildDisplayTests(p,false);
   var statusLine=p.Note("正在读取设备…");
   var result=new StackPanel();p.Body.Children.Add(result);
   var disks=id=="F04"?new DiskHealthView(this,diskIdentity):null;

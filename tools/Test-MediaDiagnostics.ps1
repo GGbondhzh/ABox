@@ -72,6 +72,15 @@ internal class MediaTests {
  static void Display(){
   using(var bitmap=new Bitmap(512,256))
   using(var g=Graphics.FromImage(bitmap)){
+   int index=0;
+   foreach(var color in new[]{Color.Black,Color.White,Color.Red,Color.Lime,Color.Blue}){
+    ScreenPatterns.Draw(g,512,256,index,0);
+    Check(bitmap.GetPixel(0,0).ToArgb()==color.ToArgb()&&bitmap.GetPixel(511,255).ToArgb()==color.ToArgb(),"F09 solid "+color);
+    index=ScreenPatterns.Step(ScreenPatterns.TestMode.Pixels,index,1);
+   }
+   Check(index==0&&ScreenPatterns.Step(ScreenPatterns.TestMode.Pixels,0,-1)==4,"F09 pixel cycle");
+   Check(ScreenPatterns.Step(ScreenPatterns.TestMode.Bleed,0,1)==0&&ScreenPatterns.Step(ScreenPatterns.TestMode.Bleed,0,-1)==0,"F09 black lock");
+   Check(ScreenPatterns.Step(ScreenPatterns.TestMode.All,0,-1)==8,"F10 full cycle");
    ScreenPatterns.Draw(g,512,256,7,0);
    Check(bitmap.GetPixel(32,5).R==255&&bitmap.GetPixel(33,5).R==0,"F10 1px grid");
    ScreenPatterns.Draw(g,512,256,8,0.1);
@@ -117,7 +126,7 @@ internal class MediaTests {
    Logs();Video();Display();
    if(args[0]=="probe")Probe();
    if(args.Length>1)Playback(args[1]);
-   Console.WriteLine("PASS F03/F08/F10: "+checks+" checks");
+   Console.WriteLine("PASS F03/F08/F09/F10: "+checks+" checks");
    return 0;
   }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
  }

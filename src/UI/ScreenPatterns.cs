@@ -18,6 +18,12 @@ internal sealed class ScreenPatterns : Form {
  [DllImport("dwmapi.dll")]static extern int DwmFlush();
  public static readonly string[] Names={"黑","白","红","绿","蓝","近黑灰阶","灰阶渐变","单像素网格","运动标尺 · 960 像素/秒"};
  static readonly Color[] Solids={Color.Black,Color.White,Color.Red,Color.Lime,Color.Blue};
+ public enum TestMode { All,Pixels,Bleed }
+ readonly TestMode testMode;
+ internal static int Step(TestMode mode,int current,int delta){
+  int count=mode==TestMode.All?Names.Length:mode==TestMode.Pixels?Solids.Length:1;
+  return (current+delta+count)%count;
+ }
  readonly Stopwatch clock=new Stopwatch();
  readonly List<double> intervals=new List<double>();
  readonly Rectangle bounds;
@@ -27,15 +33,23 @@ internal sealed class ScreenPatterns : Form {
   var mode=new Mode{Size=220};
   return EnumDisplaySettings(device,-1,ref mode)&&mode.Hz>1?mode.Hz:0;
  }
- public ScreenPatterns(Screen display,int initial){
+ public ScreenPatterns(Screen display,TestMode mode,int initial){
+  testMode=mode;
   bounds=display.Bounds;hz=RefreshRate(display.DeviceName);
   AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
   ShowInTaskbar=false;TopMost=true;Bounds=bounds;BackColor=Color.Black;
-  DoubleBuffered=true;pattern=initial;
-  Shown+=delegate{Bounds=bounds;clock.Start();Activate();Invalidate();};
+  DoubleBuffered=true;pattern=mode==TestMode.All?initial:mode==TestMode.Pixels?1:0;
+  Shown+=delegate{Bounds=bounds;Cursor.Hide();cursorHidden=true;clock.Start();Activate();Invalidate();};
   Deactivate+=delegate{if(!IsDisposed&&Visible)Close();};
  }
+ bool cursorHidden;
+ protected override void Dispose(bool disposing){
+  if(disposing&&cursorHidden){Cursor.Show();cursorHidden=false;}
+  base.Dispose(disposing);
+ }
  public string Result(){
+  if(testMode==TestMode.Pixels)return "已退出坏点测试。请根据各纯色画面中位置固定的异常点判断。";
+  if(testMode==TestMode.Bleed)return "已退出漏光测试。可在日常亮度下复查边缘和四角的亮斑。";
   if(intervals.Count==0)return "已退出验屏。未采集运动图案的帧间隔。";
   var values=intervals.OrderBy(t=>t).ToArray();
   string missed=hz==0?"未知":values.Sum(t=>Math.Max(0,Math.Round(t*hz/1000)-1)).ToString();
@@ -50,12 +64,18 @@ internal sealed class ScreenPatterns : Form {
  protected override bool ProcessCmdKey(ref Message msg,Keys key){
   if(key==Keys.Escape){Close();return true;}
   if(key==Keys.Left||key==Keys.Up||key==Keys.Right||key==Keys.Down||key==Keys.Space){
-   pattern=(pattern+(key==Keys.Left||key==Keys.Up?-1:1)+Names.Length)%Names.Length;
-   previous=0;Invalidate();return true;
+   SwitchPattern(key==Keys.Left||key==Keys.Up?-1:1);return true;
   }
   return base.ProcessCmdKey(ref msg,key);
  }
- protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Right)Close();}
+ void SwitchPattern(int delta){
+  pattern=Step(testMode,pattern,delta);
+  previous=0;Invalidate();
+ }
+ protected override void OnMouseDown(MouseEventArgs e){
+  if(e.Button==MouseButtons.Right)Close();
+  else if(e.Button==MouseButtons.Left)SwitchPattern(1);
+ }
  protected override void OnPaint(PaintEventArgs e){
   double t=clock.Elapsed.TotalMilliseconds;
   Draw(e.Graphics,ClientSize.Width,ClientSize.Height,pattern,t/1000.0);

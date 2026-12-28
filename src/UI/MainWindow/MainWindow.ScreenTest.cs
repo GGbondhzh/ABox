@@ -8,13 +8,18 @@ using Forms=System.Windows.Forms;
 
 namespace AWall {
 public partial class MainWindow {
- void BuildScreenTest(DiagnosticPage p){
-  p.Note("选定屏幕和图案后开始。方向键切换图案，Esc 或右键退出。按物理像素绘制，不更改分辨率、色彩或壁纸。");
-  var display=MediaChoice(p,"目标屏幕");var pattern=MediaChoice(p,"初始图案");
-  pattern.ItemsSource=ScreenPatterns.Names;pattern.SelectedIndex=0;
-  var result=p.Note("运动图案测量应用绘制和桌面合成的间隔。面板响应、坏点和漏光需目视判断。");
+ void BuildDisplayTests(DiagnosticPage p,bool allPatterns){
+  p.Note("选择目标屏幕。坏点测试用方向键、空格或左键切换纯色，观察固定亮点、暗点或色点。漏光测试请在暗处正视纯黑画面，观察边缘和四角。Esc 或右键退出。");
+  var display=MediaChoice(p,"目标屏幕");
+  ComboBox pattern=null;
+  if(allPatterns){
+   pattern=MediaChoice(p,"初始图案");
+   pattern.ItemsSource=ScreenPatterns.Names;pattern.SelectedIndex=0;
+  }
+  var result=p.Note(allPatterns?"运动图案测量应用绘制和桌面合成的间隔。面板响应、坏点和漏光需目视判断。":"测试需目视判断，不会改变屏幕亮度或分辨率。");
   Forms.Screen[] screens=null;
   Action refresh=delegate{
+   string prior=display.SelectedIndex<0?null:screens[display.SelectedIndex].DeviceName;
    screens=Forms.Screen.AllScreens.OrderBy(s=>s.DeviceName).ToArray();
    display.Items.Clear();
    foreach(var screen in screens){
@@ -23,24 +28,31 @@ public partial class MainWindow {
     display.Items.Add(screen.DeviceName.Replace(@"\\.\DISPLAY","屏幕 ")+(screen.Primary?" · 主屏":"")+"   "+bounds.Width+" × "+bounds.Height+"   ("+bounds.X+", "+bounds.Y+")   "+
      (hz==0?"刷新率未知":hz+" Hz"));
    }
-   if(display.Items.Count>0)display.SelectedIndex=0;
+   if(screens.Length>0)display.SelectedIndex=Math.Max(0,Array.FindIndex(screens,s=>s.DeviceName==prior));
   };
   refresh();
   ScreenPatterns test=null;
-  p.AddAction("全屏验屏",delegate{
-   if(testMode||test!=null||display.SelectedIndex<0||pattern.SelectedIndex<0)return;
+  Action<ScreenPatterns.TestMode> start=mode=>{
+   if(testMode||test!=null||display.SelectedIndex<0||(mode==ScreenPatterns.TestMode.All&&pattern.SelectedIndex<0))return;
    var selected=screens[display.SelectedIndex];
    if(!Forms.Screen.AllScreens.Any(s=>s.DeviceName==selected.DeviceName&&s.Bounds==selected.Bounds)){
     refresh();result.Text="布局已变化，请重新选择屏幕。";return;
    }
-   using(var view=new ScreenPatterns(selected,pattern.SelectedIndex)){
+   using(var view=new ScreenPatterns(selected,mode,pattern==null?0:pattern.SelectedIndex)){
     test=view;
     try{view.ShowDialog();result.Text=view.Result();}
     finally{test=null;refresh();}
    }
-  });
+  };
+  if(allPatterns)p.AddAction("全屏验屏",()=>start(ScreenPatterns.TestMode.All));
+  p.AddAction("坏点测试",()=>start(ScreenPatterns.TestMode.Pixels));
+  p.AddAction("漏光测试",()=>start(ScreenPatterns.TestMode.Bleed));
   p.AddAction("刷新屏幕",refresh);
+  p.OnLeave(delegate{if(test!=null&&!test.IsDisposed)test.Close();});
   p.Body.Children.Add(BoxDivider());
+ }
+ void BuildScreenTest(DiagnosticPage p){
+  BuildDisplayTests(p,true);
   p.Note("使用选定设备播放半秒 440 Hz 低振幅短音。请先确认音量合适，耳听判断方向。不会更改系统音量、静音或默认设备。");
   var output=MediaChoice(p,"音频输出设备");
   var status=p.Note("正在读取 WASAPI 输出…");
@@ -85,7 +97,7 @@ public partial class MainWindow {
   };
   reload=BoxButton("刷新输出设备",enumerate);buttons.Children.Add(reload);
   output.SelectionChanged+=delegate{changed();};enumerate();
-  p.OnLeave(delegate{cancel();if(test!=null&&!test.IsDisposed)test.Close();});
+  p.OnLeave(cancel);
  }
 }
 }
