@@ -43,6 +43,17 @@ function Export-ABoxNotices($Id, $Version, $Hash, $Entries) {
     } finally { $zip.Dispose(); $stream.Dispose() }
 }
 
+# The desktop updater may inherit a module path without Get-FileHash.
+function Get-ABoxStreamDigest([IO.Stream]$Stream) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($Stream)).Replace('-', '') }
+    finally { $sha.Dispose() }
+}
+function Get-ABoxFileDigest([string]$Path) {
+    $sourceStream = [IO.File]::OpenRead($Path)
+    try { return Get-ABoxStreamDigest $sourceStream }
+    finally { $sourceStream.Dispose() }
+}
 function Test-ABoxArchive($File, $Hashes) {
     $archive = [IO.Compression.ZipFile]::OpenRead($File)
     try {
@@ -54,7 +65,7 @@ function Test-ABoxArchive($File, $Hashes) {
             $seen[$key] = $true
             $stream = $entry.Open()
             try {
-                if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $Hashes[$key]) {
+                if ((Get-ABoxStreamDigest $stream) -ne $Hashes[$key]) {
                     throw "归档校验失败。$key"
                 }
             } finally { $stream.Dispose() }
@@ -135,13 +146,13 @@ try {
     try {
         foreach ($name in $files) {
             $file = Join-Path $stage $name
-            if ($name -eq 'bin/PresentMon/PresentMon.exe' -and (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne '809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A') {
+            $hashes[$name] = Get-ABoxFileDigest $file
+            if ($name -eq 'bin/PresentMon/PresentMon.exe' -and $hashes[$name] -ne '809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A') {
                 throw 'PresentMon x64 校验失败。'
             }
             if ($name -ne 'bin/PresentMon/PresentMon.exe' -and $name -like '*.exe' -and [Reflection.AssemblyName]::GetAssemblyName($file).ProcessorArchitecture -ne 'Amd64') {
                 throw "发行程序不是 x64。$name"
             }
-            $hashes[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
             $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, $name)
         }
     } finally { $archive.Dispose() }
@@ -150,7 +161,7 @@ try {
         [IO.File]::Replace($pending, $zipPath, [System.Management.Automation.Language.NullString]::Value)
     } else { [IO.File]::Move($pending, $zipPath) }
     Write-Host "已校验 $($files.Count) 个发行文件。版本 $revision"
-    Get-FileHash -LiteralPath $zipPath -Algorithm SHA256
+    [pscustomobject]@{ Algorithm = 'SHA256'; Hash = (Get-ABoxFileDigest $zipPath); Path = $zipPath }
 } finally {
     if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }
     $resolved = (Resolve-Path -LiteralPath $stage).ProviderPath
