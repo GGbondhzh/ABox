@@ -95,7 +95,7 @@ F05 的 `SpaceBrowser` 参考 [SpaceSniffer 的矩形图与筛选交互](https:/
 
 扫描时只把限定层数和节点数量的预览送回界面。完成后，`SpaceFilter` 在内存中筛选，`SpaceMap` 缓存多层矩形图并从内层向外命中。灰色合并项只用于绘图，明细保留每个文件。可选的目录监听合并变化，距上次扫描结束至少 15 秒才重新扫描。离开页面会取消任务并释放监听。仅主动比对相同内容时读取文件正文。
 
-F07 的 `DiskBenchmark` 参考 [CrystalDiskMark 的默认与 NVMe 配置](https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskMarkDlg.cpp#L377-L411)。只允许从界面选择本地卷并确认。`DiskBenchFile` 在创建前核对卷 GUID、盘符、容量和可用空间，保留 256 MiB 余量。新目录与文件使用关闭时删除的句柄。写满文件后，按线程重新打开同一个文件对象，使用 4 KiB 对齐缓冲区、[无缓存 I/O](https://learn.microsoft.com/en-us/windows/win32/fileio/file-buffering)和独立完成端口维持队列深度。取消后先收回在途请求，再释放缓冲区。
+F07 在 F04 磁盘健康页内以浮窗显示，优先匹配所选物理盘的盘符。关闭浮窗时取消正在执行的测速，保留健康页的选盘状态。F07 的 `DiskBenchmark` 参考 [CrystalDiskMark 的默认与 NVMe 配置](https://github.com/hiyohiyo/CrystalDiskMark/blob/bf00fa6c3b82e75a58e8cfc7cb043f76853aa28c/DiskMarkDlg.cpp#L377-L411)。只允许从界面选择本地卷并确认。`DiskBenchFile` 在创建前核对卷 GUID、盘符、容量和可用空间，保留 256 MiB 余量。新目录与文件使用关闭时删除的句柄。写满文件后，按线程重新打开同一个文件对象，使用 4 KiB 对齐缓冲区、[无缓存 I/O](https://learn.microsoft.com/en-us/windows/win32/fileio/file-buffering)和独立完成端口维持队列深度。取消后先收回在途请求，再释放缓冲区。
 
 每项先预热一次，实测按计时窗口内完成的请求计算吞吐、IOPS 和平均延迟。表格取吞吐最高的整轮，档案保留逐轮结果，按引擎、卷、负载和计时条件对比。外部 DiskSpd 报告单独比较，只读取所选文件。`app.update.status` 的 `benchmarking` 标志在清理完毕后解除。测速期间阻止更新重启，退出时先请求取消。
 
@@ -126,7 +126,7 @@ F07 的 `DiskBenchmark` 参考 [CrystalDiskMark 的默认与 NVMe 配置](https:
 
 F02 和配置单共用 `MemorySpecs`。保留 Windows 报告的厂商名，遇到缺失或编码时，按插槽、Bank 和料号唯一关联 [SMBIOS Type 17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0134_3.8.0.pdf#page=106) 的模组厂商 ID，解码常见 JEP106 编码。不会把同料号的不同插槽按返回顺序关联。参考时序按 DDR 类型、容量及完整料号匹配，当前收录[光威 24 GiB 6400 和 6800 两款](https://pakt.cc/files/KITS_4.00_2026_RU.pdf#page=110)。厂商冲突时略过，保留独立的固件速率与配置速率。
 
-“读取当前时序”仅在本机已有匹配的 AMD Ryzen Master SDK 3.0.0.3620 和运行中的 V29 驱动时提供。点击后，临时助手 `ABox.Sensors.exe --memory-timings` 经 UAC 授权，校验固定安装路径下 CLI 和两个 DLL 的哈希，调用四项只读查询。读取不完整时不推算。控制器时序只在本次 F02 结果及其复制文本中显示，不写入配置快照。主板服务、定时采样和自动刷新均不执行 CLI。
+“读取当前时序”仅在本机已有匹配的 AMD Ryzen Master SDK 3.0.0.3620 和运行中的 V29 驱动时提供。点击后，临时助手 `ABox.Sensors.exe --memory-timings` 经 UAC 授权，校验固定安装路径下 CLI 和两个 DLL 的哈希，调用四项只读查询。读取不完整时不推算。本次会话最近一次成功读取的主时序也显示在硬件监控的内存摘要中，不写入配置快照。主板服务、定时采样和自动刷新均不执行 CLI。
 
 ### 只读传感器助手
 

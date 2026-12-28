@@ -7,6 +7,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -191,18 +192,6 @@ public partial class MainWindow {
   var snapshots=BoxButton("导出与对比",()=>OpenDiagnostic("F01"));
   snapshots.Style=TryFindResource("PlainButton") as Style;Fg(snapshots,"Accent");
   DockPanel.SetDock(snapshots,Dock.Right);actions.Children.Add(snapshots);
-  var speed=BoxButton("磁盘测速",()=>OpenDiagnostic("F07"));
-  speed.Style=TryFindResource("PlainButton") as Style;Fg(speed,"Accent");
-  DockPanel.SetDock(speed,Dock.Right);actions.Children.Add(speed);
-  var space=BoxButton("磁盘占用",()=>OpenDiagnostic("F05"));
-  space.Style=TryFindResource("PlainButton") as Style;Fg(space,"Accent");
-  DockPanel.SetDock(space,Dock.Right);actions.Children.Add(space);
-  var health=BoxButton("磁盘健康",()=>OpenDiagnostic("F04"));
-  health.Style=TryFindResource("PlainButton") as Style;Fg(health,"Accent");
-  DockPanel.SetDock(health,Dock.Right);actions.Children.Add(health);
-  var memory=BoxButton("内存检测",()=>OpenDiagnostic("F02"));
-  memory.Style=TryFindResource("PlainButton") as Style;Fg(memory,"Accent");
-  DockPanel.SetDock(memory,Dock.Right);actions.Children.Add(memory);
   var title=BoxHeading("设备");title.Margin=new Thickness(0,0,14,0);actions.Children.Add(title);
   deviceSystem=BoxText("",12,"Muted");actions.Children.Add(deviceSystem);
   devices=new HardwareTable(this,actions);
@@ -222,7 +211,10 @@ public partial class MainWindow {
    used=window.BoxText("",12,"Muted");used.MinWidth=112;used.TextAlignment=TextAlignment.Right;
    Children.Add(letter);Children.Add(bar);Children.Add(percent);Children.Add(used);
    Background=Brushes.Transparent;Cursor=System.Windows.Input.Cursors.Hand;
-   MouseLeftButtonUp+=delegate{window.OpenDiagnostic("F05",letter.Text+"\\");};
+   Focusable=true;
+   Action open=()=>window.OpenDiagnostic("F05",letter.Text+"\\");
+   MouseLeftButtonUp+=(sender,e)=>{e.Handled=true;open();};
+   KeyDown+=(sender,e)=>{if(e.Key==Key.Enter||e.Key==Key.Space){e.Handled=true;open();}};
   }
   public void Update(VolumeSample volume){
    long bytes=volume.TotalBytes-volume.FreeBytes;
@@ -231,8 +223,20 @@ public partial class MainWindow {
    percent.Text=HardwareSampler.Percent(bar.Value);
    used.Text="已用 "+HardwareSampler.GiB(bytes);
    string info=letter.Text+"  "+used.Text+"  ·  可用 "+HardwareSampler.GiB(volume.FreeBytes)+"  ·  共 "+HardwareSampler.GiB(volume.TotalBytes);
-   ToolTip=info+"  ·  点击分析磁盘占用";AutomationProperties.SetName(bar,info);
+   ToolTip=info+"  ·  点击分析磁盘占用";AutomationProperties.SetName(bar,info);AutomationProperties.SetName(this,ToolTip.ToString());
   }
+ }
+ string currentTimings;
+ static string MemorySummary(MemoryModule[] modules,string timings){
+  var groups=modules.GroupBy(m=>new{m.Maker,m.Kind,m.Configured,m.RateUnit,m.Profile});
+  return String.Join(Environment.NewLine,groups.Select(group=>{
+   var m=group.First();
+   string maker=m.Maker.Contains("光威")?"光威":m.Maker;
+   string sizes=String.Join("+",group.Select(x=>x.Bytes==0?"?":(x.Bytes/1073741824.0).ToString("0.##")));
+   string spec=String.Join(" ",new[]{maker,sizes+" GiB",m.Kind}.Where(x=>!String.IsNullOrWhiteSpace(x)));
+   return spec+"   ·   当前 "+m.Rate(m.Configured)+"   ·   时序 "+(timings??"未读取")+
+    Environment.NewLine+"参考时序  "+(m.Profile.Length>0?m.Profile:"暂无资料");
+  }));
  }
  // Reuse the same labeled rows between samples, including after a device is unplugged.
  sealed class HardwareTable : StackPanel {
@@ -242,7 +246,7 @@ public partial class MainWindow {
    window=owner;
    Children.Add(header);
   }
-  public void Row(string label,string detail,IEnumerable<VolumeSample> volumes=null){
+  public void Row(string label,string detail,IEnumerable<VolumeSample> volumes=null,Action open=null,string hint=null){
    count++;
    if(count==Children.Count){
     var grid=new Grid();
@@ -256,10 +260,20 @@ public partial class MainWindow {
     name.LineStackingStrategy=text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
     AutomationProperties.SetLabeledBy(text,name);
     Grid.SetColumn(text,1);grid.Children.Add(text);
-    var row=new Border{Child=grid};
+    var row=new Border{Child=grid,Background=Brushes.Transparent};
+    row.MouseLeftButtonUp+=(sender,e)=>{
+     if(row.Tag is Action){e.Handled=true;((Action)row.Tag)();}
+    };
+    row.KeyDown+=(sender,e)=>{
+     if(row.Tag is Action&&(e.Key==Key.Enter||e.Key==Key.Space)){e.Handled=true;((Action)row.Tag)();}
+    };
+    row.MouseEnter+=delegate{if(row.Tag!=null)row.SetResourceReference(BackgroundProperty,"FieldBack");};
+    row.MouseLeave+=delegate{row.Background=Brushes.Transparent;};
     row.SetResourceReference(Border.BorderBrushProperty,"Line");Children.Add(row);
    }
    var item=(Border)Children[count];item.Visibility=Visibility.Visible;
+   item.Tag=open;item.ToolTip=hint;item.Focusable=open!=null;item.Cursor=open==null?null:Cursors.Hand;
+   if(open==null)item.Background=Brushes.Transparent;
    bool continuation=volumes!=null&&label.Length==0;
    item.BorderThickness=new Thickness(0,count==1||continuation?0:1,0,0);
    item.Padding=new Thickness(0,continuation?0:3,0,3);
@@ -282,9 +296,16 @@ public partial class MainWindow {
   }
   public void ShowDevices(DeviceConfiguration sheet,HardwareSample sample,DeviceInventory inventory){
    foreach(var row in sheet.Rows){
-    if(row.Key!=DeviceConfiguration.DiskLabel||sample.Disks.Count==0)Row(row.Key,row.Value);
-    else for(int i=0;i<sample.Disks.Count;i++)
-     Row(i==0?row.Key:"",sheet.DiskModels[i],inventory.VolumesFor(sample.Disks[i].Index,sample.Volumes));
+    if(row.Key=="内存"){
+     string summary=inventory.Modules.Length==0?row.Value:MemorySummary(inventory.Modules,window.currentTimings);
+     Row(row.Key,summary,null,()=>window.OpenDiagnostic("F02"),"点击查看内存配置与时序");
+    }else if(row.Key==DeviceConfiguration.DiskLabel&&sample.Disks.Count>0){
+     for(int i=0;i<sample.Disks.Count;i++){
+      var disk=sample.Disks[i];
+      Row(i==0?row.Key:"",sheet.DiskModels[i],inventory.VolumesFor(disk.Index,sample.Volumes),
+       ()=>window.OpenDiagnostic("F04",diskIdentity:disk.Identity),"点击查看磁盘健康与测速");
+     }
+    }else Row(row.Key,row.Value);
    }
    Finish();
   }

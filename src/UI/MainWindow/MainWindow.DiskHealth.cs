@@ -16,7 +16,9 @@ public partial class MainWindow {
   DiskReport selected;
   DateTime captured;
   bool hex=true;
-  public DiskHealthView(MainWindow owner){window=owner;}
+  readonly string initialIdentity;
+  public string[] TargetLetters{get{return selected==null?new string[0]:selected.Drive.Letters.ToArray();}}
+  public DiskHealthView(MainWindow owner,string identity=null){window=owner;initialIdentity=identity;}
   static string Ink(State status){
    return status==State.Good?"Accent":status==State.Caution?"ImageFore":status==State.Bad?"DangerFore":"Muted";
   }
@@ -46,7 +48,7 @@ public partial class MainWindow {
     button.PreviewKeyDown+=SwitchDisk;
     Selector.Children.Add(button);
    }
-   string identity=selected==null?null:selected.Drive.Disk.Identity;
+   string identity=selected==null?initialIdentity:selected.Drive.Disk.Identity;
    Select(reports.FirstOrDefault(r=>identity!=null&&r.Drive.Disk.Identity==identity)??reports[0]);
   }
   void SwitchDisk(object sender,KeyEventArgs args){

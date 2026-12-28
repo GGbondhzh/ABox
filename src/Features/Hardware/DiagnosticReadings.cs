@@ -14,6 +14,7 @@ internal sealed class DiagnosticReadings {
  public string Hint;
  public DeviceSnapshot Snapshot;
  public bool CanReadTimings;
+ public string CurrentTimings;
  public DiskReport[] Disks;
  public DateTime Time;
  Section Add(string title){
@@ -36,7 +37,7 @@ internal sealed class DiagnosticReadings {
    case "F02":
     var memory=DeviceInventory.Read(true);
     data.CanReadTimings=memory.Modules.Length>0&&RyzenTimings.Available();
-    data.Memory(memory,requestTimings&&data.CanReadTimings?RyzenTimings.Request():null);
+    data.Memory(memory,requestTimings&&data.CanReadTimings?RyzenTimings.Request(out data.CurrentTimings):null);
     break;
    case "F04":data.Drives(Nvme.Read());break;
    case "F09":data.Panels(PanelEdid.Read());break;

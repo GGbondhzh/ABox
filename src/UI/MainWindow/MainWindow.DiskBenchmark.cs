@@ -12,9 +12,50 @@ namespace AWall {
 public partial class MainWindow {
  CancellationTokenSource diskBenchmarkWork;
  bool exitAfterBenchmark;
- void BuildDiskBenchmark(DiagnosticPage page){
+ DiagnosticPage benchmarkPage;
+ Border benchmarkOverlay;
+ void CloseBenchmark(){
+  if(benchmarkPage==null)return;
+  var page=benchmarkPage;benchmarkPage=null;
+  page.Leave();
+  shellLayers.Children.Remove(benchmarkOverlay);benchmarkOverlay=null;
+  shellLayers.Children[0].IsEnabled=true;
+ }
+ void OpenBenchmark(string[] letters){
+  if(benchmarkPage!=null||selectedDiagnostic==null)return;
+  var page=new DiagnosticPage(this);
+  BuildDiskBenchmark(page,letters);
+  var content=new DockPanel();
+  var header=new DockPanel{Margin=new Thickness(0,0,0,12)};
+  var close=BoxButton("关闭",CloseBenchmark);
+  DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
+  var source=BoxButton("版本与来源",delegate{});
+  source.Margin=new Thickness(0,0,8,0);
+  DockPanel.SetDock(source,Dock.Right);header.Children.Add(source);
+  header.Children.Add(BoxText("磁盘测速",18,"Text",true));
+  DockPanel.SetDock(header,Dock.Top);content.Children.Add(header);
+  var description=DiagnosticText(DiagnosticCatalog.Current.Describe(DiagnosticCatalog.Current.features.Single(f=>f.id=="F07")));
+  description.Visibility=Visibility.Collapsed;page.Body.Children.Insert(0,description);
+  source.Click+=delegate{
+   bool show=description.Visibility!=Visibility.Visible;
+   description.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+   source.Content=show?"收起来源":"版本与来源";
+  };
+  var scroll=PageScroll(page.Body);scroll.Padding=new Thickness(0);content.Children.Add(scroll);
+  var card=BoxCard(content);card.MaxWidth=850;card.MaxHeight=690;
+  card.VerticalAlignment=VerticalAlignment.Center;card.Margin=new Thickness(22);
+  card.Resources[typeof(ComboBox)]=FindResource("DiagnosticChoice");
+  var overlay=new Border{Background=new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(108,0,0,0)),Child=card};
+  overlay.KeyDown+=(sender,e)=>{
+   if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;CloseBenchmark();}
+  };
+  benchmarkPage=page;benchmarkOverlay=overlay;
+  shellLayers.Children[0].IsEnabled=false;shellLayers.Children.Add(overlay);
+  overlay.Loaded+=delegate{close.Focus();};
+ }
+ void BuildDiskBenchmark(DiagnosticPage page,string[] letters){
   var history=new DiagnosticPage(this);
-  var view=new BenchmarkView(this,page,history.Body,BuildTestReports(history,"F07"));
+  var view=new BenchmarkView(this,page,letters,history.Body,BuildTestReports(history,"F07"));
   page.Body.Children.Add(view);page.Body.Children.Add(history.Body);
   history.Body.Visibility=Visibility.Collapsed;
   DevicesChanged+=view.RefreshTargets;
@@ -24,6 +65,7 @@ public partial class MainWindow {
  sealed class BenchmarkView : StackPanel {
   readonly MainWindow window;
   readonly DiagnosticPage page;
+  readonly string[] preferredLetters;
   readonly Action<string> selectSaved;
   readonly ComboBox count,size,volume,unit,profile,seconds,interval;
   readonly TextBlock status,readTitle,writeTitle;
@@ -39,8 +81,8 @@ public partial class MainWindow {
   bool refreshPending,loading;
   DiskBenchmark.Workload[] Profile {get{return profile.SelectedIndex==1?DiskBenchmark.Nvme:DiskBenchmark.Standard;}}
 
-  public BenchmarkView(MainWindow owner,DiagnosticPage visit,StackPanel history,Action<string> saved){
-   window=owner;page=visit;selectSaved=saved;
+  public BenchmarkView(MainWindow owner,DiagnosticPage visit,string[] letters,StackPanel history,Action<string> saved){
+   window=owner;page=visit;preferredLetters=letters;selectSaved=saved;
    var top=Columns(120,76,100,0,98);Children.Add(top);
    all=window.BoxButton("全部测速",delegate{
     if(job!=null)Stop();else Start(Enumerable.Range(0,8).ToArray());
@@ -171,7 +213,7 @@ public partial class MainWindow {
     tests[i].ToolTip=work.Description+"\n点击测试这一行的读取和写入";
     AutomationProperties.SetName(tests[i],work.Description);
    }
-   status.Text=loading?"正在列出可用的本地卷…":volume.SelectedItem==null?"没有可用的本地卷。":
+   status.Text=loading?"正在列出可用的本地卷…":volume.Items.Count==0?"没有可用的本地卷。":volume.SelectedItem==null?"当前磁盘没有匹配的可测速卷，请手动选择目标卷。":
     "点行名、列名或单个格子可分项测试。每项先预热一轮，显示吞吐量最高的完整一轮。";
    Controls();Render(-1);
   }
@@ -184,7 +226,9 @@ public partial class MainWindow {
     var list=await Task.Run(()=>BenchVolume.List());
     if(request!=enumeration||!page.Active)return;
     var same=list.FirstOrDefault(v=>last!=null&&v.Volume==last.Volume&&v.Root==last.Root&&v.Capacity==last.Capacity);
-    volume.ItemsSource=list;volume.SelectedItem=same??list.FirstOrDefault();
+    var preferred=preferredLetters==null?list.FirstOrDefault():
+     list.FirstOrDefault(v=>preferredLetters.Contains(v.Root.Substring(0,2),StringComparer.OrdinalIgnoreCase));
+    volume.ItemsSource=list;volume.SelectedItem=same??preferred;
     loading=false;
     if(same==null)Reset();else Controls();
    }catch(Exception e){

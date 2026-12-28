@@ -30,9 +30,10 @@ public partial class MainWindow {
   RegisterTools();RegisterScenes();RegisterUpdateCommands();RegisterDiagnostics();
  }
  void OpenBoxPage(string name){Run("app.page",new CommandArgs().Set("name",name));}
+ readonly Grid shellLayers=new Grid();
  void BuildBoxShell(FrameworkElement wall){
   views.Add("wallpaper",wall);views.Add("settings",BuildSettings());
-  var shell=new DockPanel();Content=shell;
+  var shell=new DockPanel();shellLayers.Children.Add(shell);Content=shellLayers;
   var rail=new DockPanel{Width=150,Margin=new Thickness(12,0,12,16)};
   DockPanel.SetDock(rail,Dock.Left);shell.Children.Add(rail);
   var brand=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(12,23,0,25)};

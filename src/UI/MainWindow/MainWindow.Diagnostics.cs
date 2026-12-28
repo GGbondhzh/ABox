@@ -94,11 +94,14 @@ public partial class MainWindow {
   Action refresh=delegate{
    groups.Children.Clear();
    string query=filter.Text.Trim();
+   Func<DiagnosticCatalog.Feature,bool> matches=f=>query.Length==0||
+    (f.group+f.title+f.id).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||
+    catalog.Sources(f).Any(s=>(s.rel+s.name).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
+   bool speedMatch=matches(catalog.features.Single(f=>f.id=="F07"));
    foreach(var group in catalog.features.GroupBy(f=>f.group)){
     var links=new UniformGrid{Columns=2,Margin=new Thickness(-4,0,-4,-4)};
     foreach(var f in group){
-     if(query.Length!=0&&(f.group+f.title+f.id).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0&&
-       !catalog.Sources(f).Any(s=>(s.rel+s.name).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0))continue;
+     if(f.id=="F07"||(!matches(f)&&!(f.id=="F04"&&speedMatch)))continue;
      var entry=BoxButton("",()=>OpenDiagnostic(f.id));
      entry.Style=TryFindResource("PlainButton") as Style;entry.Margin=new Thickness(4);
      entry.Padding=new Thickness(12,10,12,10);entry.HorizontalContentAlignment=HorizontalAlignment.Stretch;
@@ -120,12 +123,15 @@ public partial class MainWindow {
   return diagnosticHost;
  }
  void CloseDiagnostic(){
+  CloseBenchmark();
   if(selectedDiagnostic==null)return;
   var previous=selectedDiagnostic;selectedDiagnostic=null;previous.Leave();
   diagnosticHost.Content=diagnosticList;
   ((ScrollViewer)views["diagnostics"]).ScrollToVerticalOffset(diagnosticOffset);
  }
- void OpenDiagnostic(string id,string volume=null){
+ void OpenDiagnostic(string id,string volume=null,string diskIdentity=null){
+  bool benchmark=id=="F07";
+  if(benchmark)id="F04";
   var catalog=DiagnosticCatalog.Current;
   var feature=catalog.features.Single(f=>f.id==id);
   GoToPage("diagnostics");
@@ -150,14 +156,14 @@ public partial class MainWindow {
   diagnosticHost.Content=content;scroll.ScrollToTop();
   try{
    switch(id){
-    case "F01":case "F02":case "F04":case "F09":case "F13":BuildDeviceDiagnostics(page,id);break;
+    case "F01":case "F02":case "F04":case "F09":case "F13":BuildDeviceDiagnostics(page,id,diskIdentity);break;
     case "F03":case "F08":case "F10":BuildMediaDiagnostics(page,id);break;
     case "F05":new SpaceBrowser(this,page,volume);break;
     case "F06":case "F15":BuildStorageDiagnostics(page,id);break;
     case "F14":BuildToolCatalog(page,id);break;
-    case "F07":BuildDiskBenchmark(page);break;
     default:throw new ArgumentException(id);
    }
+   if(benchmark)OpenBenchmark(null);
   }catch(Exception e){if(testMode)throw;page.Note("无法打开此项。"+e.GetBaseException().Message);}
  }
 }

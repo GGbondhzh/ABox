@@ -128,7 +128,8 @@ public partial class MainWindow {
      throw new InvalidOperationException(id+" "+status.Text);
    }
    if(i==7){
-    var view=TestElements<BenchmarkView>(selectedDiagnostic.Body).Single();
+    if(benchmarkPage==null)throw new InvalidOperationException("Benchmark overlay missing");
+    var view=TestElements<BenchmarkView>(benchmarkPage.Body).Single();
     var choices=TestElements<ComboBox>(view).ToArray();
     Func<string,ComboBox> choice=hint=>choices.Single(c=>Object.Equals(c.ToolTip,hint));
     var profile=choice("测试配置");var unit=choice("显示单位");
@@ -150,7 +151,7 @@ public partial class MainWindow {
      throw new InvalidOperationException("Benchmark NVMe profile or unit not applied");
     var history=TestElements<Button>(view).Single(b=>Object.Equals(b.Content,"导入与历史"));
     history.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    if(!Object.Equals(history.Content,"收起历史")||!TestElements<Button>(selectedDiagnostic.Body).Any(b=>Object.Equals(b.Content,"导入预览")))
+    if(!Object.Equals(history.Content,"收起历史")||!TestElements<Button>(benchmarkPage.Body).Any(b=>Object.Equals(b.Content,"导入预览")))
      throw new InvalidOperationException("DiskSpd report history missing");
     history.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     profile.SelectedIndex=0;unit.SelectedIndex=0;
@@ -178,6 +179,22 @@ public partial class MainWindow {
       fullHeight=Math.Min(4096,fullHeight+(int)Math.Ceiling(((ScrollViewer)views["diagnostics"]).ScrollableHeight));
       panel.Measure(new Size(1120,fullHeight));panel.Arrange(new Rect(0,0,1120,fullHeight));panel.UpdateLayout();
       SaveToolboxFrame(panel,1120,fullHeight,Path.Combine(dir,"F04-light.png"));
+      var letters=view.TargetLetters;
+      var speed=TestElements<Button>(selectedDiagnostic.Body).Single(b=>Object.Equals(b.Content,"磁盘测速"));
+      speed.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      panel.Measure(new Size(1120,710));panel.Arrange(new Rect(0,0,1120,710));panel.UpdateLayout();
+      var target=TestElements<ComboBox>(benchmarkPage.Body).Single(c=>Object.Equals(c.ToolTip,"目标卷、已用比例和容量"));
+      var wait=new DispatcherFrame();
+      var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+      var elapsed=System.Diagnostics.Stopwatch.StartNew();
+      timer.Tick+=delegate{if(target.IsEnabled||elapsed.ElapsedMilliseconds>6000)wait.Continue=false;};
+      timer.Start();try{Dispatcher.PushFrame(wait);}finally{timer.Stop();}
+      var expected=target.Items.OfType<BenchVolume>().FirstOrDefault(v=>letters.Contains(v.Root.Substring(0,2)));
+      if(!target.IsEnabled||target.SelectedItem!=expected)throw new InvalidOperationException("Wrong disk benchmark target");
+      panel.UpdateLayout();SaveToolboxFrame(panel,1120,710,Path.Combine(dir,"F07-light.png"));
+      TestElements<Button>(benchmarkOverlay).Single(b=>Object.Equals(b.Content,"关闭")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+      if(benchmarkPage!=null||!speed.IsEnabled||!letters.SequenceEqual(view.TargetLetters))throw new InvalidOperationException("Lost disk after closing overlay");
+      log.AppendLine("OK disk health to benchmark and back "+String.Join(",",letters));
       Resources.MergedDictionaries[0]=Theme.Palette(true,false);
       ((Panel)panel).Background=(Brush)FindResource("WindowBg");
       panel.Measure(new Size(960,580));panel.Arrange(new Rect(0,0,960,580));panel.UpdateLayout();
@@ -191,7 +208,7 @@ public partial class MainWindow {
     SaveToolboxFrame(panel,960,580,Path.Combine(dir,"version.png"));
    }
    var page=selectedDiagnostic;CloseDiagnostic();
-   if(page.Active||diagnosticHost.Content!=diagnosticList)throw new InvalidOperationException("Cannot leave "+id);
+   if(page.Active||benchmarkPage!=null||diagnosticHost.Content!=diagnosticList)throw new InvalidOperationException("Cannot leave "+id);
    log.AppendLine("OK "+id+" "+feature.title+" + "+feature.samples.Length+" sources");
   }
  }
@@ -251,6 +268,9 @@ public partial class MainWindow {
   var first=new DiskReport(new Nvme.Drive{Disk=new DiskSample{Name="A",Identity="one"},Failure="unavailable"});
   var second=new DiskReport(new Nvme.Drive{Disk=new DiskSample{Name="B",Identity="two"},Serial="serial-test",
    Data=Nvme.Parse(new byte[512])});
+  var direct=new DiskHealthView(this,"two");
+  direct.Show(new[]{first,second},DateTime.Now);
+  if(!TestElements<TextBlock>(direct).Any(t=>t.Text=="B"))throw new InvalidOperationException("Wrong initial disk");
   var view=new DiskHealthView(this);
   Func<string,bool> contains=value=>TestElements<TextBlock>(view).Any(t=>t.Text==value);
   view.Show(new[]{first,second},DateTime.Now);
@@ -476,6 +496,12 @@ public partial class MainWindow {
      !copy.Contains("显示器\tDisplay 1"+Environment.NewLine+"\tDisplay 2")||!copy.Contains("声卡\t—")||
      copy.Contains("120 W")||copy.Contains("53 °C")||copy.Contains("C:")||copy.Contains("%"))
    throw new InvalidOperationException("Invalid device configuration");
+  var modules=Enumerable.Range(0,2).Select(i=>new MemoryModule{Maker="Gloway 光威",Bytes=24UL<<30,Kind="DDR5",
+   Configured=6000,RateUnit="MT/s",Profile="6400 MT/s · 32-39-39-102"}).ToArray();
+  var compact=MemorySummary(modules,null).Split('\n');
+  if(compact.Length!=2||!compact[0].Contains("光威 24+24 GiB DDR5")||!compact[0].Contains("6000 MT/s")||
+     !compact[0].Contains("未读取")||!compact[1].Contains(modules[0].Profile)||
+     !MemorySummary(modules,"30-38-38-76").Contains("时序 30-38-38-76"))throw new InvalidOperationException("Invalid memory summary");
   var table=new HardwareTable(this,BoxHeading("设备"));
   table.ShowDevices(sheet,sample,inventory);
   var bars=TestElements<ProgressBar>(table).ToArray();

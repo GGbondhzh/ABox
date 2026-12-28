@@ -74,13 +74,14 @@ internal static class RyzenTimings {
   if(result<0x40000000||Pack(cl,rcd,rp,ras)!=result)return null;
   return cl+"-"+rcd+"-"+rp+"-"+ras;
  }
- internal static string Request(){
+ internal static string Request(out string timings){
+  timings=null;
   var start=new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ABox.Sensors.exe"),"--memory-timings"){
    WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory,UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden};
   try{
    using(var child=Process.Start(start)){
     if(!child.WaitForExit(35000))return "读取超时";
-    string timings=Unpack(child.ExitCode);
+    timings=Unpack(child.ExitCode);
     return timings==null?"未读到完整时序，请检查 AMD SDK 和 BIOS 支持":timings+"  ·  AMD Ryzen Master";
    }
   }catch(Win32Exception e){return e.NativeErrorCode==1223?"已取消授权":"无法启动只读助手";}

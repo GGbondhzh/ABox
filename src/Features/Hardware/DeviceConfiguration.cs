@@ -3,8 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 namespace AWall {
-// A configuration sheet contains specifications only. Keep the same category order
-// and line breaks for the view and plain-text copy, independent of live readings.
+// Copies and snapshots keep the full specifications. The hardware view compacts memory separately.
 internal sealed class DeviceConfiguration {
  public const string DiskLabel="硬盘";
  public readonly string[] DiskModels;

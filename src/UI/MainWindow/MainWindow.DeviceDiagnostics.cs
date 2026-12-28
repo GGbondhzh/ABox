@@ -14,10 +14,10 @@ using Microsoft.Win32;
 namespace AWall {
 public partial class MainWindow {
  bool memoryTimingBusy;
- void BuildDeviceDiagnostics(DiagnosticPage p,string id){
+ void BuildDeviceDiagnostics(DiagnosticPage p,string id,string diskIdentity=null){
   var statusLine=p.Note("正在读取设备…");
   var result=new StackPanel();p.Body.Children.Add(result);
-  var disks=id=="F04"?new DiskHealthView(this):null;
+  var disks=id=="F04"?new DiskHealthView(this,diskIdentity):null;
   if(disks!=null)p.LeadActions(disks.Selector);
   var diff=p.Output("");diff.Visibility=Visibility.Collapsed;
   var details=p.Output("");details.Visibility=Visibility.Collapsed;
@@ -38,6 +38,7 @@ public partial class MainWindow {
    statusLine.Text=requestTimings?"正在等待授权并读取内存控制器时序…":"正在读取设备…";statusLine.Visibility=Visibility.Visible;
    try{
     data=await Task.Run(()=>DiagnosticReadings.Read(id,requestTimings));
+    if(data.CurrentTimings!=null)currentTimings=data.CurrentTimings;
     if(!p.Active)return;
     if(timingButton!=null)timingButton.Visibility=data.CanReadTimings?Visibility.Visible:Visibility.Collapsed;
     statusLine.Text=data.Time.ToString("yyyy-MM-dd HH:mm:ss")+"   ·   "+data.Hint;
@@ -67,7 +68,9 @@ public partial class MainWindow {
     }
     foreach(var action in actions)action.IsEnabled=true;
    }catch(Exception e){
-    if(p.Active){statusLine.Text="读取设备失败。"+e.GetBaseException().Message;actions[0].IsEnabled=true;}
+    if(p.Active){statusLine.Text="读取设备失败。"+e.GetBaseException().Message;actions[0].IsEnabled=true;
+     if(disks!=null)actions[2].IsEnabled=true;
+    }
    }finally{
     if(requestTimings)memoryTimingBusy=false;
     busy=false;
@@ -90,10 +93,11 @@ public partial class MainWindow {
    Clipboard.SetText(data.ToString());SetStatus("已复制到剪贴板。");
   }));
   if(disks!=null){
+   actions.Add(p.AddAction("磁盘测速",()=>OpenBenchmark(disks.TargetLetters)));
    actions[0].ToolTip="刷新磁盘信息 (F5)";
    actions[1].ToolTip="复制所有磁盘的健康信息和 SMART 属性，不含序列号";
    KeyEventHandler reload=delegate(object sender,KeyEventArgs e){
-    if(e.Key!=Key.F5||Keyboard.Modifiers!=ModifierKeys.None||!p.Body.IsVisible)return;
+    if(e.Key!=Key.F5||Keyboard.Modifiers!=ModifierKeys.None||!p.Body.IsVisible||benchmarkPage!=null)return;
     e.Handled=true;if(!busy)refresh();
    };
    PreviewKeyDown+=reload;p.OnLeave(()=>PreviewKeyDown-=reload);
