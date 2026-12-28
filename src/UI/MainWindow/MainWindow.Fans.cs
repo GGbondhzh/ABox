@@ -276,7 +276,7 @@ public partial class MainWindow {
    FanConflict.Check(false);
    bool pump=group.Any(a=>FanPort.IsPump(a.Channel));
    bool authorized=automatic?FanClient.UseInstalledService(group):FanClient.Authorized(group);
-   bool pwmConfirmed=group.All(a=>fanSettings.Verified(a.Channel));
+   bool pwmConfirmed=group.All(a=>a.Calibrated);
    Func<Task> start=()=>StartFanTrial(group,draft,automatic,pwmConfirmed,token);
    Func<bool> ready=()=>!token.IsCancellationRequested&&fanClient.Running&&FanContext(draft,automatic,pwmConfirmed);
    // Automatic startup never enters the setup or confirmation dialog.
@@ -293,7 +293,8 @@ public partial class MainWindow {
     if(!VerifyControl("验证风扇调速",
      FanName()+" · "+names+"\n\n请确认每路仅直连一台匹配的四针设备，BIOS 已设 PWM，其他调速已关闭。接线不明或使用集线器请取消。"+caution+
      (authorized?"":"\n\n开始测试将请求 Windows 授权，安装或更新上述接口的按需调速服务。可在设置中卸载。")+
-     "\n\n将暂停监控并全速校准。"+(pump?"水泵会短暂降至 90%，再恢复全速。":"风扇全速约 5 秒。"),
+     "\n\n已验证接口直接按曲线调速。"+(group.Any(a=>!a.Calibrated&&!FanPort.IsPump(a.Channel))?"新风扇全速校准约 5 秒。":"")+
+     (group.Any(a=>!a.Calibrated&&FanPort.IsPump(a.Channel))?"新水泵会短暂降至 90%，再恢复全速。":""),
      (authorized?"":"请按 Windows 提示授权。")+"请观察各路转速。","上述 "+group.Length+" 路设备的转速都按预期变化了吗？",
      attempt,async delegate{
       if(!authorized)await ConfigureFanService(FanApproval.Mask(group));

@@ -8,14 +8,16 @@ namespace AWall {
 internal sealed class FanApproval {
  public readonly int Channel;
  public readonly FanCurve Curve;
- public FanApproval(int channel,FanCurve curve){Channel=channel;Curve=curve;}
+ public readonly bool Calibrated;
+ public FanApproval(int channel,FanCurve curve,bool calibrated=false){Channel=channel;Curve=curve;Calibrated=calibrated;}
  public static int Mask(FanApproval[] group){return group.Aggregate(0,(mask,a)=>mask|(1<<(a.Channel-1)));}
  public bool Valid(int channel,FanCurve curve,bool confirmedPwm,bool unavailable){
   return !unavailable&&confirmedPwm&&FanPort.ValidChannel(Channel)&&Channel==channel&&
    Curve!=null&&Curve[0]>=FanCurve.MinimumFor(channel)&&Object.ReferenceEquals(Curve,curve);
  }
  public static string Encode(FanApproval[] group){
-  return "CONFIRM PWM "+String.Join(" ",group.Select(a=>a.Channel.ToString(CultureInfo.InvariantCulture)+" "+a.Curve));
+  // Unmarked channels always require calibration. R applies only to this exact role.
+  return "CONFIRM PWM "+String.Join(" ",group.Select(a=>(a.Calibrated?"R":"")+a.Channel.ToString(CultureInfo.InvariantCulture)+" "+a.Curve));
  }
  // Live revisions contain only the points, in the original approval order.
  public static string Points(FanApproval[] group){return String.Join(" ",group.Select(a=>a.Curve.ToString()));}
@@ -37,12 +39,14 @@ internal sealed class FanApproval {
   var result=new FanApproval[fields.Length/2-1];
   for(int i=0;i<result.Length;i++){
    int ch;
-   if(!Int32.TryParse(fields[2+i*2],NumberStyles.None,CultureInfo.InvariantCulture,out ch)||!FanPort.ValidChannel(ch))return null;
+   string role=fields[2+i*2];
+   bool calibrated=role.StartsWith("R",StringComparison.Ordinal);
+   if(!Int32.TryParse(calibrated?role.Substring(1):role,NumberStyles.None,CultureInfo.InvariantCulture,out ch)||!FanPort.ValidChannel(ch))return null;
    var port=layout.Find(ch);
    var curve=FanCurve.Parse(fields[3+i*2]);
    if(port==null||curve==null||curve[0]<FanCurve.MinimumFor(ch)||
       result.Take(i).Any(a=>layout.Find(a.Channel).DutyId==port.DutyId))return null;
-   result[i]=new FanApproval(ch,curve);
+   result[i]=new FanApproval(ch,curve,calibrated);
   }
   return result;
  }

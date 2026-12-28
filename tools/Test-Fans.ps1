@@ -273,7 +273,42 @@ class FanTests : IFanDevice,IFanOutput {
    ()=>{hot.Tick++;return true;},hot.Messages.Add,()=>hot.Tick==6?"20,20,20,100":null);
   Check(hot.Messages.Contains("APPLIED 20,20,20,100")&&hot.Duty==100&&hot.Restores==1);
  }
+ static void ResumeTests(){
+  foreach(string mode in new[]{"silent","balanced","performance","custom"}){
+   var bank=new Bank();
+   var group=bank.Fans.Select(f=>new FanApproval(f.Channel,mode=="custom"?
+    FanCurve.Parse(f.Channel==6?"91,93,95,100":"20,28,60,100"):FanCurve.Preset(mode,f.Channel),true)).ToArray();
+   bank.Run(mode,false,group);
+   Check(bank.Events[1].StartsWith("RUN ")&&!bank.Events.Any(e=>e.StartsWith("CAL ")));
+   for(int i=0;i<group.Length;i++)Check(bank.Fans[i].History.Single()==group[i].Curve.Target(55));
+  }
+  var mixed=new Bank();
+  mixed.Run("balanced",false,mixed.Fans.Select(f=>new FanApproval(f.Channel,FanCurve.Preset("balanced",f.Channel),f.Channel!=1)).ToArray());
+  Check(mixed.Fans[0].History.Single()==65&&mixed.Fans[1].History.Single()==95&&mixed.Fans[2].History.First()==100);
+  Check(mixed.Events.Count(e=>e.StartsWith("CAL "))==5);
+  var pump=new FanTests(FanPort.Pump);
+  bool pumpStopped=false;
+  try{
+   FanSession.Run(pump,new[]{new FanApproval(6,FanCurve.Preset("balanced",6),true)},()=>pump.Tick<4,
+    ()=>{pump.Tick++;pump.NoRpmChange=true;return true;},pump.Messages.Add);
+  }catch(InvalidOperationException){pumpStopped=true;}
+  Check(pumpStopped&&pump.Tick==1&&pump.History.Single()==95&&pump.Restores==1);
+  var low=new FanApproval(1,FanCurve.Parse("20,20,40,100"),true);
+  foreach(var fan in new[]{new FanTests(1){Duty=100,Temperature=t=>85},new FanTests(1){Temperature=t=>t<2?40:85},
+   new FanTests(1){StallAtMinimum=true},new FanTests(1){InitialDutyUnavailable=true,NullDuty=true},
+   new FanTests(1){InitialDutyUnavailable=true,NullDuty=true,AfterWrong=true}}){
+   bool failed=false;
+   try{FanSession.Run(fan,new[]{low},()=>fan.Tick<14,()=>{fan.Tick++;return true;},fan.Messages.Add);}
+   catch(InvalidOperationException){failed=true;}
+   Check(failed==(fan.StallAtMinimum||fan.AfterWrong)&&fan.Restores==1);
+   Check(fan.History.First()==low.Curve.Target(fan.Temperature(0)));
+   if(!failed)Check(fan.History.Last()==low.Curve.Target(fan.Temperature(13)));
+  }
+  foreach(string bad in new[]{"R","RR1","R0","R99","R6","R1 20,20,40,100 1"})
+   Check(FanApproval.Decode("CONFIRM PWM "+bad+" 20,20,40,100",FanLayout.Mortar)==null);
+ }
  static void GroupTests(){
+  ResumeTests();
   LiveEditTests();
   RevisionTests();
   var all=new Bank{Fans=FanLayout.Mortar.Ports.Where(p=>p.Channel!=0).Select(p=>new FanTests(p.Channel)).ToArray()};

@@ -112,14 +112,14 @@ internal sealed class FanSettings:ControlSettings {
   if(rpm<250||rpm>=20000)return rpm==0?"未接或停转":"转速异常";
   if(!duty.HasValue)return layout.Ite?null:"无占空比读数";
   if(!(duty>0&&duty<=100))return "占空比异常";
-  if(!FanPort.IsPump(ch)&&duty>85)return "当前占空比过高";
+  if(!Verified(ch)&&!FanPort.IsPump(ch)&&duty>85)return "当前占空比过高";
   return null;
  }
  internal FanApproval[] Plan(FanLayout layout,SensorPacket sample,bool resume=false){
   if(layout==null||layout.Mismatch(sample)||(resume&&(!Enabled||!Confirmed)))return new FanApproval[0];
   // Selection scopes editing only. Never silently expand or shrink an approved startup group.
   var group=layout.Ports.Where(port=>resume?(ResumeMask&Bit(Role(port)))!=0&&!FixedPump(Role(port)):Skip(layout,port,sample)==null)
-   .Select(port=>new FanApproval(Role(port),For(Role(port)))).ToArray();
+   .Select(Role).Select(ch=>new FanApproval(ch,For(ch),Verified(ch))).ToArray();
   return resume&&FanApproval.Mask(group)!=ResumeMask?new FanApproval[0]:group;
  }
  internal bool Verified(int ch){return (VerifiedChannels&Bit(ch))!=0;}

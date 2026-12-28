@@ -49,7 +49,7 @@ internal sealed class FanRevisions {
  public void Queue(Func<int,FanCurve> curve,int selected=0){
   // Keep other edits that may already be queued or waiting for an acknowledgement.
   if(selected!=0&&!latest.Any(a=>a.Channel==selected))throw new InvalidOperationException("此接口未接管。");
-  var group=latest.Select(a=>selected==0||a.Channel==selected?new FanApproval(a.Channel,curve(a.Channel)):a).ToArray();
+  var group=latest.Select(a=>selected==0||a.Channel==selected?new FanApproval(a.Channel,curve(a.Channel),a.Calibrated):a).ToArray();
   if(FanApproval.Revision(FanApproval.Points(group),current)==null)throw new InvalidOperationException("曲线超出范围。");
   latest=group;
  }

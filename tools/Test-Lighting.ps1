@@ -96,10 +96,12 @@ public class LightingOffline {
   f.Selected=1;
   Check(f.Draft.Name=="custom"&&f.Draft.ToString()==FanCurve.Preset("performance",1).ToString());
   Check(f.Edit(1,0,57)&&f.PortProfiles[0]==null&&f.For(1)[0]==57&&f.For(2)[0]==56);
+  Check(f.Plan(layout,data).All(a=>!a.Calibrated));
   f.Accept(f.Plan(layout,data));
   var saved=f.Encode();
   f=ControlSettings.Read<FanSettings>(saved,board);
   Check(f.Selected==0&&f.Enabled&&f.Confirmed&&f.Plan(layout,null,true).Select(a=>a.Channel).SequenceEqual(channels));
+  Check(f.Plan(layout,null,true).All(a=>a.Calibrated)&&f.Plan(layout,data).All(a=>a.Calibrated));
   f.PumpMonitorOnly(FanPort.Pump,true);
   Check(!f.Enabled&&!f.Verified(FanPort.Pump)&&f.Plan(layout,null,true).Length==0);
   f.Choose("balanced");f.PumpMonitorOnly(FanPort.Pump,false);
@@ -110,6 +112,7 @@ public class LightingOffline {
   Check(f.Enabled&&f.FixedPump(FanPort.Pump)&&f.Plan(layout,null,true).Length==3);
   f.Choose("custom");f.PumpMonitorOnly(FanPort.Pump,false);
   Check(!f.Verified(FanPort.Pump)&&f.Plan(layout,data).Length==4&&f.Plan(layout,null,true).Length==3);
+  Check(f.Plan(layout,data).All(a=>a.Calibrated==(a.Channel!=FanPort.Pump)));
   f.Custom[5]="50,60,75,100";Check(!f.Valid);
   f=ControlSettings.Read<FanSettings>("{\"Curve\":\"48,56,70,100\",\"Single\":true,\"Channel\":2,\"Enabled\":true}","legacy");
   Check(f.Mode=="custom"&&f.For(2)[0]==48&&!f.Enabled);

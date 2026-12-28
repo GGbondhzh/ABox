@@ -17,7 +17,7 @@ internal static class FanInstallation {
  internal const string Name="ABoxFans",Reader="ABox.Service.exe",Setup="ABox.FanSetup.exe",Policy="channels.ini";
  // Only bump for releases that require a new privileged worker. The original
  // service had no explicit assembly version and reports 0.0.0.0.
- internal const string ServiceVersion="1.0.0.0";
+ internal const string ServiceVersion="1.1.0.0";
  internal const string Backup=Reader+".previous";
  static readonly Version Required=new Version(ServiceVersion);
  internal static string DirectoryPath {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ABox Fans");}}

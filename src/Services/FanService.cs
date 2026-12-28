@@ -37,7 +37,7 @@ internal static class FanSession {
  // Each output has its own feedback, minimum duty and calibration state.
  sealed class Track {
   readonly IFanOutput device;
-  readonly bool pump;
+  readonly bool pump,calibrated;
   bool startedWithoutDuty;
   int previous,misses;
   double initialRpm,fullRpm,lastRpm=-1,lastDuty=-1;
@@ -45,7 +45,7 @@ internal static class FanSession {
   internal int Target,Floor;
   internal Track(IFanOutput output,FanApproval approval){
    if(approval.Channel!=output.Channel)throw new InvalidOperationException("接口顺序不匹配");
-   device=output;pump=FanPort.IsPump(output.Channel);
+   device=output;pump=FanPort.IsPump(output.Channel);calibrated=approval.Calibrated;
   }
   internal bool FeedbackChanged(){
    bool changed=lastRpm!=device.Rpm||lastDuty!=device.Duty;
@@ -57,14 +57,14 @@ internal static class FanSession {
    // Match SensorPacket's upper bound for plausible readings, excluding the 0x7F sentinel.
    if(!(cpu>=5&&cpu<=125))throw new InvalidOperationException("CPU 温度缺失或异常");
    // In automatic mode IT87XX exposes a named Control with a null Value.
-   // Permit only the first full-speed trial. Never fabricate a duty reading.
+   // Require feedback matching the first command on the next sample.
    bool autoStart=tick==0&&device.InitialDutyUnavailable&&double.IsNaN(duty);
    if(!(rpm>=250&&rpm<20000&&(autoStart||(duty>0&&duty<=100))))throw new InvalidOperationException("转速过低或反馈丢失");
-   if(tick==1&&startedWithoutDuty&&duty<98)throw new InvalidOperationException("未收到全速 PWM 反馈，停止接管。");
+   if(tick==1&&startedWithoutDuty&&Math.Abs(duty-previous)>2)throw new InvalidOperationException("未收到预期 PWM 反馈，停止接管。");
    if(tick==0){
     if(!FanPort.ValidChannel(device.Channel)||curve[0]<FanCurve.MinimumFor(device.Channel))
      throw new InvalidOperationException("接口或曲线无效");
-    if(pump?cpu>=65:(duty>85||cpu>=75))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
+    if(!calibrated&&(pump?cpu>=65:(duty>85||cpu>=75)))throw new InvalidOperationException("温度或原始占空比过高，暂不校准");
     startedWithoutDuty=autoStart;
     // The firmware's output at takeover is not a measured stall threshold.
     Floor=FanCurve.MinimumFor(device.Channel);
@@ -72,8 +72,11 @@ internal static class FanSession {
    }
    // A pump at 100% has no upward headroom. Only after explicit pump
    // approval, verify a small reduction AND a return to full speed.
-   Calibrating=tick<(pump?11:5);
-   if(pump){
+   Calibrating=!calibrated&&tick<(pump?11:5);
+   if(calibrated){
+    // Keep pump drop detection without forcing a full-speed reference run.
+    if(pump&&rpm<initialRpm*.75)throw new InvalidOperationException("水泵转速异常下降");
+   }else if(pump){
     if(tick==4){
      if(duty<98||rpm<initialRpm*.9||cpu>=65)throw new InvalidOperationException("水泵全速或温度检查未通过");
      fullRpm=rpm;
@@ -90,7 +93,7 @@ internal static class FanSession {
     if(misses>=3)throw new InvalidOperationException("目标和反馈不符，可能有其他软件正在调速");
    }
    if(Calibrating)Target=pump&&tick>=4&&tick<8?FanCurve.PumpMinimum:100;
-   else if(edited)Target=Math.Max(Floor,curve.Target(cpu));
+   else if(tick==0||edited)Target=Math.Max(Floor,curve.Target(cpu));
    else if(periodic)Target=curve.Next(cpu,previous,Floor);
    // Extra samples may raise other outputs, but must not accelerate their cooldown.
    else Target=Math.Max(previous,curve.Target(cpu));
