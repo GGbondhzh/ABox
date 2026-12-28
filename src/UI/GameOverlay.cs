@@ -18,6 +18,7 @@ internal sealed class GameOverlay : Window {
  [StructLayout(LayoutKind.Sequential)] struct RectI {public int Left,Top,Right,Bottom;}
  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out RectI r);
  readonly System.Windows.Controls.Primitives.UniformGrid rows=new System.Windows.Controls.Primitives.UniformGrid();
+ readonly StackPanel strip=new StackPanel{Orientation=Orientation.Horizontal};
  readonly Border panel=new Border();
  readonly Viewbox fit=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly};
  string lastLayout;
@@ -35,7 +36,11 @@ internal sealed class GameOverlay : Window {
    try{DragMove();}catch(InvalidOperationException){return;}
    var after=System.Windows.Forms.Cursor.Position;
    if(spanX>0)StyleData.X=Clamp(StyleData.X+100.0*(after.X-before.X)/spanX);
-   if(spanY>0)StyleData.Y=Clamp(StyleData.Y+100.0*(after.Y-before.Y)/spanY);
+   if(spanY>0){
+    double delta=100.0*(after.Y-before.Y)/spanY;
+    if(StyleData.DockEdge==0)StyleData.Y=Clamp(StyleData.Y+delta);
+    else StyleData.DockEdge=(StyleData.DockEdge==1?0:100)+delta<50?1:2;
+   }
    Moved();
   };
  }
@@ -61,26 +66,31 @@ internal sealed class GameOverlay : Window {
   var items=s.Values(recorder,live,HardwareSampler.Current,Moved!=null).ToList();
   if(items.Count==0){if(IsVisible)Hide();return;}
   IsHitTestVisible=Moved!=null;
+  bool docked=s.DockEdge!=0;
+  Panel cells=docked?(Panel)strip:rows;
   string layout=s.Encode()+"|"+String.Join("|",items.Select(i=>i.Item1));
   if(layout!=lastLayout){
    lastLayout=layout;
+  panel.Child=cells;
   rows.Columns=Math.Min(s.Columns,items.Count);
-  panel.Padding=new Thickness(s.Padding);panel.CornerRadius=new CornerRadius(s.Radius);
+  panel.Padding=docked?new Thickness(s.Padding,s.Padding/2.0,s.Padding,s.Padding/2.0):new Thickness(s.Padding);
+  panel.CornerRadius=s.DockEdge==1?new CornerRadius(0,0,s.Radius,s.Radius):
+   s.DockEdge==2?new CornerRadius(s.Radius,s.Radius,0,0):new CornerRadius(s.Radius);
   var bg=(Color)ColorConverter.ConvertFromString(s.Background);
   bg.A=(byte)Math.Max(Moved==null?0:1,255*s.Opacity/100);
   panel.Background=new SolidColorBrush(bg);
   var text=new SolidColorBrush((Color)ColorConverter.ConvertFromString(s.Text));
   var accent=new SolidColorBrush((Color)ColorConverter.ConvertFromString(s.Accent));
   var font=new FontFamily(s.Font);
-  rows.Children.Clear();
+  cells.Children.Clear();
   foreach(var item in items){
    var block=new TextBlock{FontSize=s.Size,FontFamily=font,Foreground=text,Margin=new Thickness(5,2,5,2),
     FontWeight=s.Bold?FontWeights.Bold:FontWeights.Normal};
    block.Inlines.Add(new System.Windows.Documents.Run(item.Item1+"  "){Foreground=accent});
-   block.Inlines.Add(new System.Windows.Documents.Run(item.Item2));rows.Children.Add(block);
+   block.Inlines.Add(new System.Windows.Documents.Run(item.Item2));cells.Children.Add(block);
    }
   }else for(int i=0;i<items.Count;i++){
-   var value=(System.Windows.Documents.Run)((TextBlock)rows.Children[i]).Inlines.LastInline;
+   var value=(System.Windows.Documents.Run)((TextBlock)cells.Children[i]).Inlines.LastInline;
    if(value.Text!=items[i].Item2)value.Text=items[i].Item2;
   }
   var helper=new WindowInteropHelper(this);var hwnd=helper.EnsureHandle();
@@ -89,9 +99,9 @@ internal sealed class GameOverlay : Window {
   fit.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
   int freeX=Math.Max(0,width-(int)Math.Ceiling(fit.DesiredSize.Width*scale.M11));
   int freeY=Math.Max(0,height-(int)Math.Ceiling(fit.DesiredSize.Height*scale.M22));
-  int mx=Math.Min(s.Margin,freeX/2),my=Math.Min(s.Margin,freeY/2);
+  int mx=Math.Min(s.Margin,freeX/2),my=docked?0:Math.Min(s.Margin,freeY/2);
   spanX=freeX-2*mx;spanY=freeY-2*my;
-  SetWindowPos(hwnd,new IntPtr(-1),point.X+mx+spanX*s.X/100,point.Y+my+spanY*s.Y/100,0,0,0x11);
+  SetWindowPos(hwnd,new IntPtr(-1),point.X+mx+spanX*s.X/100,point.Y+(docked?(s.DockEdge==1?0:freeY):my+spanY*s.Y/100),0,0,0x11);
   if(!IsVisible)Show();
  }
 }

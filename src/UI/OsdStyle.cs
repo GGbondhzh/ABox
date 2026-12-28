@@ -12,11 +12,12 @@ internal sealed class OsdStyle {
  public int X=0,Y=0,Margin=16,Size=14,Radius=8,Opacity=80,Columns=2,Padding=10;
  public string Font="Segoe UI",Text="#FFFFFF",Accent="#7FFFD4",Background="#0D141C",Screen="";
  public bool Bold=false;
+ public int DockEdge=0; // 0 grid, 1 top, 2 bottom
  public string Encode(){return new JavaScriptSerializer().Serialize(this);}
  public static OsdStyle Decode(string json){
   try{
    var s=new JavaScriptSerializer().Deserialize<OsdStyle>(json);
-   if(s.Order.Count!=Names.Length||!s.Order.OrderBy(i=>i).SequenceEqual(Enumerable.Range(0,Names.Length))||
+   if(s.DockEdge<0||s.DockEdge>2||s.Order.Count!=Names.Length||!s.Order.OrderBy(i=>i).SequenceEqual(Enumerable.Range(0,Names.Length))||
       !s.Enabled.Any(i=>s.Order.Contains(i))||s.X<0||s.X>100||s.Y<0||s.Y>100||s.Margin<0||s.Margin>100||
       s.Size<10||s.Size>36||s.Radius<0||s.Radius>32||s.Opacity<0||s.Opacity>100||s.Columns<1||s.Columns>6||
       s.Padding<0||s.Padding>32||String.IsNullOrWhiteSpace(s.Font))return new OsdStyle();
