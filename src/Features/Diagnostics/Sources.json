@@ -191,40 +191,6 @@
       "check": "两屏不同 DPI 时，网格不跨屏且整像素对齐。切换音频设备时立即停音，静音状态保持原样。"
     },
     {
-      "id": "F11",
-      "title": "鼠标事件速率与异常连击",
-      "group": "显示与外设",
-      "samples": [
-        "SA54BD9F3C7",
-        "S7E29537DD4",
-        "S0F82D7A6CA"
-      ],
-      "grade": "源码对照",
-      "evidence": "MouseTester 1.5.0.0 的 0x06000059 注册 Raw Input，WndProc 0x06000015 进入 0x0600005b，筛选 WM_INPUT 0xFF、两次 GetRawInputData 并取设备和位移，以 ElapsedTicks × 1000 / Frequency 换算毫秒。0x06000044 用 1000 / 相邻毫秒差绘图。dobragab 分支的下列提交与版本和代码高度吻合，无法确认完全同一构建。另一个文件名标 V2.0 的点击器，PE 仅 1.0.0.0，0x06000003 对三键分开计数到 999。",
-      "refs": {
-        "采集 · a2458da": "https://github.com/dobragab/MouseTester/blob/a2458dafce8d3eb3240b8731d20540f197c5a2b0/MouseTester/MouseTester/RawMouse.cs#L165-L187",
-        "频率计算": "https://github.com/dobragab/MouseTester/blob/a2458dafce8d3eb3240b8731d20540f197c5a2b0/MouseTester/MouseTester/MousePlot.cs#L432-L444",
-        "程序集版本": "https://github.com/dobragab/MouseTester/blob/a2458dafce8d3eb3240b8731d20540f197c5a2b0/MouseTester/MouseTester/Properties/AssemblyInfo.cs#L35-L36",
-        "Raw Input 说明": "https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input"
-      },
-      "check": "20、20、22 三个 tick 在 1000 Hz 时钟下，窗口值为 1000 次/秒，同刻瞬时值留空。双鼠标交替输入不应串设备。"
-    },
-    {
-      "id": "F12",
-      "title": "键盘按键与组合键",
-      "group": "显示与外设",
-      "samples": [
-        "S18683F3008",
-        "S074DB0CFAF"
-      ],
-      "grade": "调用证据",
-      "evidence": "Keyboard Test Utility 1.0.1 的文件偏移 0x67A84 和 0x67D1A 可见 GetKeyboardState 调用，还导入 GetKeyState 和 GetAsyncKeyState。无法由此断定其全部去重方法。图吧的外设中心是单独的网页入口。",
-      "refs": {
-        "Windows Raw Input": "https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input"
-      },
-      "check": "长按只算一次首次按下，左右 Ctrl 可区分。切走窗口后不继续捕获，切回时无卡键。"
-    },
-    {
       "id": "F13",
       "title": "电池健康与损耗",
       "group": "本机",

@@ -99,16 +99,16 @@ public partial class MainWindow {
  }
  void TestDiagnosticViews(FrameworkElement panel,string dir,StringBuilder log,bool probe){
   var catalog=DiagnosticCatalog.Current;
-  if(catalog.features.Length!=15||catalog.samples.Length!=124||
+  if(catalog.features.Length!=13||catalog.samples.Length!=124||
    catalog.samples.Any(s=>s.sha256.Length!=64||!s.sha256.StartsWith(s.id.Substring(1),StringComparison.OrdinalIgnoreCase))||
    commands.Execute("diagnostics.open",new CommandArgs().Set("id","F00")).Ok)
    throw new InvalidOperationException("Invalid diagnostic catalog");
-  for(int i=16;i<=19;i++){
+  foreach(int i in new[]{11,12,16,17,18,19}){
    var args=new CommandArgs().Set("id","F"+i);
    if(commands.Execute("diagnostics.open",args).Ok||commands.Execute("diagnostics.sources",args).Ok)
     throw new InvalidOperationException("Removed diagnostic still available F"+i);
   }
-  for(int i=1;i<=15;i++){
+  foreach(int i in new[]{1,2,3,4,5,6,7,8,9,10,13,14,15}){
    string id="F"+i.ToString("00");var args=new CommandArgs().Set("id",id);
    var feature=catalog.features.Single(f=>f.id==id);
    var sources=commands.Execute("diagnostics.sources",args);

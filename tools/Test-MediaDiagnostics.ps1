@@ -90,20 +90,6 @@ internal class MediaTests {
   try{StereoProbe.Tone(48000,1,0);}catch(ArgumentOutOfRangeException){refused=true;}
   Check(refused,"F10 mono");
  }
- static void Input(){
-  var mouse=new MouseSequence(1000,30);var other=new MouseSequence(1000,30);
-  mouse.Add(20,1,1,1);other.Add(21,1,1,1);mouse.Add(20,1,1,2);mouse.Add(22,1,1,1);
-  Check(mouse.Rate==1000&&mouse.SamePercent==50&&!mouse.Events.ElementAt(1).Hz.HasValue,"F11 same timestamp");
-  Check(mouse.Candidates==1&&other.Candidates==0&&other.Count==1,"F11 separate mice");
-  mouse.Add(1023,1,1,1);Check(mouse.Count==1&&mouse.Segment==2,"F11 idle segment");
-  var keys=new KeyState();
-  int left=KeyState.Code(29,0,17),right=KeyState.Code(29,2,17);
-  keys.Update(left,true,false);keys.Update(left,true,false);keys.Update(right,true,false);
-  Check(left!=right&&keys.Repeats==1&&keys.Held.Count==2&&keys.Seen.Count==2&&keys.Max==2,"F12 modifiers");
-  keys.Update(left,false,false);keys.Update(right,false,false);keys.Update(KeyState.Code(29,4,19),true,true);
-  Check(keys.Held.Count==0&&keys.Seen.Count==3,"F12 Pause");
-  Check(KeyState.Code(42,2,0)==0&&KeyState.Code(55,2,44)==0x137,"F12 Print Screen");
- }
  static void Probe(){
   Console.WriteLine("D3D11: "+VideoCapabilities.Read(1920,1080));
   var devices=StereoProbe.Enumerate();
@@ -128,10 +114,10 @@ internal class MediaTests {
  }
  [STAThread] public static int Main(string[] args){
   try{
-   Logs();Video();Display();Input();
+   Logs();Video();Display();
    if(args[0]=="probe")Probe();
    if(args.Length>1)Playback(args[1]);
-   Console.WriteLine("PASS F03/F08/F10/F11/F12: "+checks+" checks");
+   Console.WriteLine("PASS F03/F08/F10: "+checks+" checks");
    return 0;
   }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
  }
@@ -142,7 +128,7 @@ $files=@(
  'Core\Commands\CommandBus.cs','Features\Hardware\HardwareSampler.cs','Features\Hardware\GameLog.cs',
  'Platform\Fans\BoardTelemetry.cs','Platform\Hardware\SensorPacket.cs','Platform\Hardware\SensorLink.cs',
  'Platform\Hardware\SystemSensors.cs','Platform\Hardware\NvidiaSensors.cs','Platform\Hardware\GraphicsInventory.cs',
- 'Platform\Hardware\StereoProbe.cs','Platform\Hardware\VideoCapabilities.cs','Platform\Hardware\DiagnosticInput.cs',
+ 'Platform\Hardware\StereoProbe.cs','Platform\Hardware\VideoCapabilities.cs',
  'Platform\Native.cs','Render\VideoRun.cs','Render\MfVideoPlayer.cs','UI\ScreenPatterns.cs'
 ) | ForEach-Object {Join-Path (Join-Path $root 'src') $_}
 $files += Join-Path $root 'src\Core\FileDigest.cs'

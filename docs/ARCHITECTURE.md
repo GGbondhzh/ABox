@@ -79,7 +79,7 @@ App ──► UI ──► Features ──► Render / Platform ──► Core
 
 `MainWindow.Diagnostics.cs` 缓存目录，每次进入详情页新建 `DiagnosticPage`。通过 `OnLeave` 释放事件订阅、输入、计时器、目录监听和后台任务，离开详情后回到目录。`GameRecorder` 独立订阅 `HardwareSampler`，每 2 秒请求一次数据。以进程创建时间与 PID 确认身份，按单调时间计算相邻有效点的梯形积分，超过 4 秒的区间不计入均值。日志没有结束行时标记为进行中或意外中断。
 
-`src/Features/Diagnostics/Sources.json` 是静态版本资料，由 `build.ps1` 内嵌为 `ABox.Sources.json`。编号 F01–F15 关联具体文件，每条记录保留相对路径、独立文件版本和产品版本、架构、长度及完整 SHA-256。编号不能代替完整哈希。新增参考版本时保留旧样本和证据归属，先核实指纹、字段和验收条件。资料中的相对路径只供查看。产品不读取开发机调研目录，不分发对应工具。
+`src/Features/Diagnostics/Sources.json` 是静态版本资料，由 `build.ps1` 内嵌为 `ABox.Sources.json`。编号 F01–F10、F13–F15 关联具体文件，每条记录保留相对路径、独立文件版本和产品版本、架构、长度及完整 SHA-256。编号不能代替完整哈希。新增参考版本时保留旧样本和证据归属，先核实指纹、字段和验收条件。资料中的相对路径只供查看。产品不读取开发机调研目录，不分发对应工具。
 
 设备配置由 `DeviceSnapshot` 以允许公开的规格生成文本和 PNG，本地快照另含字段来源与时间、设备标识摘要。文件索引按所选根目录建立，先监听再扫描，积压事件按最终路径重放，日志游标只在会话内有效。进程消耗按 PID 和创建时间去重，WebView2 只统计播放器持有的环境。视频设备声明能力和播放器呈现统计分开处理。
 
@@ -250,8 +250,8 @@ LHM [v0.9.6 的旧实现](https://github.com/LibreHardwareMonitor/LibreHardwareM
 | `app.show` / `app.exit` / `app.commands` | | 打开窗口 / 退出 / 列出全部命令 |
 | `app.update.check` / `app.update.status` | | 异步检查 GitHub main / 读取运行版本、检查结果和新提交摘要。更新并重启仅由设置页发起。 |
 | `app.page` | `name=home\|wallpaper\|local\|tools\|automation\|settings\|hardware\|lighting\|fans\|diagnostics` | 显示窗口并切换页面。`local` 打开本机，最后四个值直达本机对应分区 |
-| `diagnostics.open` | `id=F01..F15` | 打开对应详情，不启动验屏、音频、输入或负载测试 |
-| `diagnostics.sources` | `[id=F01..F15]` | 列出诊断目录，指定编号时返回离线参考版本、样本指纹和上游资料 |
+| `diagnostics.open` | `id=F01..F10 或 F13..F15` | 打开对应详情，不启动验屏、音频或负载测试 |
+| `diagnostics.sources` | `[id=F01..F10 或 F13..F15]` | 列出诊断目录，指定编号时返回离线参考版本、样本指纹和上游资料 |
 | `hardware.status` | | 读取含时间戳的 CPU、内存、显卡、磁盘和卷快照 |
 | `hardware.temperature` | | 查看 CPU、主板、各显卡和物理盘的摄氏温度 |
 | `hardware.history` | | 最近 31 次采样的使用率及温度摘要 |

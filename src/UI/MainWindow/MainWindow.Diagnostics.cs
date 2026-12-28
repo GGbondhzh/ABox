@@ -63,14 +63,14 @@ public partial class MainWindow {
   return field;
  }
  void RegisterDiagnostics(){
-  commands.Register("diagnostics.open","diagnostics.open id=F01..F15","打开诊断详情页",a=>{
+  commands.Register("diagnostics.open","diagnostics.open id=F01..F10|F13..F15","打开诊断详情页",a=>{
    string id=(a.Get("id")??"").ToUpperInvariant();
    var feature=DiagnosticCatalog.Current.features.FirstOrDefault(f=>f.id==id);
    if(feature==null)return CommandResult.Fail("未知诊断编号。");
    OpenDiagnostic(id);if(!testMode)ShowMain();
    return CommandResult.Success(feature.title);
   });
-  commands.Register("diagnostics.sources","diagnostics.sources [id=F01..F15]","查询离线来源、文件版本与 SHA-256",a=>{
+  commands.Register("diagnostics.sources","diagnostics.sources [id=F01..F10|F13..F15]","查询离线来源、文件版本与 SHA-256",a=>{
    var catalog=DiagnosticCatalog.Current;
    var id=a.Get("id");
    if(String.IsNullOrEmpty(id))return CommandResult.Success(catalog.bundle,catalog.features.Select(f=>new{f.id,f.title,f.group}).ToArray());
@@ -151,7 +151,7 @@ public partial class MainWindow {
   try{
    switch(id){
     case "F01":case "F02":case "F04":case "F09":case "F13":BuildDeviceDiagnostics(page,id);break;
-    case "F03":case "F08":case "F10":case "F11":case "F12":BuildMediaDiagnostics(page,id);break;
+    case "F03":case "F08":case "F10":BuildMediaDiagnostics(page,id);break;
     case "F05":new SpaceBrowser(this,page,volume);break;
     case "F06":case "F15":BuildStorageDiagnostics(page,id);break;
     case "F14":BuildToolCatalog(page,id);break;

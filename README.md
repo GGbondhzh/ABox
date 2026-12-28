@@ -69,7 +69,7 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 | 本机 → 硬件监控 | 查看 CPU、内存和 GPU 最近 31 次采样的使用率。在“设备”查看系统版本和硬件配置。硬盘型号旁按盘符显示已用空间和使用率，悬停可查看可用空间和总容量。点“磁盘健康”查看各盘状态、温度与 SMART 属性，点“磁盘占用”选盘分析，点盘符用量条可直接扫描该盘。点“磁盘测速”测试顺序和随机读写。“复制配置单”只复制系统与设备规格。 |
 | 本机 → 灯光 | 选择接口、色板或十六进制色值、亮度和常亮或呼吸效果，圆环实时预览。退出其他灯控程序后点“启用”。之后可点“应用灯效”或“关闭所选灯光”。可跟随主屏壁纸取色，或在 Windows 锁屏时关灯。 |
 | 本机 → 风扇 | 选择[静音、均衡、性能或自定义](#风扇模式与一键调速)，点“启用”接管全部可调速接口。只有自定义可编辑。主板 CPU 温度达到 85 °C 时保持全速，降温后继续按曲线调速。 |
-| 本机 → 诊断 | 按名称、来源软件或 F01–F15 查找[设备诊断与测试报告](#设备诊断与测试报告)。每个详情页的“版本与来源”可离线查看样本、文件及产品版本、SHA-256、证据和上游资料地址。 |
+| 本机 → 诊断 | 按名称、来源软件或 F01–F10、F13–F15 查找[设备诊断与测试报告](#设备诊断与测试报告)。每个详情页的“版本与来源”可离线查看样本、文件及产品版本、SHA-256、证据和上游资料地址。 |
 | 系统工具 | 检测支持 DDC/CI 的显示器，调整亮度后点击应用。拖入文件计算和比对 SHA-256，也可打开任务管理器、资源监视器等 8 个 Windows 工具。 |
 | 自动化 | 编辑日常、游戏、观影、专注四个场景。可组合壁纸、桌面图标、灯光、风扇预览或释放、显示器亮度。每天定时、切入应用和全局快捷键默认关闭，启用后仅在程序运行时生效。 |
 
@@ -97,7 +97,7 @@ ABox 是 Windows 工具箱，包含动态壁纸、硬件监控、灯光、风扇
 | F06 | 文件搜索只在当前页面保留索引，优先按文件名匹配。可选读取已有 NTFS 日志，权限不足时使用目录监听。 |
 | F07 | 磁盘测速。选择盘符、默认或 NVMe 配置、轮数和文件大小，点“全部测速”或点行名、列名、单个格子分项测试。确认后才写入。每项预热一轮，显示吞吐量最高的完整一轮，可切换 MB/s、GB/s、IOPS 和 μs。点“保存档案”保留所有实测轮次。“导入与历史”可对比档案或导入标准 DiskSpd XML。 |
 | F08、F09 | 分别查看显卡声明的解码配置、当前视频壁纸的后端与呈现计数。按屏幕读取 EDID 声明色度，估算色域交集。 |
-| F10–F12 | 选定屏幕后全屏验屏，方向键切图，Esc 或右键退出。选定音频输出后可分别试听左右声道。键鼠测试只在开始后于前台采集，切换窗口即停止。 |
+| F10 | 选定屏幕后全屏验屏，方向键切图，Esc 或右键退出。选定音频输出后可分别试听左右声道。 |
 | F13 | 逐块显示电池设计容量、满充容量和健康比例，设备未报告的字段保留未知。 |
 | F14 | 预览已选程序或快捷方式的目标和参数，核对后另存档案。重新核对会提示修改的文件，保留旧指纹。不会运行所选文件。 |
 | F15 | 查看进程的 CPU 和内存开销，单列 ABox 共享进程。 |
@@ -213,8 +213,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - `tools/Test-SensorPacket.ps1` 离线验证温度来源、零转速和数据往返。`.\bin\ABox.Sensors.exe --verify-library` 使用助手内嵌的依赖清单核对本地库，不申请管理员权限或打开设备。
 - `tools/Test-LightingSession.ps1` 默认只读。加 `-Apply -Zone 1` 会真实修改 JARGB 1，让它低亮常亮 1.2 秒后恢复并核对原始报告。`-Zone 0` 作用于全部四个接口。写入前备份到 `test-artifacts/abox/`，遇到其他软件改灯时停止覆盖。控制器回读不代表灯具实际发光。
 - 修改图标后运行 `assets/Draw-ABoxIcon.ps1` 重新生成 `assets/ABox.ico`。
-- 运行 `Start-Process .\bin\ABox.exe -ArgumentList '--test-abox' -Wait` 离屏检查一级入口、本机分区跳转、浅色和深色界面、15 项诊断及来源关联。结果位于 `test-artifacts/abox/`。将参数改为 `'--test-abox --probe-devices'` 可等待设备诊断结果并只读检测灯控和显示器。
-- `tools/Test-DeviceDiagnostics.ps1`、`tools/Test-StorageDiagnostics.ps1`、`tools/Test-MediaDiagnostics.ps1` 与 `tools/Test-DiagnosticReports.ps1` 分别检查硬件、存储与系统、媒体与输入、结果解析与版本对比。前三项可加 `-ReadOnlyProbe`。最后一项加 `-BenchmarkIoProbe` 会在 `test-artifacts/` 内新建 16 MiB 临时文件，短测真实读写、取消和清理。
+- 运行 `Start-Process .\bin\ABox.exe -ArgumentList '--test-abox' -Wait` 离屏检查一级入口、本机分区跳转、浅色和深色界面、13 项诊断及来源关联。结果位于 `test-artifacts/abox/`。将参数改为 `'--test-abox --probe-devices'` 可等待设备诊断结果并只读检测灯控和显示器。
+- `tools/Test-DeviceDiagnostics.ps1`、`tools/Test-StorageDiagnostics.ps1`、`tools/Test-MediaDiagnostics.ps1` 与 `tools/Test-DiagnosticReports.ps1` 分别检查硬件、存储与系统、媒体、结果解析与版本对比。前三项可加 `-ReadOnlyProbe`。最后一项加 `-BenchmarkIoProbe` 会在 `test-artifacts/` 内新建 16 MiB 临时文件，短测真实读写、取消和清理。
 - 在 Windows PowerShell 下分别运行 `tools/Test-Hardware.ps1`、`tools/Test-Lighting.ps1`、`tools/Test-Fans.ps1`、`tools/Test-Scenes.ps1` 验证采样、灯效报文、风扇安全限制和场景。前两项可加 `-ReadOnlyProbe` 只读探测本机设备。
 
 退出其他 ABox 或 AWall 实例后，从项目根目录运行所需的壁纸自检。自检会实际播放壁纸，结果写入 `%LOCALAPPDATA%\AWall`。

@@ -90,7 +90,6 @@ public partial class MainWindow {
  bool HandleSceneHotkey(IntPtr id){
   int i=SceneTriggers.Index(id);
   if(i<0||i>=rules.Length||!boundKeys[i]||boxStopped)return false;
-  if(testingKeyboard)return true; // A chord under test must never run a saved scene.
   ApplySceneFromUi(SceneRule.Ids[i]);return true;
  }
  FrameworkElement BuildAutomation(){

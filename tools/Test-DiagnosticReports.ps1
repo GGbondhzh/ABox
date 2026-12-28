@@ -92,7 +92,7 @@ class ReportTests {
  static void Main(string[] args){
   try{Benchmark(args.Contains("--probe"));}catch(Exception e){Console.Error.WriteLine(e.Message);Environment.Exit(1);}
   var catalog=DiagnosticCatalog.Current;
-  Check(catalog.features.Length==15&&catalog.features.SelectMany(catalog.Sources).Distinct().Count()==37,"15 features and 37 distinct references");
+  Check(catalog.features.Length==13&&catalog.features.SelectMany(catalog.Sources).Distinct().Count()==33,"13 features and 33 distinct references");
   Check(catalog.samples.Length==124&&catalog.samples.Any(s=>s.rel.EndsWith("DiskSpd64L.exe")&&String.IsNullOrEmpty(s.file)),"all metadata and unknown version");
   const string target="<TimeSpan><ThreadCount>1</ThreadCount><Duration>5</Duration><Targets><Target><BlockSize>4096</BlockSize><Random>4096</Random><RequestCount>2</RequestCount><WriteRatio>0</WriteRatio></Target></Targets></TimeSpan>";
   const string run="<TimeSpan><TestTimeSeconds>5</TestTimeSeconds><Latency><AverageTotalMilliseconds>3.2</AverageTotalMilliseconds></Latency><Thread><Target><Path>X</Path><BytesCount>50000000</BytesCount><IOCount>1000</IOCount></Target></Thread></TimeSpan>";

@@ -18,7 +18,6 @@ public partial class MainWindow {
    case "F03":BuildGameLog(p);break;
    case "F08":BuildVideoProbe(p);break;
    case "F10":BuildScreenTest(p);break;
-   case "F11":case "F12":BuildInputTest(p,id=="F12");break;
   }
  }
  ComboBox MediaChoice(DiagnosticPage p,string title){
