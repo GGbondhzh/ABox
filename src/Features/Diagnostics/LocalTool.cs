@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 
 namespace AWall {
 internal sealed class ToolPart {
- public string Role,PathName,Hash,FileVersion,ProductVersion,Company,Architecture,Declaration;
+ public string Role,PathName,Hash,FileVersion,ProductVersion,Company,Architecture;
  public long Length;
  public static string LocalPath(string path){
   if(String.IsNullOrWhiteSpace(path)||path.Length<3||path[1]!=':'||path[2]!='\\'||path.IndexOf(':',2)>=0)
@@ -48,11 +48,7 @@ internal sealed class ToolPart {
   // Keep the file locked against replacement until version data and digest agree.
   using(var file=File.OpenRead(part.PathName)){
    part.Length=file.Length;
-   if(role=="版本清单"){
-    if(file.Length>8192)throw new InvalidDataException("版本清单应为 8 KiB 以内的纯文本。");
-    part.Declaration=File.ReadAllText(path).Trim();
-    if(part.Declaration.Any(c=>Char.IsControl(c)&&!Char.IsWhiteSpace(c)))throw new InvalidDataException("版本清单含二进制数据。");
-   }else if(new[]{".exe",".dll"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase)){
+   if(new[]{".exe",".dll"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase)){
     var info=FileVersionInfo.GetVersionInfo(path);
     part.Company=info.CompanyName;part.FileVersion=info.FileVersion;part.ProductVersion=info.ProductVersion;
     part.Architecture=ArchitectureOf(file);
@@ -64,7 +60,6 @@ internal sealed class ToolPart {
  public override string ToString(){
   Func<string,string> known=DiagnosticCatalog.Known;
   var text=Role+"  ·  "+PathName+"\r\n";
-  if(Declaration!=null)text+="清单声明  "+known(Declaration)+"\r\n";
   if(new[]{".exe",".dll"}.Contains(Path.GetExtension(PathName),StringComparer.OrdinalIgnoreCase))
    text+="发布者（文件自述）  "+known(Company)+"    架构  "+known(Architecture)+
     "\r\n文件版本  "+known(FileVersion)+"    产品版本  "+known(ProductVersion)+"\r\n";
@@ -90,21 +85,16 @@ internal sealed class LocalTool {
    if(link!=null)Marshal.FinalReleaseComObject(link);Marshal.FinalReleaseComObject(shell);
   }
  }
- public static LocalTool Read(string program,string manifest,string image,CancellationToken token){
+ public static LocalTool Read(string program,CancellationToken token){
   var tool=new LocalTool();
-  if(program!=null){
-   if(Path.GetExtension(program).Equals(".lnk",StringComparison.OrdinalIgnoreCase)){
-    using(var guard=File.OpenRead(ToolPart.LocalPath(program))){
-     tool.Parts.Add(ToolPart.Read("快捷方式",program,token));program=Shortcut(program,out tool.Arguments);
-    }
+  if(Path.GetExtension(program).Equals(".lnk",StringComparison.OrdinalIgnoreCase)){
+   using(var guard=File.OpenRead(ToolPart.LocalPath(program))){
+    tool.Parts.Add(ToolPart.Read("快捷方式",program,token));program=Shortcut(program,out tool.Arguments);
    }
-   if(!String.Equals(Path.GetExtension(program),".exe",StringComparison.OrdinalIgnoreCase))
-    throw new InvalidDataException("工具目标必须为本机 EXE。");
-   tool.Parts.Add(ToolPart.Read("程序",program,token));
   }
-  if(manifest!=null)tool.Parts.Add(ToolPart.Read("版本清单",manifest,token));
-  if(image!=null)tool.Parts.Add(ToolPart.Read("镜像",image,token));
-  if(tool.Parts.Count==0)throw new InvalidDataException("请先选择文件。");
+  if(!String.Equals(Path.GetExtension(program),".exe",StringComparison.OrdinalIgnoreCase))
+   throw new InvalidDataException("工具目标必须为本机 EXE。");
+  tool.Parts.Add(ToolPart.Read("程序",program,token));
   return tool;
  }
  public string Compare(LocalTool previous){

@@ -46,12 +46,6 @@ internal class MediaTests {
   var report=GameLog.Read(path);
   Check(report.End==null&&report.Metrics[key].Mean==4&&report.Seconds==16,"F03 interrupted record");
   Check(GameLog.Temperatures(path).Count()==6&&GameLog.Temperatures(path).Last().Item1.Ticks==utc+16*TimeSpan.TicksPerSecond,"F03 UTC");
-  var test=new TestReport();
-  test.Runs.Add(new TestReport.Run{StartUtc=utc,EndUtc=utc+8*TimeSpan.TicksPerSecond});
-  string aligned=ReportSensors.Describe(test,path);
-  Check(aligned.Contains("峰值 8")&&aligned.Contains("3 点")&&!aligned.Contains("峰值 120"),"F17/F18 trimmed UTC interval");
-  test.Runs[0].EndUtc=utc+18*TimeSpan.TicksPerSecond;
-  Check(ReportSensors.Describe(test,path).Contains("断档 1 处"),"F17/F18 sampling gap");
   File.AppendAllText(path,codec.Serialize(new GameLog.Entry{End="done",Seconds=18,Utc=utc+18*TimeSpan.TicksPerSecond}));
   Check(GameLog.Summary(path).Contains("done")&&GameLog.Read(path).Seconds==18,"F03 end duration");
   var sample=new HardwareSample();

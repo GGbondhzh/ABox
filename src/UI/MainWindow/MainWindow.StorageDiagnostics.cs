@@ -20,7 +20,6 @@ public partial class MainWindow {
   switch(id){
    case "F06":BuildFileSearch(p);break;
    case "F15":BuildProcessReport(p);break;
-   case "F16":BuildInstalledReport(p);break;
   }
  }
  ListView StorageTable(DiagnosticPage p,string label,double height,string[] titles,string[] fields,int[] widths){
@@ -205,68 +204,6 @@ public partial class MainWindow {
   filter.TextChanged+=delegate{show();};
   timer.Tick+=delegate{if(IsVisible&&WindowState!=WindowState.Minimized)read();};p.OnLeave(timer.Stop);
   if(!testMode){timer.Start();read();}
- }
-
- void BuildInstalledReport(DiagnosticPage p){
-  var state=p.Note("正在读取注册表和显示设备…");
-  var summary=p.Output("");summary.MaxHeight=180;
-  summary.Visibility=Visibility.Collapsed;
-  p.Note("按设备实例比较显卡驱动，导出时省略实例标识。应用来自卸载注册表的 32 / 64 位视图，视图不代表实际程序架构。商店和便携应用可能未列出。");
-  var filter=StorageFilter(p,"筛选应用名称、发布者或版本");
-  var table=StorageTable(p,"应用清单",240,new[]{"名称","版本","发布者","视图","范围"},
-   new[]{"Name","Version","Publisher","View","Scope"},new[]{233,121,180,75,92});
-  var detail=p.Note("选择应用查看安装路径。");
-  table.SelectionChanged+=delegate{
-   var app=table.SelectedItem as InstalledProgram;
-   detail.Text=app==null?"选择应用查看安装路径。":app.Name+"   ·   "+app.Version+"   ·   "+app.Publisher+"   ·   "+app.Location;
-  };
-  InstalledInventory snapshot=null;
-  string path=Path.Combine(AppPaths.Data,"diagnostics","display-baseline.json");
-  Action show=delegate{
-   if(snapshot==null)return;
-   var term=filter.Text.Trim();
-   var matches=snapshot.Programs.Where(a=>(a.Name+" "+a.Publisher+" "+a.Version).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
-   table.ItemsSource=matches;
-   state.Text="应用 "+matches.Length+" / "+snapshot.Programs.Count+"   ·   无法读取 "+snapshot.Denied+"   ·   显卡驱动 "+snapshot.Drivers.Count;
-  };
-  Action compare=delegate{
-   summary.Visibility=Visibility.Visible;
-   string result;
-   try{result=snapshot.Compare(path);}catch(Exception e){result="无法比较基线。"+e.Message;}
-   summary.Text=snapshot.ExportDrivers()+"\r\n"+result;
-  };
-  Button save=null,export=null,refresh=null;
-  Action read=async delegate{
-   refresh.IsEnabled=save.IsEnabled=export.IsEnabled=false;
-   state.Text="正在读取注册表和显示设备…";
-   try{
-    var result=await Task.Run(()=>InstalledInventory.Read());
-    if(!p.Active)return;
-    snapshot=result;show();compare();
-    save.IsEnabled=export.IsEnabled=result.Drivers.Count>0;
-   }catch(Exception e){state.Text=e.Message;}
-   finally{refresh.IsEnabled=true;}
-  };
-  filter.TextChanged+=delegate{show();};
-  refresh=p.AddAction("刷新清单",read);
-  save=p.AddAction("设为驱动基线",delegate{
-   if(testMode||snapshot==null)return;
-   if(File.Exists(path)&&MessageBox.Show(this,"用本次驱动清单替换本地比较基线？","驱动基线",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
-   snapshot.SaveBaseline(path);compare();
-  });
-  export=p.AddAction("导出驱动…",delegate{
-   if(testMode||snapshot==null)return;
-   var dialog=new Microsoft.Win32.SaveFileDialog{FileName="ABox-drivers-"+DateTime.Now.ToString("yyyyMMdd"),Filter="文本文件|*.txt"};
-   if(dialog.ShowDialog(this)==true)File.WriteAllText(dialog.FileName,snapshot.ExportDrivers(),System.Text.Encoding.UTF8);
-  });
-  p.AddAction("系统已安装应用",delegate{
-   if(!testMode)using(Process.Start(new ProcessStartInfo("ms-settings:appsfeatures"){UseShellExecute=true})){}
-  });
-  p.AddAction("设备管理器",delegate{
-   if(!testMode)using(Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"devmgmt.msc")){UseShellExecute=true})){}
-  });
-  save.IsEnabled=export.IsEnabled=false;
-  if(!testMode)read();
  }
 }
 }

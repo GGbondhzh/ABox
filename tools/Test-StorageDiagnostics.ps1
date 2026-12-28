@@ -7,7 +7,6 @@ $files = @(
     'src\Core\FileDigest.cs'
     'src\Platform\Storage\FileMetrics.cs'
     'src\Platform\Storage\ProcessInventory.cs'
-    'src\Platform\Storage\InstalledInventory.cs'
     'src\Features\Storage\DirectoryAnalysis.cs'
     'src\Features\Storage\SpaceFilter.cs'
     'src\Features\Storage\FileIndex.cs'
@@ -137,28 +136,8 @@ public static class StorageTests {
   }
   Console.WriteLine("F15 OK. Parent lifetime, CPU normalization, PID reuse.");
  }
- static void CheckDrivers(string dir,bool probe) {
-  var a=InstalledInventory.Identity(RegistryHive.LocalMachine,RegistryView.Registry32,"same");
-  var b=InstalledInventory.Identity(RegistryHive.LocalMachine,RegistryView.Registry64,"same");
-  Require(a!=b,"Architecture collision");
-  var list=new InstalledInventory();string path=Path.Combine(dir,"baseline.json");
-  foreach(var slot in new[]{"#1","#2"})list.Drivers.Add(new DisplayPackage{
-   Key=InstalledInventory.DeviceKey("PCI-SECRET"+slot),Name="GPU",Slot=slot,Version="1.0",Vendor="ABox"});
-  Require(list.Compare(path).Contains("\u6ca1\u6709\u57fa\u7ebf"),"Initial state");
-  list.SaveBaseline(path);
-  list.Drivers.Reverse();list.Drivers[0].Version="2.0";
-  string difference=list.Compare(path);
-  Require(difference.Contains("#2")&&!difference.Contains("#1")&&difference.Contains("2.0"),"Driver identity");
-  Require(!list.ExportDrivers().Contains("SECRET")&&!list.ExportDrivers().Contains(list.Drivers[0].Key),"Export identity");
-  if(probe){
-   var current=InstalledInventory.Read();
-   Require(current.Programs.Count>0&&current.DriverError==null,"Read-only inventory: "+current.DriverError);
-   Console.WriteLine("Installed entries: "+current.Programs.Count+"; display drivers: "+current.Drivers.Count);
-  }
-  Console.WriteLine("F16 OK. Registry views, per-device baseline, redacted export.");
- }
  public static void Run(string dir,bool probe){
-  CheckSpace(dir);CheckSearch(dir);CheckProcesses(probe);CheckDrivers(dir,probe);
+  CheckSpace(dir);CheckSearch(dir);CheckProcesses(probe);
  }
 }
 }
