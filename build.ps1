@@ -15,6 +15,11 @@ if ($git -and (Test-Path -LiteralPath (Join-Path $root '.git'))) {
 $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 New-Item -ItemType Directory -Path "$out\scene" -Force | Out-Null
 
+& "$fx\csc.exe" /nologo /optimize+ /target:winexe /platform:x64 /out:"$out\ABox.Frames.exe" "$src\FrameHost\FrameHost.cs"
+if ($LASTEXITCODE -ne 0) { throw "Frame host build failed" }
+New-Item -ItemType Directory -Force "$out\PresentMon" | Out-Null
+Copy-Item "$root\vendor\PresentMon\*" -Destination "$out\PresentMon" -Force
+
 # Every .cs under the layer folders is compiled; src\Cli is the separate console front end.
 $sources = 'App', 'Core', 'Platform', 'Render', 'Features', 'UI', 'Diagnostics' | ForEach-Object {
   Get-ChildItem -LiteralPath (Join-Path $src $_) -Recurse -Filter *.cs | Sort-Object FullName | ForEach-Object { $_.FullName }

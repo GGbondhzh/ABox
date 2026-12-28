@@ -67,6 +67,7 @@ function Test-ABoxArchive($File, $Hashes) {
 $files = @(
     'ABox.cmd','AWall.cmd',
     'bin/ABox.exe','bin/ABoxCmd.exe','bin/ABox.Sensors.exe','bin/ABox.SensorSetup.exe','bin/ABox.Service.exe','bin/ABox.FanSetup.exe',
+    'bin/ABox.Frames.exe','bin/PresentMon/PresentMon.exe','bin/PresentMon/LICENSE.txt','bin/PresentMon/THIRD_PARTY.txt',
     'bin/AWall.exe','bin/AWallCmd.exe','bin/ABox.ico',
     'bin/Set-LockImage.ps1','bin/THIRD-PARTY-NOTICES.md','bin/WebView2-LICENSE.txt',
     'bin/Microsoft.Web.WebView2.Core.dll','bin/WebView2Loader.dll',
@@ -134,7 +135,10 @@ try {
     try {
         foreach ($name in $files) {
             $file = Join-Path $stage $name
-            if ($name -like '*.exe' -and [Reflection.AssemblyName]::GetAssemblyName($file).ProcessorArchitecture -ne 'Amd64') {
+            if ($name -eq 'bin/PresentMon/PresentMon.exe' -and (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne '809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A') {
+                throw 'PresentMon x64 校验失败。'
+            }
+            if ($name -ne 'bin/PresentMon/PresentMon.exe' -and $name -like '*.exe' -and [Reflection.AssemblyName]::GetAssemblyName($file).ProcessorArchitecture -ne 'Amd64') {
                 throw "发行程序不是 x64。$name"
             }
             $hashes[$name] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash

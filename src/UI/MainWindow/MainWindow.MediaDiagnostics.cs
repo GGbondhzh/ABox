@@ -33,21 +33,25 @@ public partial class MainWindow {
   return "风扇曲线（35 / 55 / 70 / 85 °C）   ·   "+FanName()+"预览 "+(fanBoard?fanLayout.Find(fanSettings.PreviewChannel).Name+" ":"")+fanDraft+" %   ·   实际控制 "+state+
    (state=="active"?" "+fanClient.ActiveCurve:"");
  }
- void BeginGameLog(int id,long started,string name){
+ GameOverlay gameOverlay;
+ void BeginGameLog(int id,long started,string name,bool capture=false){
   if(gameRecorder!=null&&!gameRecorder.Done)return;
   if(id>0)name+="  ·  PID "+id+"  ·  进程启动 "+new DateTime(started,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-  gameRecorder=new GameRecorder(id,started,name,GameFans());
+  if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}
+  gameRecorder=new GameRecorder(id,started,name,GameFans(),capture);
+  if(id>0&&LoadSetting("game.osd")=="on")gameOverlay=new GameOverlay();
   if(gameWatch==null){
    gameWatch=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
    gameWatch.Tick+=delegate{
-    if(gameRecorder.Done){gameWatch.Stop();SetStatus("监控记录结束 · "+gameRecorder.Status);}
-    else gameRecorder.Fan=GameFans();
+    if(gameRecorder.Done){if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}gameWatch.Stop();SetStatus("监控记录结束 · "+gameRecorder.Status);}
+    else {gameRecorder.Fan=GameFans();if(gameOverlay!=null)gameOverlay.Refresh(gameRecorder);}
    };
   }
   gameWatch.Start();
  }
  partial void StopGameRecording(){
   if(gameWatch!=null)gameWatch.Stop();
+  if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}
   if(gameRecorder!=null)gameRecorder.Stop("ABox 已退出");
  }
  void RecordGameScene(string name){
@@ -76,13 +80,20 @@ public partial class MainWindow {
   auto.SetResourceReference(ForegroundProperty,"Text");
   auto.Click+=delegate{SaveSetting("game.record",auto.IsChecked==true?"on":"off");};
   p.Body.Children.Add(auto);
+  var overlay=new CheckBox{Content="记录时在游戏左上角显示监控浮窗（窗口化或无边框）",IsChecked=LoadSetting("game.osd")=="on"};
+  var frames=new CheckBox{Content="本次手动记录采集 FPS 和帧时间（需管理员授权）",Margin=new Thickness(0,6,0,4)};
+  foreach(var option in new[]{overlay,frames}){
+   option.SetResourceReference(ForegroundProperty,"Text");p.Body.Children.Add(option);
+  }
+  overlay.Click+=delegate{SaveSetting("game.osd",overlay.IsChecked==true?"on":"off");};
+  p.Note("选择游戏进程后可开启帧率采集。取消授权仍会记录硬件数据。");
   var status=p.Note("");
   var actions=new WrapPanel();p.Body.Children.Add(actions);
   var start=BoxButton("开始记录",delegate{
    if(process.SelectedIndex<=0)BeginGameLog(0,0,"整机");
    else{
     var target=choices[process.SelectedIndex-1];
-    BeginGameLog(target.Item1,target.Item2,target.Item3);
+    BeginGameLog(target.Item1,target.Item2,target.Item3,frames.IsChecked==true);frames.IsChecked=false;
    }
   },true);
   var stop=BoxButton("结束并保存",delegate{if(gameRecorder!=null)gameRecorder.Stop("手动结束");});
@@ -142,9 +153,12 @@ public partial class MainWindow {
    bool on=gameRecorder!=null&&!gameRecorder.Done;
    status.Text=on?"记录中 · "+gameRecorder.Title+"   "+TimeSpan.FromSeconds(gameRecorder.Elapsed).ToString(@"hh\:mm\:ss"):
     gameRecorder==null?"尚未开始记录。":"已结束 · "+gameRecorder.Status;
+   if(on&&gameRecorder.Frames!=null)status.Text+="   "+gameRecorder.Frames.Display;
+   overlay.IsEnabled=!on;frames.IsEnabled=!on&&process.SelectedIndex>0;
    start.IsEnabled=process.IsEnabled=!on;stop.IsEnabled=on;
    if(running!=on){running=on;refresh();}
   };
+  process.SelectionChanged+=delegate{frames.IsEnabled=!GameRecordingActive&&process.SelectedIndex>0;};
   update();var tick=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
   tick.Tick+=delegate{update();};tick.Start();p.OnLeave(tick.Stop);
  }

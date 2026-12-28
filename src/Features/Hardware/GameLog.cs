@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -131,34 +131,37 @@ internal sealed class GameRecorder {
  readonly Stopwatch clock=new Stopwatch();
  readonly JavaScriptSerializer codec=new JavaScriptSerializer();
  readonly StreamWriter writer;
- readonly int pid;
+ public readonly int ProcessId;
+ public readonly FrameCapture Frames;
  readonly long startTicks;
  readonly Timer timer;
  public readonly string Title;
  public volatile string Fan,Status;
  public volatile bool Done;
  public double Elapsed {get{return clock.Elapsed.TotalSeconds;}}
- public GameRecorder(int processId,long start,string title,string fan){
-  Title=title;pid=processId;startTicks=start;Fan=fan;
+ public GameRecorder(int processId,long start,string title,string fan,bool capture=false){
+  Title=title;ProcessId=processId;startTicks=start;Fan=fan;
   Directory.CreateDirectory(GameLog.DirectoryPath);
-  string path=Path.Combine(GameLog.DirectoryPath,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+pid+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".jsonl");
+  string path=Path.Combine(GameLog.DirectoryPath,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+ProcessId+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".jsonl");
   writer=new StreamWriter(File.Open(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(false));
   try{
    writer.WriteLine(codec.Serialize(new GameLog.Entry{Utc=DateTime.UtcNow.Ticks,Title=Title,Fan=Fan}));writer.Flush();
    clock.Start();
    timer=new Timer(Tick,null,Timeout.Infinite,Timeout.Infinite);
+   if(ProcessId>0&&capture)Frames=new FrameCapture(ProcessId,startTicks);
    HardwareSampler.Changed+=Sample;timer.Change(0,2000);
-  }catch{HardwareSampler.Changed-=Sample;writer.Dispose();throw;}
+  }catch{if(Frames!=null)Frames.Dispose();HardwareSampler.Changed-=Sample;writer.Dispose();throw;}
  }
  void Tick(object _){
   if(Done)return;
   if(Elapsed>=86390){Stop("已达 24 小时");return;}
-  if(pid>0){
-   try{using(var process=Process.GetProcessById(pid))
+  if(ProcessId>0){
+   try{using(var process=Process.GetProcessById(ProcessId))
     if(process.HasExited||process.StartTime.ToUniversalTime().Ticks!=startTicks){Stop("进程已退出");return;}}
    catch(ArgumentException){Stop("进程已退出");return;}
    catch(Exception){Stop("无法继续核对进程身份");return;}
   }
+  if(Frames!=null)Frames.Pulse();
   HardwareSampler.Request();
  }
  void Sample(){
@@ -166,6 +169,11 @@ internal sealed class GameRecorder {
    if(Done)return;
    try{
     var row=new GameLog.Entry{Seconds=Elapsed,Utc=DateTime.UtcNow.Ticks,Fan=Fan,Values=GameLog.Values(HardwareSampler.Current)};
+    if(Frames!=null){
+     double? ms=Frames.Interval;
+     row.Values["游戏 · 提交帧率 FPS"]=1000/ms;
+     row.Values["游戏 · 平均帧时间 ms"]=ms;
+    }
     writer.WriteLine(codec.Serialize(row));writer.Flush();
     if(writer.BaseStream.Position>120*1024*1024)Stop("单场已达 120 MiB");
    }catch(Exception ex){Stop("写入失败 · "+ex.Message);}
@@ -174,7 +182,7 @@ internal sealed class GameRecorder {
  public void Stop(string message){
   lock(gate){
    if(Done)return;
-   HardwareSampler.Changed-=Sample;timer.Dispose();clock.Stop();
+   HardwareSampler.Changed-=Sample;timer.Dispose();clock.Stop();if(Frames!=null)Frames.Dispose();
    Status=message;
    try{
     using(writer)writer.WriteLine(codec.Serialize(new GameLog.Entry{Utc=DateTime.UtcNow.Ticks,Seconds=Elapsed,End=message}));

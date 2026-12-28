@@ -123,6 +123,12 @@ internal class MediaTests {
  }
  [STAThread] public static int Main(string[] args){
   try{
+   var frames=new FrameWindow(42);
+   frames.Accept("Application,ProcessID,SwapChainAddress,msBetweenPresents");
+   frames.Accept("game,42,A,8.5");frames.Accept("a,b,42,A,11.5");frames.Accept("game,42,B,40");
+   frames.Accept("game,41,A,50");frames.Accept("game,42,A,NaN");frames.Accept("game,42,A,0");
+   Check(frames.Take()==10,"FPS dominant swap chain, PID and intervals");
+   Check(frames.Take()==0,"FPS stale window");
    Logs();Video();Display();
    if(args[0]=="probe")Probe();
    if(args.Length>1)Playback(args[1]);
@@ -134,6 +140,7 @@ internal class MediaTests {
 '@
 [IO.File]::WriteAllText($source,$test,[Text.Encoding]::UTF8)
 $files=@(
+ 'FrameHost\FrameHost.cs','Features\Hardware\FrameCapture.cs',
  'Core\Commands\CommandBus.cs','Features\Hardware\HardwareSampler.cs','Features\Hardware\GameLog.cs',
  'Platform\Fans\BoardTelemetry.cs','Platform\Hardware\SensorPacket.cs','Platform\Hardware\SensorLink.cs',
  'Platform\Hardware\SystemSensors.cs','Platform\Hardware\NvidiaSensors.cs','Platform\Hardware\GraphicsInventory.cs',
@@ -142,7 +149,7 @@ $files=@(
 ) | ForEach-Object {Join-Path (Join-Path $root 'src') $_}
 $files += Join-Path $root 'src\Core\FileDigest.cs'
 $files += Get-ChildItem -LiteralPath "$root\src\Features\Diagnostics" -Filter '*.cs' | ForEach-Object FullName
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /platform:x64 /out:"$binary" /reference:System.Management.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.ServiceProcess.dll $source $files
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /target:exe /main:MediaTests /platform:x64 /out:"$binary" /reference:System.Management.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.ServiceProcess.dll $source $files
 if($LASTEXITCODE -ne 0){throw 'Media tests did not compile'}
 $testArgs=@('offline')
 if($ReadOnlyProbe){$testArgs=@('probe')}

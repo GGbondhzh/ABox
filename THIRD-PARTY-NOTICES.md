@@ -1,5 +1,9 @@
 # Third-party components
 
+## Frame monitoring
+
+[Intel PresentMon Console 2.6.1 x64](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1) is distributed unmodified as `PresentMon/PresentMon.exe` (MIT, Intel Corporation). Its license and third-party notices are included in that directory. The helper verifies the release SHA-256 before running it. No GamePP binary is included.
+
 ## Optional hardware monitoring libraries
 
 The repository includes a package manifest and a restore script. The binaries are downloaded into the local build directory on request. Exact package versions, NuGet hashes and DLL hashes are recorded in `src/Services/lhm.lock`. Keep the upstream licenses with any redistribution.
