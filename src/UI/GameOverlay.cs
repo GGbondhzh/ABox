@@ -34,12 +34,12 @@ internal sealed class GameOverlay : Window {
  static string FormatMetric(double? value,string unit){
   return value.HasValue?value.Value.ToString("0")+unit:"—";
  }
- public void Refresh(GameRecorder recorder){
+ public void Refresh(GameRecorder recorder,bool resident,FrameCapture live){
   var window=GetForegroundWindow();int pid;var point=new PointXY{X=16,Y=16};
-  if(GetWindowThreadProcessId(window,out pid)==0||pid!=recorder.ProcessId||!ClientToScreen(window,ref point)){
+  if(!resident&&(GetWindowThreadProcessId(window,out pid)==0||pid!=recorder.ProcessId||!ClientToScreen(window,ref point))){
    if(IsVisible)Hide();return;
   }
-  headline.Text=recorder.Frames==null?"ABox   "+TimeSpan.FromSeconds(recorder.Elapsed).ToString(@"hh\:mm\:ss"):recorder.Frames.Display;
+  headline.Text=recorder==null?(live==null?"ABox   实时监控":live.Display):recorder.Frames==null?"ABox   "+TimeSpan.FromSeconds(recorder.Elapsed).ToString(@"hh\:mm\:ss"):recorder.Frames.Display;
   var sample=HardwareSampler.Current;
   details.Text="等待硬件数据";
   if(sample!=null){

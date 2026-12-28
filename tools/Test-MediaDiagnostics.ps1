@@ -103,6 +103,12 @@ internal class MediaTests {
   Console.WriteLine("D3D11: "+VideoCapabilities.Read(1920,1080));
   var devices=StereoProbe.Enumerate();
   Console.WriteLine("WASAPI endpoints (silent): "+devices.Length+", stereo available: "+devices.Count(d=>d.Reason==null));
+  using(var child=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+   System.Reflection.Assembly.GetExecutingAssembly().Location,"dummy"){UseShellExecute=false,CreateNoWindow=true})){
+   var session=new GameRecorder(child.Id,child.StartTime.ToUniversalTime().Ticks,"Game exit","Preview");
+   Check(child.WaitForExit(5000)&&SpinWait.SpinUntil(()=>session.Done,5000),"Process exit stops recorder");
+   Check(GameLog.Read(session.LogPath).End.End=="进程已退出","Read exact exit report");
+  }
   var recording=new GameRecorder(0,0,"Probe","Preview");
   Thread.Sleep(5800);
   recording.Stop("done");
@@ -123,6 +129,12 @@ internal class MediaTests {
  }
  [STAThread] public static int Main(string[] args){
   try{
+   if(args.Length>0&&args[0]=="dummy"){Thread.Sleep(1000);return 0;}
+   Check(GameDetector.Matches(@"D:\Steam\steamapps\common\New\New.exe",x=>false),"Steam game");
+   Check(!GameDetector.Matches(@"D:\Steam\steamapps\common\New\Launcher.exe",x=>true),"Skip launcher");
+   Check(!GameDetector.Matches(@"C:\Apps\Browser.exe",x=>false),"Skip unknown");
+   Check(GameDetector.Matches(@"C:\Games\sample.exe",x=>x.EndsWith("UnityPlayer.dll")||x.EndsWith("globalgamemanagers")),"Unity game");
+   Check(GameDetector.Matches(@"D:\Foo\Binaries\Win64\Foo-Win64-Shipping.exe",x=>false),"UE game");
    var frames=new FrameWindow(42);
    frames.Accept("Application,ProcessID,SwapChainAddress,msBetweenPresents");
    frames.Accept("game,42,A,8.5");frames.Accept("a,b,42,A,11.5");frames.Accept("game,42,B,40");
@@ -140,6 +152,7 @@ internal class MediaTests {
 '@
 [IO.File]::WriteAllText($source,$test,[Text.Encoding]::UTF8)
 $files=@(
+ 'Features\Hardware\GameDetector.cs',
  'FrameHost\FrameHost.cs','Features\Hardware\FrameCapture.cs',
  'Core\Commands\CommandBus.cs','Features\Hardware\HardwareSampler.cs','Features\Hardware\GameLog.cs',
  'Platform\Fans\BoardTelemetry.cs','Platform\Hardware\SensorPacket.cs','Platform\Hardware\SensorLink.cs',

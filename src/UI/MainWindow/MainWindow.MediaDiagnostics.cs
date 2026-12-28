@@ -34,22 +34,16 @@ public partial class MainWindow {
    (state=="active"?" "+fanClient.ActiveCurve:"");
  }
  GameOverlay gameOverlay;
- void BeginGameLog(int id,long started,string name,bool capture=false){
+ void BeginGameLog(int id,long started,string name,bool capture=false,bool automatic=false){
   if(gameRecorder!=null&&!gameRecorder.Done)return;
   if(id>0)name+="  ·  PID "+id+"  ·  进程启动 "+new DateTime(started,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-  if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}
+  EndLiveFrames();
   gameRecorder=new GameRecorder(id,started,name,GameFans(),capture);
-  if(id>0&&LoadSetting("game.osd")=="on")gameOverlay=new GameOverlay();
-  if(gameWatch==null){
-   gameWatch=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-   gameWatch.Tick+=delegate{
-    if(gameRecorder.Done){if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}gameWatch.Stop();SetStatus("监控记录结束 · "+gameRecorder.Status);}
-    else {gameRecorder.Fan=GameFans();if(gameOverlay!=null)gameOverlay.Refresh(gameRecorder);}
-   };
-  }
-  gameWatch.Start();
+  pendingGame=gameRecorder;automaticSession=automatic;
+  ConfigureMonitor();
  }
  partial void StopGameRecording(){
+  EndLiveFrames();
   if(gameWatch!=null)gameWatch.Stop();
   if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}
   if(gameRecorder!=null)gameRecorder.Stop("ABox 已退出");
@@ -63,6 +57,7 @@ public partial class MainWindow {
   }catch(Exception ex){SetStatus("游戏记录未启动 · "+ex.Message);}
  }
  void BuildGameLog(DiagnosticPage p){
+  BuildMonitorOptions(p);
   p.Note("每 2 秒采样，收起 ABox 后继续。绑定的进程退出或单场达到 24 小时、120 MiB 时自动结束。");
   var process=MediaChoice(p,"游戏进程");
   var choices=new List<Tuple<int,long,string>>();

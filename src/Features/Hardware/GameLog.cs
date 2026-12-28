@@ -134,6 +134,8 @@ internal sealed class GameRecorder {
  public readonly int ProcessId;
  public readonly FrameCapture Frames;
  readonly long startTicks;
+ public long Started {get{return startTicks;}}
+ public readonly string LogPath;
  readonly Timer timer;
  public readonly string Title;
  public volatile string Fan,Status;
@@ -143,6 +145,7 @@ internal sealed class GameRecorder {
   Title=title;ProcessId=processId;startTicks=start;Fan=fan;
   Directory.CreateDirectory(GameLog.DirectoryPath);
   string path=Path.Combine(GameLog.DirectoryPath,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+ProcessId+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".jsonl");
+  LogPath=path;
   writer=new StreamWriter(File.Open(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(false));
   try{
    writer.WriteLine(codec.Serialize(new GameLog.Entry{Utc=DateTime.UtcNow.Ticks,Title=Title,Fan=Fan}));writer.Flush();
