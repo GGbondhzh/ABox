@@ -222,9 +222,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 | 命令 | 验证内容 | 结果文件 |
 | --- | --- | --- |
-| `.\bin\AWall.exe --self-test` | 基本播放、截图和短时资源采样 | `selftest.txt`、`test-frame.jpg` |
-| `.\bin\AWall.exe --test-library` | 逐个检查支持的素材，记录画面、帧率和资源占用 | `compatibility/results.json`、`compatibility/perf-summary.txt`、`compatibility/perf-summary.json` |
-| `.\bin\AWall.exe --test-transitions` | 使用素材库中的 MP4 和 PKG 验证切换、失败回滚和布局恢复，各需至少一项 | `transition-test.json` |
+| `.\bin\ABox.exe --self-test` | 基本播放、截图和短时资源采样 | `selftest.txt`、`test-frame.jpg` |
+| `.\bin\ABox.exe --test-library` | 逐个检查支持的素材，记录画面、帧率和资源占用 | `compatibility/results.json`、`compatibility/perf-summary.txt`、`compatibility/perf-summary.json` |
+| `.\bin\ABox.exe --test-transitions` | 使用素材库中的 MP4 和 PKG 验证切换、失败回滚和布局恢复，各需至少一项 | `transition-test.json` |
 
 `--test-library` 支持 `--perf-seconds=N` 调整每项采样时间。首帧和截图可用于定位播放问题，特效还原程度需要对照原场景检查。
 

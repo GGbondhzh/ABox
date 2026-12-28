@@ -207,8 +207,8 @@
 改动是纯搬移，行为应与之前完全一致。需要在 Windows 上依次完成：
 
 1. `build-and-log.cmd`：编译通过，`build.log` 末尾为 `=== exit 0 ===`。
-2. 退出正在运行的 AWall 后运行 `.\bin\AWall.exe --test-transitions`：`%LOCALAPPDATA%\AWall\transition-test.json` 中 `success` 为 `true`。
-3. `.\bin\AWall.exe --test-library`：`compatibility/results.json` 中各项结果与重构前一致。
+2. 退出正在运行的 ABox 后运行 `.\bin\ABox.exe --test-transitions`：`%LOCALAPPDATA%\AWall\transition-test.json` 中 `success` 为 `true`。
+3. `.\bin\ABox.exe --test-library`：`compatibility/results.json` 中各项结果与重构前一致。
 4. 手动：设壁纸、暂停 / 继续、托盘“下一张”、轮播开关、重启 AWall 后恢复布局、多屏“应用到”。
 
 结果（2026-11-19 第一轮）：编译通过；`--test-library` 33 项全部通过；`--test-transitions` 前 3 项通过，PKG→视频失败。原因与重构无关：内置 MP4 播放器复用了刚释放的 WebView2 配置目录，旧浏览器进程未退出时报 0x8007139F。已改为等 `BrowserProcessExited`（最多 15 秒）再释放目录（`Render/ScenePlayer.cs`），待第二轮验证。
@@ -233,7 +233,7 @@
 - `app.exit` 通过命令行发出时仍能收到“正在退出。”，随后进程退出。
 - `--test-transitions`：`success: true`，11 项全部通过（自检模式不开管道）。
 
-用户验收（2026-11-20）：通过。原验收项：在自己的终端里试几条命令（例如 `.\bin\AWallCmd.exe help`、`wallpaper.next`、`app.show`），确认 `app.show` 能把窗口带到前台。
+用户验收（2026-11-20）：通过。原验收项：在自己的终端里试几条命令（例如 `.\bin\ABoxCmd.exe help`、`wallpaper.next`、`app.show`），确认 `app.show` 能把窗口带到前台。
 
 ### 第 4 步：静态档、快照档与按屏混合呈现（已验收）
 
@@ -274,7 +274,7 @@
   - Explorer 重启后图标与块的表现：自检不会杀 Explorer。
 
 用户验收（2026-11-20）：通过。原验收项：
-1. 关掉全屏程序后运行 `.\bin\AWall.exe --test-desktop`，`desktop-test.json` 里应多出 `screen.*` 和 `win+d.*` 几项，且 `success` 为 `true`。
+1. 关掉全屏程序后运行 `.\bin\ABox.exe --test-desktop`，`desktop-test.json` 里应多出 `screen.*` 和 `win+d.*` 几项，且 `success` 为 `true`。
 2. 在托盘菜单里试“隐藏桌面图标 / 显示桌面图标”。
 
 ### 第 5.2 步：分区（已验收）
@@ -431,7 +431,7 @@
 **一次手动验收**
 
 1. 从托盘放置日期卡、系统状态、最近文件。换一张壁纸看配色，给最近文件选择一个测试目录，在其中新增文件，再从“数据授权”撤销该目录，确认此后不再收到更新。
-2. 播放音乐，放置“正在播放”和“音频频谱”，核对曲名和频谱变化。用 `AWallCmd media.control action=toggle` 暂停、继续。桌面可见和被全屏窗口盖住时分别查看 `data.list`；“全屏应用时暂停”开启时，遮挡后应停止采集。
+2. 播放音乐，放置“正在播放”和“音频频谱”，核对曲名和频谱变化。用 `ABoxCmd media.control action=toggle` 暂停、继续。桌面可见和被全屏窗口盖住时分别查看 `data.list`；“全屏应用时暂停”开启时，遮挡后应停止采集。
 3. 在“桌面场景”保存两套不同的壁纸、装饰块和分区布局。来回切换，并试一次“下一张壁纸”，确认轮播只改壁纸。按 README 的 `scene.rule` 和 `scene.idle` 示例设置自动切换，回来时应恢复离开前的桌面。
 4. 有可见分区时按揭开快捷键（本机 `Ctrl+Alt+Shift+Space`，默认 `Ctrl+Alt+Space`），在揭开的分区中操作，再按 Esc 收回。主窗口“揭开快捷键”可改键或开启左上热角。若有第二块显示器，可在两屏放不同壁纸和块，再切换场景核对位置。
 
@@ -451,9 +451,9 @@
 **手动验收**（这一步没有界面，用命令行）：
 
 ```powershell
-.\bin\AWallCmd.exe shelf.list items=on
-.\bin\AWallCmd.exe shelf.source.add category=media folder=$env:USERPROFILE\Downloads
-.\bin\AWallCmd.exe shelf.section.add category=files title=常用
-.\bin\AWallCmd.exe shelf.item.add category=files path=<桌面上某个文件> section=<上一步返回的 id>
-.\bin\AWallCmd.exe shelf.search q=<名字的一部分>
+.\bin\ABoxCmd.exe shelf.list items=on
+.\bin\ABoxCmd.exe shelf.source.add category=media folder=$env:USERPROFILE\Downloads
+.\bin\ABoxCmd.exe shelf.section.add category=files title=常用
+.\bin\ABoxCmd.exe shelf.item.add category=files path=<桌面上某个文件> section=<上一步返回的 id>
+.\bin\ABoxCmd.exe shelf.search q=<名字的一部分>
 ```

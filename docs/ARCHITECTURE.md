@@ -35,7 +35,7 @@ ABox 是 Windows 桌面工具箱。首页连接壁纸、硬件监控、灯光、
 ## 3. 桌面图标显隐（`Platform/DesktopIcons.cs`）
 
 - 仅对资源管理器的 `SysListView32` 调用 `ShowWindow`，不接管图标绘制。
-- 隐藏时写 `%LOCALAPPDATA%\AWall\icons-hidden.flag`；退出 AWall、Explorer 重启或异常退出后再次启动时都会恢复。
+- 隐藏时写 `%LOCALAPPDATA%\AWall\icons-hidden.flag`；退出 ABox、Explorer 重启或异常退出后再次启动时都会恢复。
 - 启动时还会执行旧版遗留清理：`Taskbar.RecoverAfterCrash()` 和 `ExplorerMenu.Cleanup()`。
 
 ## 4. 代码分层
