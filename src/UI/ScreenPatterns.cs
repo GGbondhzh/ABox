@@ -27,15 +27,18 @@ internal sealed class ScreenPatterns : Form {
  readonly Stopwatch clock=new Stopwatch();
  readonly List<double> intervals=new List<double>();
  readonly Rectangle bounds;
+ readonly Rectangle[] panels;
  readonly uint hz;
  int pattern;double previous;
  public static uint RefreshRate(string device){
   var mode=new Mode{Size=220};
   return EnumDisplaySettings(device,-1,ref mode)&&mode.Hz>1?mode.Hz:0;
  }
- public ScreenPatterns(Screen display,TestMode mode,int initial){
+ public ScreenPatterns(Screen[] displays,TestMode mode,int initial){
   testMode=mode;
-  bounds=display.Bounds;hz=RefreshRate(display.DeviceName);
+  bounds=displays.Select(d=>d.Bounds).Aggregate(Rectangle.Union);
+  panels=displays.Select(d=>new Rectangle(d.Bounds.X-bounds.X,d.Bounds.Y-bounds.Y,d.Bounds.Width,d.Bounds.Height)).ToArray();
+  hz=displays.Length==1?RefreshRate(displays[0].DeviceName):0;
   AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
   ShowInTaskbar=false;TopMost=true;Bounds=bounds;BackColor=Color.Black;
   DoubleBuffered=true;pattern=mode==TestMode.All?initial:mode==TestMode.Pixels?1:0;
@@ -78,7 +81,7 @@ internal sealed class ScreenPatterns : Form {
  }
  protected override void OnPaint(PaintEventArgs e){
   double t=clock.Elapsed.TotalMilliseconds;
-  Draw(e.Graphics,ClientSize.Width,ClientSize.Height,pattern,t/1000.0);
+  DrawPanels(e.Graphics,panels,pattern,t/1000.0);
   if(pattern!=8||!Visible)return;
   // Schedule after the buffered blit. Synchronize to DWM before requesting the next paint.
   BeginInvoke(new Action(delegate{
@@ -92,9 +95,19 @@ internal sealed class ScreenPatterns : Form {
    previous=now;Invalidate();
   }));
  }
+ internal static void DrawPanels(Graphics g,Rectangle[] areas,int index,double seconds){
+  if(index<Solids.Length){g.Clear(Solids[index]);return;}
+  foreach(var area in areas){
+   var state=g.Save();
+   g.TranslateTransform(area.X,area.Y);
+   g.SetClip(new Rectangle(Point.Empty,area.Size));
+   Draw(g,area.Width,area.Height,index,seconds);
+   g.Restore(state);
+  }
+ }
  internal static void Draw(Graphics g,int w,int h,int index,double seconds){
   if(index<Solids.Length){g.Clear(Solids[index]);return;}
-  g.Clear(Color.Black);
+  g.FillRectangle(Brushes.Black,0,0,w,h);
   if(index==5||index==6){
    int n=index==5?16:256;
    for(int i=0;i<n;i++){

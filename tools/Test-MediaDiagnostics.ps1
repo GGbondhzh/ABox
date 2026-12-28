@@ -81,6 +81,11 @@ internal class MediaTests {
    Check(index==0&&ScreenPatterns.Step(ScreenPatterns.TestMode.Pixels,0,-1)==4,"F09 pixel cycle");
    Check(ScreenPatterns.Step(ScreenPatterns.TestMode.Bleed,0,1)==0&&ScreenPatterns.Step(ScreenPatterns.TestMode.Bleed,0,-1)==0,"F09 black lock");
    Check(ScreenPatterns.Step(ScreenPatterns.TestMode.All,0,-1)==8,"F10 full cycle");
+   var panels=new[]{new Rectangle(0,0,251,256),new Rectangle(251,32,261,224)};
+   ScreenPatterns.DrawPanels(g,panels,6,0);
+   Check(bitmap.GetPixel(250,20).R==255&&bitmap.GetPixel(251,32).R==0&&bitmap.GetPixel(511,255).R==255,"per-screen gradients");
+   ScreenPatterns.DrawPanels(g,panels,0,0);
+   Check(bitmap.GetPixel(250,20).R==0&&bitmap.GetPixel(511,255).R==0,"all screens black");
    ScreenPatterns.Draw(g,512,256,7,0);
    Check(bitmap.GetPixel(32,5).R==255&&bitmap.GetPixel(33,5).R==0,"F10 1px grid");
    ScreenPatterns.Draw(g,512,256,8,0.1);

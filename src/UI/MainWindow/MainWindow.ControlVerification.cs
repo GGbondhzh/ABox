@@ -9,10 +9,6 @@ namespace AWall {
 public partial class MainWindow {
  static readonly string LightKey=ControlBoard.Current.LightKey;
  string FanKey{get{return fanBoard?ControlBoard.Current.FanKey:null;}}
- // A confirmation belongs to this firmware-reported board, even if settings
- // and the same ABox revision are carried to a different PC.
- static readonly string ControlVersion=(String.IsNullOrEmpty(AppUpdate.Revision)?
-  typeof(MainWindow).Module.ModuleVersionId.ToString("N"):AppUpdate.Revision)+"|"+ControlBoard.Current.Identity;
  FanSettings fanSettings;
  LightSettings lightSettings;
 

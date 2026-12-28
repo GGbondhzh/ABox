@@ -10,7 +10,13 @@ internal abstract class ControlSettings {
  internal abstract bool Valid {get;}
  internal abstract bool Confirmed {get;}
  protected abstract void ForgetConfirmation();
- protected virtual bool MatchesRevision(string revision){return Revision==revision;}
+ // Old builds stored "<commit or module id>|<board identity and optional backend>". Upgrades on
+ // the same board keep the last explicit decision, including an explicit off.
+ private bool MatchesRevision(string board){
+  if(Revision==board)return true;
+  int split=Revision==null?-1:Revision.IndexOf('|');
+  return (split==40||split==32)&&Revision.Substring(0,split).All(Uri.IsHexDigit)&&Revision.Substring(split+1)==board;
+ }
 
  internal static T Read<T>(string value,string revision) where T:ControlSettings,new(){
   T result=null;
@@ -37,13 +43,6 @@ internal sealed class FanSettings:ControlSettings {
  public string[] Custom=new string[FanPort.Last];
  public string[] PortProfiles=new string[FanPort.Last];
  internal int Selected; // Editor scope is transient. Only ResumeMask describes an approved session.
- // Old builds stored "<commit or module id>|<board identity>". Upgrades on
- // the same board keep the last explicit decision, including an explicit off.
- protected override bool MatchesRevision(string board){
-  if(Revision==board)return true;
-  int split=Revision==null?-1:Revision.IndexOf('|');
-  return (split==40||split==32)&&Revision.Substring(0,split).All(Uri.IsHexDigit)&&Revision.Substring(split+1)==board;
- }
  static int Bit(int ch){return FanPort.ValidChannel(ch)?1<<(ch-1):0;}
  static FanCurve Decode(string text,int ch){return FanCurve.Preset(text,ch)??FanCurve.Parse(text);}
  FanCurve Legacy(int ch){return Decode(FanPort.IsPump(ch)?PumpCurve:FanPort.IsCpu(ch)?CpuCurve:Curve,ch);}

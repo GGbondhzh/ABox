@@ -11,6 +11,10 @@ public partial class MainWindow {
  void BuildDisplayTests(DiagnosticPage p,bool allPatterns){
   p.Note("选择目标屏幕。坏点测试用方向键、空格或左键切换纯色，观察固定亮点、暗点或色点。漏光测试请在暗处正视纯黑画面，观察边缘和四角。Esc 或右键退出。");
   var display=MediaChoice(p,"目标屏幕");
+  var controls=new DockPanel{HorizontalAlignment=HorizontalAlignment.Left};
+  p.Body.Children.Remove(display);p.Body.Children.Add(controls);
+  display.HorizontalAlignment=HorizontalAlignment.Stretch;
+  display.MinWidth=175;
   ComboBox pattern=null;
   if(allPatterns){
    pattern=MediaChoice(p,"初始图案");
@@ -19,7 +23,9 @@ public partial class MainWindow {
   var result=p.Note(allPatterns?"运动图案测量应用绘制和桌面合成的间隔。面板响应、坏点和漏光需目视判断。":"测试需目视判断，不会改变屏幕亮度或分辨率。");
   Forms.Screen[] screens=null;
   Action refresh=delegate{
-   string prior=display.SelectedIndex<0?null:screens[display.SelectedIndex].DeviceName;
+   int index=display.SelectedIndex;
+   bool all=index>=0&&index==screens.Length;
+   string prior=index<0||all?null:screens[index].DeviceName;
    screens=Forms.Screen.AllScreens.OrderBy(s=>s.DeviceName).ToArray();
    display.Items.Clear();
    foreach(var screen in screens){
@@ -28,14 +34,18 @@ public partial class MainWindow {
     display.Items.Add(screen.DeviceName.Replace(@"\\.\DISPLAY","屏幕 ")+(screen.Primary?" · 主屏":"")+"   "+bounds.Width+" × "+bounds.Height+"   ("+bounds.X+", "+bounds.Y+")   "+
      (hz==0?"刷新率未知":hz+" Hz"));
    }
-   if(screens.Length>0)display.SelectedIndex=Math.Max(0,Array.FindIndex(screens,s=>s.DeviceName==prior));
+   if(screens.Length>0){
+    display.Items.Add("全部显示器");
+    display.SelectedIndex=all?screens.Length:Math.Max(0,Array.FindIndex(screens,s=>s.DeviceName==prior));
+   }
   };
   refresh();
   ScreenPatterns test=null;
   Action<ScreenPatterns.TestMode> start=mode=>{
    if(testMode||test!=null||display.SelectedIndex<0||(mode==ScreenPatterns.TestMode.All&&pattern.SelectedIndex<0))return;
-   var selected=screens[display.SelectedIndex];
-   if(!Forms.Screen.AllScreens.Any(s=>s.DeviceName==selected.DeviceName&&s.Bounds==selected.Bounds)){
+   var selected=display.SelectedIndex==screens.Length?screens:new[]{screens[display.SelectedIndex]};
+   var current=Forms.Screen.AllScreens;
+   if(current.Length!=screens.Length||screens.Any(s=>!current.Any(c=>c.DeviceName==s.DeviceName&&c.Bounds==s.Bounds))){
     refresh();result.Text="布局已变化，请重新选择屏幕。";return;
    }
    using(var view=new ScreenPatterns(selected,mode,pattern==null?0:pattern.SelectedIndex)){
@@ -45,8 +55,13 @@ public partial class MainWindow {
    }
   };
   if(allPatterns)p.AddAction("全屏验屏",()=>start(ScreenPatterns.TestMode.All));
-  p.AddAction("坏点测试",()=>start(ScreenPatterns.TestMode.Pixels));
-  p.AddAction("漏光测试",()=>start(ScreenPatterns.TestMode.Bleed));
+  var buttons=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+  foreach(var button in new[]{BoxButton("坏点测试",()=>start(ScreenPatterns.TestMode.Pixels)),
+                              BoxButton("漏光测试",()=>start(ScreenPatterns.TestMode.Bleed))}){
+   button.Margin=new Thickness(8,4,0,8);buttons.Children.Add(button);
+  }
+  DockPanel.SetDock(buttons,Dock.Right);
+  controls.Children.Add(buttons);controls.Children.Add(display);
   p.AddAction("刷新屏幕",refresh);
   p.OnLeave(delegate{if(test!=null&&!test.IsDisposed)test.Close();});
   p.Body.Children.Add(BoxDivider());

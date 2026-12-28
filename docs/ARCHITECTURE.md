@@ -146,7 +146,7 @@ F02 和配置单共用 `MemorySpecs`。保留 Windows 报告的厂商名，遇�
 
 `ControlBoard` 从 SMBIOS 注册表信息识别主板厂商、产品和版本，启用前用 WMI 复核。微星、华硕、技嘉各自选择本品牌的 HID 设备和风扇接口表。灯控与风扇独立检查，匹配失败时不尝试其他品牌。未知主板不扫描灯控设备、不读取或保存控制设置。
 
-`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定厂商、产品和主板版本，灯控还绑定程序版本和控制方式。首次测试成功后，用户需在 30 秒内确认实体变化。测试期间阻止干扰测试的命令、其他服务配置和更新。手动停用清除自动恢复意愿，正常退出只释放硬件。配置损坏或控制无法启动时不反复重试。
+`settings.ini` 中微星沿用 `control.light` 和 `control.fan`，华硕和技嘉风扇分别使用 `control.fan.asus` 和 `control.fan.gigabyte`。华硕和技嘉灯控分别使用 `control.light.asus.usb` 和 `control.light.gigabyte.usb`。人工确认绑定厂商、产品和主板版本，灯控还绑定控制方式和灯区数量，兼容旧版带提交号的确认记录。首次测试成功后，用户需在 30 秒内确认实体变化。测试期间阻止干扰测试的命令、其他服务配置和更新。手动停用清除自动恢复意愿，正常退出只释放硬件。配置损坏或控制无法启动时不反复重试。
 
 ### 灯光会话
 

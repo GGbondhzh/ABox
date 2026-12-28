@@ -75,7 +75,7 @@ public partial class MainWindow {
   if(GameRecordingActive)return "请先结束游戏监控记录。";
   if(hashWork!=null||catalogBusy!=0||storageHashBusy!=0)return "请等待文件校验或目录扫描完成。";
   if(lightAttempt!=null)return "请等待灯控验证完成。";
-  if(LightsEnabled)return "请先在灯光控制页停用灯控。";
+  if(LightsEnabled&&(!LightsReady||!lightSettings.Enabled||!lightSettings.Confirmed))return "灯控未就绪，请先解锁、恢复或停用灯控。";
   if(fanAttempt!=null)return "请等待风扇授权或校准完成。";
   return fanClient.RestartBlocker(fanSettings.Enabled);
  }
@@ -93,13 +93,25 @@ public partial class MainWindow {
    UpdateView("updating","正在核对版本并快进本地源码…");
    await Task.Run(()=>AppUpdate.Sync(expected));
    if(!CanRestartForUpdate())return;
-   UpdateView("updating",fanClient.Running?"正在验证更新包。重启时暂交主板调速，启动后按原设置恢复。":"正在构建并验证更新包，完成后自动重启…");
+   UpdateView("updating",(fanClient.Running||LightsEnabled)?"正在验证更新包。重启时释放硬件控制，启动后按原设置恢复。":"正在构建并验证更新包，完成后自动重启…");
    string job=await Task.Run(()=>AppUpdate.Prepare(expected));
    if(!CanRestartForUpdate())return;
    UpdateView("updating","正在启动安装助手…");
    await Task.Run(()=>AppUpdate.Handoff(job,expected));
    if(!CanRestartForUpdate())return;
-   AppUpdate.Confirm(job);Exit();
+   // Release only after the installer is ready. Keep the saved startup preference.
+   bool resumeLights=LightsEnabled;
+   if(resumeLights){
+    var release=RestoreLights();
+    if(!release.Ok){UpdateView("available",release.Message);return;}
+   }
+   try{AppUpdate.Confirm(job);}
+   catch{
+    UpdateView("available","安装确认失败，请重试。");
+    if(resumeLights)EnableLights(true);
+    throw;
+   }
+   Exit();
   }catch(Exception e){
    if(!boxStopped)UpdateView("failed","更新未完成   ·   "+e.GetBaseException().Message);
   }

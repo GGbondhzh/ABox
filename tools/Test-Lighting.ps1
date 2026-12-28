@@ -198,6 +198,14 @@ public class LightingOffline {
   cfg.Remember(8,new LightEffect{Color=123});cfg.Enabled=cfg.Verified=true;
   var saved=cfg.Encode();cfg=LightSettings.ForBackend(saved,"gigabyte",8);
   Check(cfg.Zone==8&&cfg.Enabled&&cfg.Follow&&cfg.OnLock&&cfg.Applied[7].Color==123&&cfg.Applied[6]==null);
+  string identity="MSI|board|2.0|control.light";
+  cfg.Revision=new string('a',40)+"|"+identity;
+  var resumed=LightSettings.ForBackend(cfg.Encode(),identity,8);
+  Check(resumed.Enabled&&resumed.Confirmed&&resumed.Applied[7].Color==123);
+  Check(!LightSettings.ForBackend(cfg.Encode(),identity+".usb",8).Enabled);
+  Check(!LightSettings.ForBackend(cfg.Encode(),identity,4).Enabled);
+  resumed.Enabled=false;
+  Check(!LightSettings.ForBackend(resumed.Encode(),identity,8).Enabled);
   cfg=LightSettings.ForBackend(saved,"asus-usb",4);
   Check(!cfg.Enabled&&cfg.Applied.Length==4&&cfg.Applied.All(x=>x==null));
   cfg.Remember(0,new LightEffect{Color=45},7);cfg.Enabled=cfg.Verified=true;

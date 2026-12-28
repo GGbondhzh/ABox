@@ -374,7 +374,7 @@ public partial class MainWindow {
   if(LightKey==null){
    lightDevice="此主板暂不支持灯光控制。";
    lightSettings=new LightSettings();
-  }else lightSettings=LightSettings.ForBackend(testMode?null:LoadSetting(LightKey),ControlVersion+"|"+LightKey,LightZones.Length-1);
+  }else lightSettings=LightSettings.ForBackend(testMode?null:LoadSetting(LightKey),ControlBoard.Current.Identity+"|"+LightKey,LightZones.Length-1);
   if(lightSettings.Zone>=LightZones.Length)lightSettings.Zone=0;
   lightZoneIndex=lightSettings.Zone;lightLevel=lightSettings.Preview.Level;lightModeId=lightSettings.Preview.Mode;
 
