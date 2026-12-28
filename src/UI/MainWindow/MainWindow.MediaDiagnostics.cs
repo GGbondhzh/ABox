@@ -43,6 +43,7 @@ public partial class MainWindow {
   ConfigureMonitor();
  }
  partial void StopGameRecording(){
+  if(osdEditor!=null)osdEditor.Close();
   EndLiveFrames();
   if(gameWatch!=null)gameWatch.Stop();
   if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}
@@ -75,7 +76,7 @@ public partial class MainWindow {
   auto.SetResourceReference(ForegroundProperty,"Text");
   auto.Click+=delegate{SaveSetting("game.record",auto.IsChecked==true?"on":"off");};
   p.Body.Children.Add(auto);
-  var overlay=new CheckBox{Content="记录时在游戏左上角显示监控浮窗（窗口化或无边框）",IsChecked=LoadSetting("game.osd")=="on"};
+  var overlay=new CheckBox{Content="记录时在游戏内显示监控浮窗（窗口化或无边框）",IsChecked=LoadSetting("game.osd")=="on"};
   var frames=new CheckBox{Content="本次手动记录采集 FPS 和帧时间（需管理员授权）",Margin=new Thickness(0,6,0,4)};
   foreach(var option in new[]{overlay,frames}){
    option.SetResourceReference(ForegroundProperty,"Text");p.Body.Children.Add(option);

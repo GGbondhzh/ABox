@@ -15,41 +15,83 @@ internal sealed class GameOverlay : Window {
  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window,int index);
  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr window,int index,int value);
  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int w,int h,uint flags);
- readonly TextBlock headline=new TextBlock{FontSize=17,FontWeight=FontWeights.SemiBold,Foreground=Brushes.Aquamarine};
- readonly TextBlock details=new TextBlock{FontSize=13,Foreground=Brushes.White,LineHeight=21};
+ [StructLayout(LayoutKind.Sequential)] struct RectI {public int Left,Top,Right,Bottom;}
+ [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out RectI r);
+ readonly System.Windows.Controls.Primitives.UniformGrid rows=new System.Windows.Controls.Primitives.UniformGrid();
+ readonly Border panel=new Border();
+ readonly Viewbox fit=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly};
+ string lastLayout;
+ public OsdStyle StyleData=new OsdStyle();
+ public Action Moved;
+ int spanX,spanY;
  public GameOverlay(){
   WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
   ResizeMode=ResizeMode.NoResize;SizeToContent=SizeToContent.WidthAndHeight;
   ShowActivated=false;ShowInTaskbar=false;Topmost=true;IsHitTestVisible=false;
-  var rows=new StackPanel();rows.Children.Add(headline);rows.Children.Add(details);
-  Content=new Border{Child=rows,Padding=new Thickness(13,8,13,8),CornerRadius=new CornerRadius(7),
-   Background=new SolidColorBrush(Color.FromArgb(205,13,20,28))};
+  panel.Child=rows;fit.Child=panel;Content=fit;
+  MouseLeftButtonDown+=delegate{
+   if(Moved==null)return;
+   var before=System.Windows.Forms.Cursor.Position;
+   try{DragMove();}catch(InvalidOperationException){return;}
+   var after=System.Windows.Forms.Cursor.Position;
+   if(spanX>0)StyleData.X=Clamp(StyleData.X+100.0*(after.X-before.X)/spanX);
+   if(spanY>0)StyleData.Y=Clamp(StyleData.Y+100.0*(after.Y-before.Y)/spanY);
+   Moved();
+  };
  }
+ static int Clamp(double v){return (int)Math.Round(Math.Max(0,Math.Min(100,v)));}
  protected override void OnSourceInitialized(EventArgs e){
   base.OnSourceInitialized(e);
   var hwnd=new WindowInteropHelper(this).Handle;
-  // Transparent to mouse input, tool window, never activate.
-  SetWindowLong(hwnd,-20,GetWindowLong(hwnd,-20)|0x20|0x80|0x08000000);
- }
- static string FormatMetric(double? value,string unit){
-  return value.HasValue?value.Value.ToString("0")+unit:"—";
+  SetWindowLong(hwnd,-20,GetWindowLong(hwnd,-20)|0x80|(Moved==null?0x08000020:0));
  }
  public void Refresh(GameRecorder recorder,bool resident,FrameCapture live){
-  var window=GetForegroundWindow();int pid;var point=new PointXY{X=16,Y=16};
-  if(!resident&&(GetWindowThreadProcessId(window,out pid)==0||pid!=recorder.ProcessId||!ClientToScreen(window,ref point))){
-   if(IsVisible)Hide();return;
+  var s=StyleData;
+  var screen=System.Windows.Forms.Screen.AllScreens.FirstOrDefault(x=>x.DeviceName==s.Screen)??System.Windows.Forms.Screen.PrimaryScreen;
+  var area=screen.WorkingArea;
+  var point=new PointXY{X=area.Left,Y=area.Top};
+  int width=area.Width,height=area.Height;
+  if(!resident){
+   var window=GetForegroundWindow();int pid;RectI bounds;point=new PointXY();
+   if(GetWindowThreadProcessId(window,out pid)==0||pid!=recorder.ProcessId||!ClientToScreen(window,ref point)||!GetClientRect(window,out bounds)){
+    if(IsVisible)Hide();return;
+   }
+   width=bounds.Right;height=bounds.Bottom;
   }
-  headline.Text=recorder==null?(live==null?"ABox   实时监控":live.Display):recorder.Frames==null?"ABox   "+TimeSpan.FromSeconds(recorder.Elapsed).ToString(@"hh\:mm\:ss"):recorder.Frames.Display;
-  var sample=HardwareSampler.Current;
-  details.Text="等待硬件数据";
-  if(sample!=null){
-   details.Text="CPU    "+FormatMetric(sample.CpuPercent,"%")+"    "+FormatMetric(sample.CpuCelsius," °C");
-   foreach(var gpu in sample.Gpus.Where(g=>g.Utilization.HasValue||g.Celsius.HasValue||g.Watts.HasValue))
-    details.Text+="\nGPU    "+FormatMetric(gpu.Utilization,"%")+"    "+FormatMetric(gpu.Celsius," °C")+"    "+FormatMetric(gpu.Watts," W");
-   details.Text+="\nRAM    "+FormatMetric(sample.MemoryPercent,"%");
+  var items=s.Values(recorder,live,HardwareSampler.Current,Moved!=null).ToList();
+  if(items.Count==0){if(IsVisible)Hide();return;}
+  IsHitTestVisible=Moved!=null;
+  string layout=s.Encode()+"|"+String.Join("|",items.Select(i=>i.Item1));
+  if(layout!=lastLayout){
+   lastLayout=layout;
+  rows.Columns=Math.Min(s.Columns,items.Count);
+  panel.Padding=new Thickness(s.Padding);panel.CornerRadius=new CornerRadius(s.Radius);
+  var bg=(Color)ColorConverter.ConvertFromString(s.Background);
+  bg.A=(byte)Math.Max(Moved==null?0:1,255*s.Opacity/100);
+  panel.Background=new SolidColorBrush(bg);
+  var text=new SolidColorBrush((Color)ColorConverter.ConvertFromString(s.Text));
+  var accent=new SolidColorBrush((Color)ColorConverter.ConvertFromString(s.Accent));
+  var font=new FontFamily(s.Font);
+  rows.Children.Clear();
+  foreach(var item in items){
+   var block=new TextBlock{FontSize=s.Size,FontFamily=font,Foreground=text,Margin=new Thickness(5,2,5,2),
+    FontWeight=s.Bold?FontWeights.Bold:FontWeights.Normal};
+   block.Inlines.Add(new System.Windows.Documents.Run(item.Item1+"  "){Foreground=accent});
+   block.Inlines.Add(new System.Windows.Documents.Run(item.Item2));rows.Children.Add(block);
+   }
+  }else for(int i=0;i<items.Count;i++){
+   var value=(System.Windows.Documents.Run)((TextBlock)rows.Children[i]).Inlines.LastInline;
+   if(value.Text!=items[i].Item2)value.Text=items[i].Item2;
   }
-  var helper=new WindowInteropHelper(this);
-  SetWindowPos(helper.EnsureHandle(),new IntPtr(-1),point.X,point.Y,0,0,0x11);
+  var helper=new WindowInteropHelper(this);var hwnd=helper.EnsureHandle();
+  var scale=HwndSource.FromHwnd(hwnd).CompositionTarget.TransformToDevice;
+  fit.MaxWidth=Math.Max(1,width/scale.M11);fit.MaxHeight=Math.Max(1,height/scale.M22);
+  fit.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+  int freeX=Math.Max(0,width-(int)Math.Ceiling(fit.DesiredSize.Width*scale.M11));
+  int freeY=Math.Max(0,height-(int)Math.Ceiling(fit.DesiredSize.Height*scale.M22));
+  int mx=Math.Min(s.Margin,freeX/2),my=Math.Min(s.Margin,freeY/2);
+  spanX=freeX-2*mx;spanY=freeY-2*my;
+  SetWindowPos(hwnd,new IntPtr(-1),point.X+mx+spanX*s.X/100,point.Y+my+spanY*s.Y/100,0,0,0x11);
   if(!IsVisible)Show();
  }
 }

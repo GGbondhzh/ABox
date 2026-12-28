@@ -35,11 +35,24 @@ public partial class MainWindow {
   if(liveFrames!=null)liveFrames.Dispose();
   liveFrames=null;livePid=0;
  }
+ OsdStyle osdStyle=OsdStyle.Decode(AppSettings.Get("game.style"));
+ OsdEditor osdEditor;
+ void EditOverlay(){
+  if(osdEditor!=null){osdEditor.Activate();return;}
+  if(gameOverlay!=null)gameOverlay.Hide();
+  osdEditor=new OsdEditor(osdStyle,style=>{
+   AppSettings.Set("game.style",style.Encode());osdStyle=style;
+  }){Owner=this};
+  osdEditor.Closed+=delegate{osdEditor=null;if(!boxStopped)DrawMonitor();};
+  osdEditor.Show();
+ }
  void DrawMonitor(){
+  if(osdEditor!=null)return;
   var active=GameRecordingActive?gameRecorder:null;
   if(residentOsd||(active!=null&&active.ProcessId>0&&LoadSetting("game.osd")=="on")){
    if(gameOverlay==null)gameOverlay=new GameOverlay();
    if(residentOsd)HardwareSampler.Request();
+   gameOverlay.StyleData=osdStyle;
    gameOverlay.Refresh(active,residentOsd,liveFrames);
   }else if(gameOverlay!=null){gameOverlay.Close();gameOverlay=null;}
  }
@@ -100,6 +113,7 @@ public partial class MainWindow {
   p.Body.Children.Add(option);return option;
  }
  void BuildMonitorOptions(DiagnosticPage p){
+  p.Body.Children.Add(BoxButton("自定义监控浮窗",EditOverlay));
   MonitorOption(p,"常驻桌面监控浮窗（单独开启不保存记录）","game.resident",residentOsd,x=>residentOsd=x);
   MonitorOption(p,"自动识别并记录新游戏与已安装游戏","game.discover",discoverGames,x=>{
    discoverGames=x;
