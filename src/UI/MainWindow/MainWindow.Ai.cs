@@ -20,7 +20,7 @@ public partial class MainWindow {
   public readonly FrameworkElement View;
   readonly TextBlock modelName,stateText,notice,placeholder,prompt,help;
   readonly System.Windows.Shapes.Ellipse dot=new System.Windows.Shapes.Ellipse{Width=8,Height=8,Margin=new Thickness(0,0,7,0)};
-  readonly Button change,service,release,more,mini,clear,send;
+  readonly Button change,service,release,more,mini,clear,send,examples;
   readonly TextBox input;
   readonly CheckBox control;
   readonly StackPanel messages=new StackPanel();
@@ -34,7 +34,8 @@ public partial class MainWindow {
   readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(6)};
   LocalAiRuntime runtime;
   LocalAiStatus state;
-  LocalAiChat chat=new LocalAiChat();
+  readonly AiActions actions;
+  LocalAiChat chat;
   string directory;
   bool visible,checking,closed,managing;
   CancellationTokenSource request;
@@ -68,7 +69,10 @@ public partial class MainWindow {
   }
   public AiPane(MainWindow owner){
    window=owner;
+   actions=window.BuildAiActions();RegisterModelActions();chat=new LocalAiChat(actions);
    var head=Line();
+   examples=window.AddButton(head,"\uE71D","可控功能",ShowExamples,"PlainButton");
+   examples.Margin=new Thickness(0,0,8,0);AutomationProperties.SetName(examples,"可控功能");
    clear=window.AddButton(head,"\uE710","新对话",NewChat,"PlainButton");
    clear.Margin=new Thickness(0,0,10,0);AutomationProperties.SetName(clear,"新对话");
    mini=window.AddButton(head,"\uE7F4","启动 MiniSkydive",LaunchMini,"SoftButton");
@@ -106,9 +110,9 @@ public partial class MainWindow {
    var bottom=new DockPanel{Margin=new Thickness(0,9,0,0)};
    send=ButtonFor("发送",SendOrCancel,true);
    send.Margin=new Thickness(10,0,0,0);send.MinWidth=82;Right(bottom,send);
-   control=new CheckBox{Style=window.TryFindResource("Switch") as Style,Content="壁纸控制",IsChecked=true,VerticalAlignment=VerticalAlignment.Center};
-   control.ToolTip="可暂停、继续或切换壁纸，每次执行前都会请你确认。关闭后只允许查询与预览。";
-   AutomationProperties.SetName(control,"允许确认后控制壁纸");
+   control=new CheckBox{Style=window.TryFindResource("Switch") as Style,Content="允许修改",IsChecked=true,VerticalAlignment=VerticalAlignment.Center};
+   control.ToolTip="可调整 ABox 设置、壁纸、浮窗、场景和已授权的硬件。每次操作前均需确认。关闭后只允许查询与预览。";
+   AutomationProperties.SetName(control,"允许确认后修改 ABox 设置");
    bottom.Children.Add(control);
    var policy=window.BoxText("逐次确认",12,"Faint");policy.Margin=new Thickness(8,0,0,0);
    bottom.Children.Add(policy);
@@ -143,7 +147,7 @@ public partial class MainWindow {
    intro.Children.Add(Spark(48));
    prompt=window.BoxText("有什么可以帮你？",22,"Text",true);
    prompt.TextAlignment=TextAlignment.Center;prompt.Margin=new Thickness(0,12,0,6);intro.Children.Add(prompt);
-   help=window.BoxText("在本机对话，查询电脑状态，或控制桌面壁纸。",13,"Muted");
+   help=window.BoxText("查询电脑状态，或用自然语言调整 ABox 设置。",13,"Muted");
    help.TextAlignment=TextAlignment.Center;intro.Children.Add(help);
    suggestions.Margin=new Thickness(0,20,0,0);intro.Children.Add(suggestions);
    welcome=intro;middle.Children.Add(welcome);page.Children.Add(middle);
@@ -153,9 +157,13 @@ public partial class MainWindow {
   void SetPrompts(){
    suggestions.Children.Clear();
    Suggest("\uE9CA","查看硬件温度","CPU 和显卡现在各多少度？","VideoFore");
-   Suggest("\uE7FC","预览游戏场景","帮我预览游戏场景，它会做哪些操作？","SceneFore");
-   if(control.IsChecked==true)Suggest("\uE91B","换下一张壁纸","帮我切换到下一张壁纸。","Accent");
-   else Suggest("\uE91B","查看当前壁纸","现在的壁纸是什么？是否正在播放？","Accent");
+   if(control.IsChecked==true){
+    Suggest("\uE9D9","自定义监控浮窗","把监控浮窗吸附到屏幕顶部，只显示 CPU 温度和显卡温度。","SceneFore");
+    Suggest("\uE91B","设置壁纸轮播","打开壁纸轮播，每 30 分钟随机切换一次。","Accent");
+   }else{
+    Suggest("\uE7FC","预览游戏场景","帮我预览游戏场景，它会做哪些操作？","SceneFore");
+    Suggest("\uE91B","查看当前壁纸","现在的壁纸是什么？是否正在播放？","Accent");
+   }
   }
   void Suggest(string glyph,string label,string question,string color){
    var row=Line();var icon=window.BoxGlyph(glyph,16,color);icon.Margin=new Thickness(0,0,8,0);
@@ -166,7 +174,7 @@ public partial class MainWindow {
   void NewChat(){
    if(Busy)return;
    messages.Children.Clear();welcome.Visibility=Visibility.Visible;
-   chat=new LocalAiChat();input.Clear();input.Focus();ShowNotice(null);EnableActions();
+   chat=new LocalAiChat(actions);input.Clear();input.Focus();ShowNotice(null);EnableActions();
   }
   void ShowNotice(string text){
    notice.Text=text??"";notice.ToolTip=text;notice.Visibility=String.IsNullOrWhiteSpace(text)?Visibility.Collapsed:Visibility.Visible;
@@ -185,14 +193,14 @@ public partial class MainWindow {
    mini.IsEnabled=idle&&canUse&&state.MiniInstalled&&state.Vision;
    mini.ToolTip=!known?null:!state.MiniInstalled?"未找到 MiniSkydive 本地启动器":!state.Vision?"请选择支持图片输入的模型并开启视觉":"启动前会提示屏幕、麦克风和桌面操作权限";
    clear.IsEnabled=idle&&(messages.Children.Count!=0||input.Text.Length>0);
-   control.IsEnabled=idle;suggestions.IsEnabled=idle;
+   control.IsEnabled=examples.IsEnabled=suggestions.IsEnabled=idle;
    bool asking=request!=null;
    Label(send,asking?(request.IsCancellationRequested?"正在停止":"停止生成"):canUse&&!running?"启动并发送":"发送");
    send.IsEnabled=asking?!request.IsCancellationRequested:idle&&canUse&&!String.IsNullOrWhiteSpace(input.Text);
   }
   internal void RenderStatus(LocalAiStatus current){
    if(state!=null&&current!=null&&!String.Equals(current.ModelPath,state.ModelPath,StringComparison.OrdinalIgnoreCase)
-      &&messages.Children.Count!=0&&!Busy)NewChat();
+      &&messages.Children.Count!=0&&!Busy){NewChat();ShowNotice("模型已切换。下次发送会加载新模型。");}
    state=current;
    string file=current==null?null:current.ModelPath;
    modelName.Text=String.IsNullOrEmpty(file)?"Basalt":Path.GetFileNameWithoutExtension(file);

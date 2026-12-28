@@ -78,6 +78,7 @@ public partial class MainWindow {
       throw new InvalidOperationException("Missing dashboard");
      string file=key+(compact?"-compact":"")+".png";
      SaveToolboxFrame(panel,width,height,Path.Combine(dir,file));
+     if(key=="ai")window.aiPane.TestControls(panel,dir,width,height,compact,log);
      if(key=="hardware"){
       var scroll=(System.Windows.Controls.ScrollViewer)window.views[key];
       int fullHeight=height+(int)Math.Ceiling(scroll.ScrollableHeight);

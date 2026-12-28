@@ -17,7 +17,7 @@ public partial class MainWindow {
 
  FrameworkElement BuildStartupCard(){
   monitorSwitch=new CheckBox{Style=TryFindResource("Switch") as Style};
-  monitorSwitch.Click+=delegate{SetMonitorStartup(monitorSwitch.IsChecked==true);};
+  monitorSwitch.Click+=delegate{SetMonitorStartup(monitorSwitch.IsChecked==true,allowInstall:true);};
   monitorOnce=BoxButton("仅本次监控",delegate{StartMonitoring(monitorSwitch.IsChecked!=true);});
   monitorOnce.Style=TryFindResource("PlainButton") as Style;Fg(monitorOnce,"Accent");
   monitorOnce.Margin=new Thickness(0,0,10,0);
@@ -92,12 +92,16 @@ public partial class MainWindow {
   }catch(Exception ex){SetStatus(ex.Message);}
   RefreshMonitorStatus();
  }
- void SetMonitorStartup(bool on){
+ void SetMonitorStartup(bool on,bool allowInstall){
   if(testMode||boxStopped||sensorSetupBusy)return;
   if(FanInUse||updateState=="updating"){
    SetStatus("请先结束调速或等待更新完成。");RefreshStartupCard();return;
   }
-  if(on&&!SensorInstallation.Installed){ConfigureSensors(true);return;}
+  if(on&&!SensorInstallation.Installed){
+   if(allowInstall)ConfigureSensors(true);
+   else RefreshStartupCard();
+   return;
+  }
   try{
    AppSettings.Set(MonitorSetting,on?"on":"off");
    SetStatus(on?"已开启随 ABox 启动的只读监控。":"已停止主板监控，保留只读服务。");

@@ -37,12 +37,17 @@ public partial class MainWindow {
  }
  OsdStyle osdStyle=OsdStyle.Decode(AppSettings.Get("game.style"));
  OsdEditor osdEditor;
+ void SaveOsdStyle(OsdStyle style){
+  AppSettings.Set("game.style",style.Encode());osdStyle=style;
+ }
+ void SetGameDiscovery(bool enabled){
+  discoverGames=enabled;
+  if(!enabled&&automaticSession&&GameRecordingActive)gameRecorder.Stop("已关闭自动记录");
+ }
  void EditOverlay(){
   if(osdEditor!=null){osdEditor.Activate();return;}
   if(gameOverlay!=null)gameOverlay.Hide();
-  osdEditor=new OsdEditor(osdStyle,style=>{
-   AppSettings.Set("game.style",style.Encode());osdStyle=style;
-  }){Owner=this};
+  osdEditor=new OsdEditor(osdStyle,SaveOsdStyle){Owner=this};
   osdEditor.Closed+=delegate{osdEditor=null;if(!boxStopped)DrawMonitor();};
   osdEditor.Show();
  }
@@ -115,10 +120,7 @@ public partial class MainWindow {
  void BuildMonitorOptions(DiagnosticPage p){
   p.Body.Children.Add(BoxButton("自定义监控浮窗",EditOverlay));
   MonitorOption(p,"常驻桌面监控浮窗（单独开启不保存记录）","game.resident",residentOsd,x=>residentOsd=x);
-  MonitorOption(p,"自动识别并记录新游戏与已安装游戏","game.discover",discoverGames,x=>{
-   discoverGames=x;
-   if(!x&&automaticSession&&GameRecordingActive)gameRecorder.Stop("已关闭自动记录");
-  });
+  MonitorOption(p,"自动识别并记录新游戏与已安装游戏","game.discover",discoverGames,SetGameDiscovery);
   MonitorOption(p,"识别到游戏时采集 FPS（常驻或自动记录开启时，每场需授权）","game.frames",autoFrames,x=>autoFrames=x);
   MonitorOption(p,"游戏进程退出后弹出本场报告","game.summary",gameSummary,x=>gameSummary=x);
   p.Note("按游戏平台目录和引擎文件识别，需前台停留约 3 秒。切出游戏继续记录，退出后保存。仅显示时请关闭自动识别记录和下方的指定应用记录。");

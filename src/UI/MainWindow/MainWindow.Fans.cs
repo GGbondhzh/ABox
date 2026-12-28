@@ -285,11 +285,19 @@ public partial class MainWindow {
   }
   return guide;
  }
- async void EnableFan(bool automatic){
+ // A chat restart must match the previously accepted group, including each wiring role.
+ void RequireFanRestart(FanApproval[] group){
+  if(!fanSettings.Confirmed||group.Length==0||FanApproval.Mask(group)!=fanSettings.ResumeMask||group.Any(a=>!a.Calibrated))
+   throw new InvalidOperationException("当前读数未能匹配上次已验证的全部接口，请在风扇页核对接线、转速和校准状态。");
+  if(!FanClient.Authorized(group)||!FanClient.UseInstalledService(group))
+   throw new InvalidOperationException("请在风扇页手动完成调速服务授权。");
+ }
+ async void EnableFan(bool automatic,bool verifiedRestart=false){
+  if(verifiedRestart&&!automatic)return;
   if(testMode||FanInUse||boxStopped||exiting||sensorSetupBusy)return;
   if(fanSettings.Selected!=0)SelectFanPort(0);
   var sample=BoardTelemetry.Read().Detail;
-  var group=fanSettings.Plan(fanLayout,sample,automatic);
+  var group=fanSettings.Plan(fanLayout,sample,automatic&&!verifiedRestart);
   fanFailure=null;
   var draft=new FanApproval(fanSettings.PreviewChannel,fanDraft);
   var attempt=fanAttempt=new CancellationTokenSource();
@@ -297,6 +305,7 @@ public partial class MainWindow {
   bool accepted=false;
   RefreshFans();
   try{
+   if(verifiedRestart)RequireFanRestart(group);
    if(fanLayout.Mismatch(sample))throw new InvalidOperationException("风扇控制器与当前主板接口表不匹配。");
    if(group.Length==0)throw new InvalidOperationException(automatic?"上次确认的接口与当前接线不匹配，请停用后重新启用。":"未找到可调速接口。");
    string missing=FanClient.Missing();
@@ -304,6 +313,7 @@ public partial class MainWindow {
    FanConflict.Check(false);
    bool pump=group.Any(a=>FanPort.IsPump(a.Channel));
    bool authorized=automatic?FanClient.UseInstalledService(group):FanClient.Authorized(group);
+   if(verifiedRestart&&!authorized)throw new InvalidOperationException("调速服务授权已失效。");
    bool pwmConfirmed=group.All(a=>a.Calibrated);
    Func<Task> start=()=>StartFanTrial(group,draft,automatic,pwmConfirmed,token);
    Func<bool> ready=()=>!token.IsCancellationRequested&&fanClient.Running&&FanContext(draft,automatic,pwmConfirmed);

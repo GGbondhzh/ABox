@@ -14,6 +14,9 @@ public partial class MainWindow {
  static readonly string[] PageLabels={"首页","壁纸","本机","系统工具","自动化","AI 助手","设置"};
  static readonly string[] PageIcons={"\uE80F","\uE91B","\uE7F4","\uE90F","\uE945","\uE8BD","\uE713"};
  readonly Dictionary<string,Button> navigation=new Dictionary<string,Button>();
+ readonly Dictionary<string,CheckBox> navigationOptions=new Dictionary<string,CheckBox>();
+ CheckBox metricsOption;
+ Button startOption;
  readonly Dictionary<string,FrameworkElement> views=new Dictionary<string,FrameworkElement>();
  readonly ContentControl workspace=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
  string activePage,previousPage="home",lastLightSource;
@@ -66,26 +69,39 @@ public partial class MainWindow {
   IsVisibleChanged+=delegate{RefreshPageActivity();};
   StateChanged+=delegate{RefreshPageActivity();};
  }
+ void SetHomeMetrics(bool enabled){
+  showHomeMetrics=enabled;metricsOption.IsChecked=enabled;
+  SaveSetting("home.metrics",enabled?"on":"off");
+  if(homeCards!=null)homeCards.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
+  RefreshPageActivity();
+ }
+ void SetStartPage(string page){
+  SaveSetting("startPage",page);
+  SetPopupText(startOption,page=="wallpaper"?"壁纸":"首页");
+ }
+ void SetNavigation(string id,bool enabled){
+  SaveSetting("nav."+id,enabled?"on":"off");
+  navigationOptions[id].IsChecked=PageEnabled(id);
+  RefreshNavigation();
+ }
  FrameworkElement BuildBoxPreferences(){
   showHomeMetrics=testMode||LoadSetting("home.metrics")!="off";
-  var metrics=new CheckBox{IsChecked=showHomeMetrics,Style=TryFindResource("Switch") as Style};
-  metrics.Click+=delegate{
-   showHomeMetrics=metrics.IsChecked==true;
-   SaveSetting("home.metrics",showHomeMetrics?"on":"off");
-   if(homeCards!=null)homeCards.Visibility=showHomeMetrics?Visibility.Visible:Visibility.Collapsed;
-   RefreshPageActivity();
-  };
-  var startup=SceneSelect(new[]{"首页","壁纸"},LoadSetting("startPage")=="wallpaper"?1:0,
-   i=>SaveSetting("startPage",i==1?"wallpaper":"home"));
+  metricsOption=new CheckBox{IsChecked=showHomeMetrics,Style=TryFindResource("Switch") as Style};
+  metricsOption.Click+=delegate{SetHomeMetrics(metricsOption.IsChecked==true);};
+  startOption=PopupButton(()=>new List<MenuChoice>{
+   new MenuChoice("首页",LoadSetting("startPage")!="wallpaper",()=>SetStartPage("home")),
+   new MenuChoice("壁纸",LoadSetting("startPage")=="wallpaper",()=>SetStartPage("wallpaper"))});
+  startOption.MinWidth=128;SetPopupText(startOption,LoadSetting("startPage")=="wallpaper"?"壁纸":"首页");
   var toggles=new WrapPanel();
   for(int i=1;i<PageIds.Length-1;i++){
    string id=PageIds[i];
    var toggle=new CheckBox{Content=PageLabels[i],Style=TryFindResource("Switch") as Style,Margin=new Thickness(20,0,0,0),IsChecked=PageEnabled(id)};
-   toggle.Click+=delegate{SaveSetting("nav."+id,toggle.IsChecked==true?"on":"off");RefreshNavigation();};
+   navigationOptions[id]=toggle;
+   toggle.Click+=delegate{SetNavigation(id,toggle.IsChecked==true);};
    toggles.Children.Add(toggle);
   }
   return Group("工具箱",Footnote("隐藏侧栏入口后，已启动的功能会继续运行，也可通过命令行打开。"),
-   Row("启动页面",null,startup),Row("在首页显示硬件读数","关闭后，停留在首页时不再定时采样。",metrics),Row("侧栏显示",null,toggles));
+   Row("启动页面",null,startOption),Row("在首页显示硬件读数","关闭后，停留在首页时不再定时采样。",metricsOption),Row("侧栏显示",null,toggles));
  }
  bool PageEnabled(string id){
   if(id=="home"||id=="settings")return true;

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,6 +13,43 @@ namespace AWall {
 public partial class MainWindow {
  sealed partial class AiPane {
   int generation;
+  string[] ModelFiles(){
+   if(state==null||!state.ModelAvailable)throw new InvalidOperationException("请先用“选择模型”指定本地文件。");
+   var folder=Path.GetDirectoryName(state.ModelPath);
+   return Directory.EnumerateFiles(folder,"*.basalt").Where(file=>
+    String.Equals(Path.GetExtension(file),".basalt",StringComparison.OrdinalIgnoreCase)&&
+    (File.GetAttributes(file)&FileAttributes.ReparsePoint)==0).Take(64).ToArray();
+  }
+  string SelectedFile(CommandArgs a){
+   string name=a.Get("file")??Path.GetFileName(state.ModelPath);
+   var model=ModelFiles().FirstOrDefault(f=>String.Equals(Path.GetFileName(f),name,StringComparison.OrdinalIgnoreCase));
+   if(model==null)throw new InvalidOperationException("请指定当前模型文件夹中已有的完整文件名。其他位置请用“选择模型”。");
+   return model;
+  }
+  void RegisterModelActions(){
+   actions.Add("model_list","查看本地模型","查询当前模型、图片输入和同一文件夹中已有的 Basalt 模型文件名。",false,
+    a=>CommandResult.Success("本地模型",new{models=ModelFiles().Select(f=>Path.GetFileName(f)).ToArray(),
+     current=Path.GetFileName(state.ModelPath),vision=state.Vision}));
+   var select=actions.Add("model_set","更改本地模型","切换到 model_list 中已有的完整文件名，或更改图片输入。单独调用。",true,a=>{
+    string model=SelectedFile(a);
+    runtime.SelectModel(model,a.Flag("vision",state.Vision));
+    return CommandResult.Success("已保存模型配置并停止服务，下次对话时生效。");
+   },"file?:模型文件:text","vision?:图片输入:on|off");
+   select.EndsSession=true;
+   select.Preview=a=>{
+    var chosen=SelectedFile(a);
+    if(String.Equals(chosen,state.ModelPath,StringComparison.OrdinalIgnoreCase)&&a.Flag("vision",state.Vision)==state.Vision)
+     throw new InvalidOperationException("已经在使用此模型和图片设置。");
+    return "将停止 Basalt 并更新配置。切换模型文件会清空对话。";
+   };
+   var serviceAction=actions.Add("model_service","管理本地推理服务","release 卸载模型并释放显存，stop 停止 Basalt 服务。只能单独调用。",true,a=>{
+    if(a.Get("action")=="stop"){runtime.Stop();return CommandResult.Success("Basalt 服务已停止。");}
+    runtime.Release();return CommandResult.Success("模型已卸载，服务仍在运行。");
+   },"action:操作:release|stop");
+   serviceAction.Preview=a=>(a.Get("action")=="stop"?"将停止本机 Basalt。":"将卸载当前模型，保留服务。")+
+    "其他使用此服务的客户端可能受影响。再次发送消息时会自动加载。";
+   serviceAction.EndsSession=true;
+  }
   public void SetVisible(bool value){
    if(closed||visible==value)return;
    visible=value;

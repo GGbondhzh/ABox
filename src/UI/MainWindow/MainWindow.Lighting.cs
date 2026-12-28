@@ -243,9 +243,9 @@ public partial class MainWindow {
   if(LightsEnabled){Run("lighting.restore");return;}
   EnableLights(false);
  }
- async void EnableLights(bool automatic){
+ async void EnableLights(bool automatic,bool verifiedRestart=false){
   if(testMode||LightKey==null||lightStopping||boxStopped||exiting||lightAttempt!=null||LightsEnabled||lightScanning)return;
-  if(automatic&&(!lightSettings.Enabled||!lightSettings.Confirmed))return;
+  if(automatic&&(!lightSettings.Confirmed||!lightSettings.Enabled&&!verifiedRestart))return;
   int zone=lightZoneIndex;
   var draft=LightDraft();
   if(draft==null){SetStatus("请输入六位十六进制颜色。");return;}
@@ -257,7 +257,7 @@ public partial class MainWindow {
   UpdateLights();
   try{
    if(lights==null)await DetectLights();
-   if(!valid())throw new OperationCanceledException();
+   if(!valid()||automatic&&!lightSettings.Confirmed)throw new OperationCanceledException();
    LightHid.CheckConflicts();
    lights.Enable();
    if(!lightSettings.Confirmed){

@@ -83,16 +83,19 @@ public partial class MainWindow {
   notice.Closed+=delegate{notice=null;nextNotice=DateTime.UtcNow+SubscriptionPeriod;};
   notice.Show();
  }
+ CheckBox subscriptionOption;
+ void SetUpdateSubscription(bool enabled){
+  subscribed=enabled;subscriptionOption.IsChecked=enabled;SaveSetting("update.subscribe",subscribed?"on":"off");
+  if(subscribed){nextNotice=DateTime.MinValue;subscriptionTimer.Start();PollUpdates();}
+  else StopUpdateSubscription();
+ }
  CheckBox SubscriptionOption(){
   subscribed=AppUpdate.CanInstall&&!testMode&&LoadSetting("update.subscribe")=="on";
   var option=new CheckBox{Content="订阅更新通知（每 30 分钟检查，点击后才安装）",
    IsChecked=subscribed,IsEnabled=AppUpdate.CanInstall&&!testMode,Margin=new Thickness(0,10,0,0)};
   option.SetResourceReference(ForegroundProperty,"Text");
-  option.Click+=delegate{
-   subscribed=option.IsChecked==true;SaveSetting("update.subscribe",subscribed?"on":"off");
-   if(subscribed){nextNotice=DateTime.MinValue;subscriptionTimer.Start();PollUpdates();}
-   else StopUpdateSubscription();
-  };
+  subscriptionOption=option;
+  option.Click+=delegate{SetUpdateSubscription(option.IsChecked==true);};
   return option;
  }
 }

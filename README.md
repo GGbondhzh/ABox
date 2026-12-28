@@ -196,12 +196,28 @@ ABox 运行时，可通过 `bin/ABoxCmd.exe` 或兼容入口 `bin/AWallCmd.exe` 
 
 1. 将 [Basalt](https://github.com/jesdga95/basalt/releases) 安装在仓库外的可信目录，目录结构应为 `LocalAI\Basalt\bin\basalt.exe`。助手会先查找与源码同级的 `LocalAI`，再检查各本地固定磁盘根目录。其他位置可在 **… → 选择运行目录** 中指定。当前支持 Basalt v2 单模型配置和本机回环地址。
 2. 点 **选择模型**，浏览本地 `.basalt` 文件。可从 [Qwen4 模型下载页](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt/tree/main) 选合适的版本，保存到任意本地磁盘。模型按原路径加载。支持工具调用的模型才能可靠地查询和控制 ABox。切换模型会校验配置、停止已管理的旧服务、保留配置备份并清空对话。
-3. 点 **启动服务**，或直接发送问题。Enter 发送，Shift + Enter 换行。可以问“CPU 和显卡各多少度？”或“帮我预览游戏场景”。每次调用工具时，回答上方会显示 ABox 返回的执行摘要。允许壁纸控制时，暂停、继续、换下一张都需要逐次确认，关闭开关后只允许查询和预览。助手不能调风扇、改灯效或执行脚本。
+3. 点 **启动服务**，或直接发送问题。Enter 发送，Shift + Enter 换行。点 **可控功能** 可把示例填入输入框。关闭 **允许修改** 后只提供查询和预览。打开时，每次修改、打开页面或启动工具都要先确认。请核对确认卡里的目标和参数，执行摘要会显示在回答上方。取消只会阻止尚未执行的操作。
 4. **新对话** 清空当前聊天。ABox 只在内存中保存对话。**释放显存** 会卸载模型并保留服务，下次发送时重新加载。**停止服务** 会同时退出受管的 Basalt 进程。退出 ABox 后，已启动的服务仍可供其他本地客户端使用。
+
+| 可控模块 | 对话示例 |
+| --- | --- |
+| 外观、首页、启动、侧栏、主板监控与更新通知 | 把主题改为深色，启动时打开壁纸页。 |
+| 壁纸库、多屏播放、网页参数、轮播、画质、遮罩、锁屏和桌面图标 | 每半小时随机换一张壁纸。 |
+| 常驻和游戏内浮窗、游戏识别与记录 | 把浮窗吸附到顶部，只显示 CPU 和显卡温度。 |
+| 日常、游戏、观影、专注四个场景 | 把专注场景设为每天 9 点暂停壁纸。 |
+| 风扇模式、分组与单路曲线 | 把机箱风扇 55°C 时的占空比改到 65%。 |
+| 主板灯区、灯效与联动 | 把 1 号灯区改为冰蓝色呼吸灯，亮度 3 档。 |
+| 显示器亮度 | 把 1 号显示器亮度调到 60%。 |
+| 系统工具和设备诊断 | 打开磁盘健康页。 |
+| 本地模型、图片输入和推理服务 | 列出同文件夹的模型。释放显存。 |
+
+保存场景前会列出动作和触发条件。保存后，ABox 运行期间会按时间、前台进程或快捷键自动执行，无需逐次确认。未接管时，风扇曲线和灯效只保存为预览。首次接管、接线确认、校准、安装服务和每场 FPS 采集授权仍需手动完成。显示器需支持 DDC/CI。
+
+对话只能切换当前模型目录中已有的模型，其他路径请用 **选择模型**。这些扩展仅供内置助手使用，外部 MCP 权限保持不变。助手不能执行任意脚本或模拟键鼠。
 
 #### 启动 MiniSkydive
 
-选用支持视觉的模型并打开 **图片输入**。已有本地启动器时，直接点 **启动 MiniSkydive**。在弹出的窗口中输入 `V` 预览模拟操作，或输入 `DRIVE` 允许真实点击、输入和打开应用。两者都会使用屏幕和麦克风，直接回车可取消。点击浮条的 × 退出。MiniSkydive 的桌面操作权限独立于 ABox 的壁纸确认开关。
+选用支持视觉的模型并打开 **图片输入**。已有本地启动器时，直接点 **启动 MiniSkydive**。在弹出的窗口中输入 `V` 预览模拟操作，或输入 `DRIVE` 允许真实点击、输入和打开应用。两者都会使用屏幕和麦克风，直接回车可取消。点击浮条的 × 退出。MiniSkydive 单独启动和授权，ABox 对话无法调用它。
 
 首次配置可将 [MiniSkydive Windows 便携包](https://github.com/MiG-NJU/MiniSkydive/blob/main/docs/windows.zh-CN.md) 放到 `LocalAI\MiniSkydive\MiniSkydive-Windows`。示例适配 v0.2.0，使用包内语音模型。用包内的 `runtime\bootstrap.ps1` 准备 Python 环境，把 [启动脚本](tools/mini-skydive/local.py) 和 [配置模板](tools/mini-skydive/local.toml) 复制到 `LocalAI\MiniSkydive`，保留已有的自定义配置。可在此目录执行以下离线检查。
 
@@ -265,7 +281,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - `tools/Test-SensorPacket.ps1` 离线验证温度来源、零转速和数据往返。`.\bin\ABox.Sensors.exe --verify-library` 使用助手内嵌的依赖清单核对本地库，不申请管理员权限或打开设备。
 - `tools/Test-LightingSession.ps1` 默认只读。加 `-Apply -Zone 1` 会真实修改 JARGB 1，让它低亮常亮 1.2 秒后恢复并核对原始报告。`-Zone 0` 作用于全部四个接口。写入前备份到 `test-artifacts/abox/`，遇到其他软件改灯时停止覆盖。控制器回读不代表灯具实际发光。
 - 修改图标后运行 `assets/Draw-ABoxIcon.ps1` 重新生成 `assets/ABox.ico`。
-- 运行 `Start-Process .\bin\ABox.exe -ArgumentList '--test-abox' -Wait` 离屏检查一级入口、本机分区跳转、浅色和深色界面、13 项诊断及来源关联。结果位于 `test-artifacts/abox/`。将参数改为 `'--test-abox --probe-devices'` 可等待设备诊断结果并只读检测灯控和显示器。
+- 运行 `Start-Process .\bin\ABox.exe -ArgumentList '--test-abox' -Wait` 离屏检查一级入口、本机分区跳转、浅色和深色界面、AI 工具权限与确认、13 项诊断及来源关联。结果位于 `test-artifacts/abox/`。将参数改为 `'--test-abox --probe-devices'` 可等待设备诊断结果并只读检测灯控和显示器。
 - `tools/Test-DeviceDiagnostics.ps1`、`tools/Test-StorageDiagnostics.ps1`、`tools/Test-MediaDiagnostics.ps1` 与 `tools/Test-DiagnosticReports.ps1` 分别检查硬件、存储与系统、媒体、结果解析与版本对比。前三项可加 `-ReadOnlyProbe`。最后一项加 `-BenchmarkIoProbe` 会在 `test-artifacts/` 内新建 16 MiB 临时文件，短测真实读写、取消和清理。
 - 在 Windows PowerShell 下分别运行 `tools/Test-Hardware.ps1`、`tools/Test-Lighting.ps1`、`tools/Test-Fans.ps1`、`tools/Test-Scenes.ps1` 验证采样、灯效报文、风扇安全限制和场景。前两项可加 `-ReadOnlyProbe` 只读探测本机设备。
 

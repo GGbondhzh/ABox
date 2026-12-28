@@ -17,7 +17,7 @@ public partial class MainWindow {
    page.Children.Remove(decision);decision=null;
    pending.TrySetResult(approved);
   }
-  // Only the trusted tool label is shown. A model response is never a confirmation.
+  // The action name, validated arguments and preview come from the app, not the model's prose.
   bool ConfirmAction(string label,TextBlock answer,CancellationToken token){
    var pending=new TaskCompletionSource<bool>();
    window.Dispatcher.Invoke(new Action(delegate{
@@ -27,7 +27,16 @@ public partial class MainWindow {
     var row=new DockPanel();
     Right(row,ButtonFor("确认执行",()=>Dismiss(true),true));
     Right(row,ButtonFor("取消",()=>Dismiss(false)));
-    row.Children.Add(window.BoxText("允许 ABox "+label+"？",14,"Text",true));
+    int split=label.IndexOf('\n');
+    var details=new StackPanel{Margin=new Thickness(0,0,8,0)};
+    details.Children.Add(window.BoxText("允许 ABox "+(split<0?label:label.Substring(0,split))+"？",14,"Text",true));
+    if(split>=0){
+     var summary=window.BoxText(label.Substring(split+1),13,"Muted");
+     summary.Margin=new Thickness(0,4,0,0);
+     details.Children.Add(new ScrollViewer{Content=summary,MaxHeight=112,
+      VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+    }
+    row.Children.Add(details);
     var card=window.BoxCard(row);
     card.Margin=new Thickness(0,8,0,0);card.Padding=new Thickness(14,10,10,10);
     decision=card;DockPanel.SetDock(decision,Dock.Bottom);
@@ -121,7 +130,7 @@ public partial class MainWindow {
      RenderAnswer(answer,result);copy.Visibility=Visibility.Visible;
     }
    }catch(Exception e){
-    if(!closed)answer.Text=token.IsCancellationRequested?"已停止生成。":e.Message;
+    if(!closed)answer.Text=token.IsCancellationRequested?"已停止生成。":e.GetBaseException().Message;
    }finally{
     Dismiss(false);request=null;active.Dispose();
     if(!closed){EnableActions();Refresh();}

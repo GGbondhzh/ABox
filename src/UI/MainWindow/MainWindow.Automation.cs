@@ -13,6 +13,8 @@ public partial class MainWindow {
  readonly DispatcherTimer sceneTimer=new DispatcherTimer();
  TextBlock sceneStatus;
  StackPanel sceneEditor;
+ int editingScene=-1;
+ Func<bool> sceneDraftChanged;
  readonly WrapPanel sceneActions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
  string lastProcess;
  bool watchProcess;
@@ -119,10 +121,11 @@ public partial class MainWindow {
   return text;
  }
  void EditScene(int index){
+  editingScene=index;
   sceneStatus.Text="";
   sceneEditor.Children.Clear();
   var r=rules[index];
-  var draft=new SceneRule{Wall=r.Wall,Icons=r.Icons,Fan=r.Fan,Light=r.Light};
+  var draft=r.Copy();
   var light=new StackPanel{Orientation=Orientation.Horizontal};
   var color=SceneField(r.Color,"灯光颜色",96);color.MaxLength=7;color.Margin=new Thickness(0,0,10,0);
   color.Visibility=r.Light==2?Visibility.Visible:Visibility.Collapsed;
@@ -153,6 +156,9 @@ public partial class MainWindow {
    Row("切入应用","输入进程名，如 notepad.exe。留空关闭。",process),
    Row("全局快捷键",HotkeyText(index)+(r.Hotkey&&!boundKeys[index]?"  ·  快捷键被占用，保存时会重试。":""),hotkey)));
   sceneActions.Children.Clear();
+  sceneDraftChanged=()=>draft.Wall!=r.Wall||draft.Icons!=r.Icons||draft.Light!=r.Light||draft.Fan!=r.Fan||
+   color.Text!=r.Color||display.Text!=r.Display.ToString()||percent.Text!=(r.Brightness??60).ToString()||
+   enable.IsChecked!=r.Brightness.HasValue||at.Text!=r.At||process.Text!=r.Process||hotkey.IsChecked!=r.Hotkey;
   Func<bool> save=delegate{
    int screen,level;
    if(enable.IsChecked==true){
@@ -162,20 +168,25 @@ public partial class MainWindow {
     draft.Brightness=level;draft.Display=screen;
    }else draft.Brightness=null;
    draft.Color=color.Text;draft.Process=process.Text;draft.At=at.Text;draft.Hotkey=hotkey.IsChecked==true;
-   var error=draft.Validate();
-   if(error!=null){SetStatus(error);return false;}
-   bool newBinding=draft.Hotkey&&!boundKeys[index];
-   if(newBinding&&!SceneTriggers.Bind(windowHandle,index)){SetStatus("快捷键已被占用，请先关闭快捷键。");return false;}
-   try{draft.Save(index);}catch{if(newBinding)SceneTriggers.Remove(windowHandle,index);throw;}
-   if(boundKeys[index]&&!draft.Hotkey)SceneTriggers.Remove(windowHandle,index);
-   boundKeys[index]=draft.Hotkey;
-   if(rules[index].At!=draft.At)lastDates[index]=DateTime.MinValue;
-   rules[index]=draft;ResetSceneTimer();RefreshSceneLabels();EditScene(index);
-   SetStatus("已保存"+SceneRule.Names[index]+"场景。");return true;
+   var result=SaveSceneRule(index,draft);
+   SetStatus(result.Message);return result.Ok;
   };
   sceneActions.Children.Add(BoxButton("放弃更改",delegate{EditScene(index);}));
   sceneActions.Children.Add(BoxButton("保存并运行",delegate{if(save())ApplySceneFromUi(SceneRule.Ids[index]);}));
   sceneActions.Children.Add(BoxButton("保存场景",delegate{save();},true));
+ }
+ CommandResult SaveSceneRule(int index,SceneRule draft){
+  var error=draft.Validate();
+  if(error!=null)return CommandResult.Fail(error);
+  bool newBinding=draft.Hotkey&&!boundKeys[index];
+  if(newBinding&&!SceneTriggers.Bind(windowHandle,index))return CommandResult.Fail("快捷键已被占用，请先关闭快捷键。");
+  try{draft.Save(index);}catch{if(newBinding)SceneTriggers.Remove(windowHandle,index);throw;}
+  if(boundKeys[index]&&!draft.Hotkey)SceneTriggers.Remove(windowHandle,index);
+  boundKeys[index]=draft.Hotkey;
+  if(rules[index].At!=draft.At)lastDates[index]=DateTime.MinValue;
+  rules[index]=draft;ResetSceneTimer();RefreshSceneLabels();
+  if(editingScene==index)EditScene(index);
+  return CommandResult.Success("已保存"+SceneRule.Names[index]+"场景。");
  }
 }
 }

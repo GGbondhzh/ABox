@@ -19,6 +19,7 @@ internal sealed class SceneRule {
  public bool Hotkey;
  public int? Brightness;
  public int Display=1;
+ public SceneRule Copy(){return (SceneRule)MemberwiseClone();}
  public static SceneRule Default(int index){
   switch(index){
    case 0:return new SceneRule{Wall=1,Icons=1};
